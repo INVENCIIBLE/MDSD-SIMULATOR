@@ -4,6 +4,8 @@ Simulador de torre de control por voz, en español, para el Aeropuerto Internaci
 
 Estos simuladores son con fines de ocio y no sustituyen los oficiales de ninguna institución.
 
+Para jugar en el navegador (Chrome o Edge): https://invenciible.github.io/MDSD-SIMULATOR/
+
 ## Qué hace este primer modelo
 
 - Pista 18/36 (se elige cuál está en uso al empezar el turno).
