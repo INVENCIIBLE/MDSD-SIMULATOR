@@ -1,0 +1,352 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mdsd_simulator/juego/torre/fraseologia.dart';
+import 'package:mdsd_simulator/juego/torre/mdsd_datos.dart';
+import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
+
+MotorTorre motor({String pista = '18'}) =>
+    MotorTorre(ConfigTorre(pistaEnUso: pista, semilla: 7, traficoAutomatico: false));
+
+void avanzar(MotorTorre m, double s) {
+  for (var t = 0.0; t < s; t += 0.5) {
+    m.tick(0.5);
+  }
+}
+
+bool hasta(MotorTorre m, bool Function() cond, [double max = 900]) {
+  for (var t = 0.0; t < max; t += 0.5) {
+    if (cond()) return true;
+    m.tick(0.5);
+  }
+  return cond();
+}
+
+List<String> textos(MotorTorre m) => m.tomarTransmisiones().map((t) => t.texto).toList();
+
+void main() {
+  final jbu = aerolineaPorCodigo('JBU')!;
+  final dwi = aerolineaPorCodigo('DWI')!;
+  final ibe = aerolineaPorCodigo('IBE')!;
+
+  group('grafo', () {
+    final g = Grafo.mdsd();
+    test('todas las posiciones tienen camino a la pista y desde la pista', () {
+      for (final p in [...mdsdPuestosCarga, ...mdsdPuestosTerminal]) {
+        for (final h in ['A_H', 'C_H', 'D_H']) {
+          expect(g.ruta('C_$p', h), isNotNull, reason: '$p -> $h');
+          expect(g.ruta(h, 'P_$p'), isNotNull, reason: '$h -> $p');
+        }
+      }
+    });
+    test('nunca se rueda por pista sin dictarla', () {
+      for (final p in [...mdsdPuestosCarga, ...mdsdPuestosTerminal]) {
+        for (final h in ['A_H', 'C_H', 'D_H']) {
+          final r = g.ruta('C_$p', h)!;
+          for (var i = 0; i + 1 < r.length; i++) {
+            expect(g.arista(r[i], r[i + 1])!.calle, isNot('RWY'));
+          }
+        }
+      }
+      final r = g.ruta('D_H', 'A_H', dictadas: ['RWY'])!;
+      expect(r, containsAll(['R_D', 'R_C', 'T18', 'R_N']));
+    });
+    test('rutas por calles dictadas y sin pasar por otros puestos', () {
+      final r = g.ruta('C_H', 'P_L4')!;
+      expect(r.where((n) => n.startsWith('P_')), ['P_L4']);
+      final d = g.ruta('C_P13', 'C_H', dictadas: ['C'])!;
+      expect(d.last, 'C_H');
+      expect(d, contains('J_C'));
+    });
+    test('no hay giros en U', () {
+      // Desde C_1 viniendo de C_H no puede devolverse a C_H.
+      final r = g.ruta('C_1', 'D_H', sinVolverA: 'J_C');
+      expect(r, isNull); // la única otra salida es volver por la pista
+      final r2 = g.ruta('C_1', 'D_H', sinVolverA: 'C_H')!;
+      expect(r2[1], 'J_C');
+    });
+    test('largo de pista y calibración de la aproximación', () {
+      final m = motor();
+      expect(m.enUso.largo, closeTo(2991, 3));
+      expect(m.pistas['18']!.velAproximacion, inInclusiveRange(60, 80));
+      expect(m.pistas['36']!.velAproximacion, inInclusiveRange(60, 85));
+    });
+  });
+
+  group('llegadas', () {
+    test('de 10 NM a pista libre pasan 5 min 10 s', () {
+      for (final pista in ['18', '36']) {
+        final m = motor(pista: pista);
+        final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164')!;
+        expect(m.ejecutar('JetBlue once sesenta y cuatro, pista $pista autorizado a aterrizar'), isTrue);
+        expect(hasta(m, () => a.fase == Fase.pistaLibre), isTrue);
+        expect(m.tiempo, closeTo(310, 12), reason: 'pista $pista');
+        expect(a.salida!.calle, pista == '18' ? 'D' : 'C');
+      }
+    });
+    test('aterriza, rueda y estaciona sin hablar al final', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164')!;
+      expect(textos(m).last, contains('Las Américas Torre, JetBlue 1164, en final pista 18'));
+      m.ejecutar('jetblue 1164 autorizado a aterrizar pista 18');
+      expect(textos(m).last, 'Pista 18 autorizado para aterrizar, JetBlue 1164.');
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      textos(m);
+      avanzar(m, 20);
+      expect(textos(m), isEmpty, reason: 'no habla al librar');
+      m.ejecutar('jetblue 1164 ruede a posición papa 13');
+      expect(textos(m).last, 'Ruedo a posición P-13, JetBlue 1164.');
+      expect(hasta(m, () => a.fase == Fase.estacionado), isTrue);
+      final t = m.tomarTransmisiones();
+      expect(t.every((x) => x.sistema), isTrue, reason: 'al estacionar no habla');
+      expect(t.last.sonido, Sonido.completado);
+      expect(m.puntos, 100);
+    });
+    test('sin autorización: corta final y luego ida al aire con falta', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 4000)!;
+      hasta(m, () => a.fase == Fase.frustrada, 120);
+      final t = textos(m);
+      expect(t.any((x) => x.contains('corta final')), isTrue);
+      expect(t.any((x) => x.startsWith('Ida al aire, rumbo de pista, 3000 pies')), isTrue);
+      expect(m.faltas, 1);
+      expect(m.puntos, -50);
+    });
+    test('rodaje anticipado: no se detiene al librar', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'L4', id: 'JBU1164', distancia: 3000)!;
+      m.ejecutar('jetblue 1164 autorizado a aterrizar');
+      hasta(m, () => a.fase == Fase.librando);
+      m.ejecutar('jetblue 1164 ruede a posición lima 4 vía delta');
+      var paro = false;
+      hasta(m, () {
+        if (a.fase == Fase.pistaLibre) paro = true;
+        return a.fase == Fase.estacionado;
+      });
+      expect(paro, isFalse);
+      expect(a.fase, Fase.estacionado);
+    });
+    test('posición distinta a la asignada: negativo', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 3000)!;
+      m.ejecutar('jetblue 1164 autorizado a aterrizar');
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      textos(m);
+      m.ejecutar('jetblue 1164 ruede a posición papa 15');
+      expect(textos(m).last, startsWith('Negativo, tenemos asignada la posición P-13'));
+      expect(a.fase, Fase.pistaLibre);
+    });
+    test('pesada en la 18: pista completa, giro de 180° y sale por D', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: ibe, puesto: 'L3', id: 'IBE6501', distancia: 3000)!;
+      expect(a.etiqueta, 'IBE6501 (H)');
+      m.ejecutar('iberia 6501 autorizado a aterrizar');
+      var giro = false;
+      hasta(m, () {
+        if (a.giro > 0) giro = true;
+        return a.fase == Fase.pistaLibre;
+      });
+      expect(giro, isTrue);
+      expect(a.nodoActual, 'D_H');
+    });
+    test('prevea abandonar pista por otra calle', () {
+      final m = motor(pista: '36');
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 3000)!;
+      m.ejecutar('jetblue 1164 pista 36 autorizado a aterrizar, prevea abandonar pista en delta');
+      expect(textos(m).last, contains('abandonaremos por delta'));
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      expect(a.nodoActual, 'D_H');
+    });
+  });
+
+  group('salidas', () {
+    test('retroceso, rodaje, punto de espera en silencio, despegue y transferencia', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
+      expect(textos(m).last, contains('listos para retroceso y encendido'));
+      m.ejecutar('arajet cinco treinta y siete retroceso y encendido aprobado');
+      expect(textos(m).last, 'Retroceso y encendido aprobado, Arajet 537.');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      expect(textos(m).last, 'Arajet 537, retroceso completado, listos para rodar.');
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      expect(textos(m).last, 'Ruedo a punto de espera pista 18 vía alfa, Arajet 537.');
+      expect(hasta(m, () => a.fase == Fase.puntoEspera), isTrue);
+      expect(a.nodoActual, 'A_H');
+      avanzar(m, 30);
+      expect(textos(m), isEmpty, reason: 'no habla en el punto de espera');
+      expect(a.fase, Fase.puntoEspera);
+      m.ejecutar('arajet 537 ruede a posición y mantenga pista 18');
+      expect(textos(m).last, 'Ruedo a posición y mantengo pista 18, Arajet 537.');
+      expect(hasta(m, () => a.fase == Fase.alineado), isTrue);
+      m.ejecutar('arajet 537 pista 18 autorizado a despegar');
+      expect(textos(m).last, 'Pista 18 autorizado a despegar, Arajet 537.');
+      expect(hasta(m, () => a.fase == Fase.enVuelo), isTrue);
+      expect(m.tomarTransmisiones().every((t) => t.sistema), isTrue, reason: 'al despegar no habla');
+      m.ejecutar('arajet 537 contacte salida 119 decimal 3');
+      expect(textos(m).last, '119 decimal 3, Arajet 537, hasta luego.');
+      avanzar(m, 12);
+      expect(m.aviones, isEmpty);
+      expect(m.puntos, 100);
+    });
+    test('despegue anticipado: no se detiene en el punto de espera', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'C16', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      m.ejecutar('arajet 537 pista 18 autorizado a despegar');
+      var paro = false;
+      hasta(m, () {
+        if (a.fase == Fase.puntoEspera && a.tFase > 2) paro = true;
+        return a.fase == Fase.enVuelo;
+      });
+      expect(paro, isFalse);
+      expect(a.fase, Fase.enVuelo);
+    });
+    test('pista 36: punto de espera D y backtrack hasta la cabecera', () {
+      final m = motor(pista: '36');
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'L5', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 36 vía delta');
+      hasta(m, () => a.fase == Fase.puntoEspera);
+      expect(a.nodoActual, 'D_H');
+      textos(m);
+      m.ejecutar('arajet 537 backtrack pista 36 y mantenga');
+      expect(textos(m).last, startsWith('Backtrack pista 36'));
+      expect(hasta(m, () => a.fase == Fase.alineado), isTrue);
+      expect(a.pos.dist(m.grafo.nodos['T36']!), lessThan(1));
+      m.ejecutar('arajet 537 autorizado a despegar');
+      expect(hasta(m, () => a.fase == Fase.enVuelo), isTrue);
+    });
+    test('no pasa el punto de espera sin autorización', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'C16', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      avanzar(m, 400);
+      expect(a.fase, Fase.puntoEspera);
+      expect(m.pistaOcupada(), isFalse);
+    });
+    test('mantenga posición y continúe', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      avanzar(m, 20);
+      m.ejecutar('arajet 537 mantenga posición');
+      expect(textos(m).last, 'Mantengo posición, Arajet 537.');
+      avanzar(m, 2);
+      final p = a.pos;
+      avanzar(m, 20);
+      expect(a.pos.dist(p), lessThan(0.1));
+      m.ejecutar('arajet 537 continúe rodaje');
+      avanzar(m, 10);
+      expect(a.pos.dist(p), greaterThan(50));
+    });
+    test('detrás del tránsito en final', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: dwi, puesto: 'C16', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => s.fase == Fase.listoRodar);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      hasta(m, () => s.fase == Fase.puntoEspera);
+      final l = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 5000)!;
+      m.ejecutar('jetblue 1164 autorizado a aterrizar');
+      textos(m);
+      m.ejecutar('arajet 537 detrás del tránsito en final ruede a posición y mantenga detrás');
+      expect(textos(m).last, startsWith('Detrás del tránsito en final, ruedo a posición y mantengo detrás'));
+      hasta(m, () => l.fase == Fase.enPista);
+      expect(s.fase, Fase.puntoEspera);
+      expect(hasta(m, () => s.fase == Fase.alineado, 120), isTrue);
+      expect(m.terminado, isFalse);
+    });
+    test('retroceso con el carril ocupado: espera y sale solo', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
+      final b = m.crearSalida(aerolinea: jbu, puesto: 'P16', id: 'JBU1164')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      textos(m);
+      m.ejecutar('jetblue 1164 retroceso aprobado');
+      expect(textos(m).last, startsWith('Hay un tránsito en plataforma, mantenemos posición hasta que salga'));
+      expect(b.fase, Fase.enPuesto);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      expect(hasta(m, () => b.fase == Fase.listoRodar, 300), isTrue);
+    });
+  });
+
+  group('reglas', () {
+    test('choque en pista termina el turno', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: dwi, puesto: 'C16', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => s.fase == Fase.listoRodar);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      hasta(m, () => s.fase == Fase.puntoEspera);
+      final l = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 2600)!;
+      l.autAterrizar = true;
+      l.revisado900 = true;
+      m.ejecutar('arajet 537 ruede a posición y mantenga');
+      expect(hasta(m, () => m.terminado, 120), isTrue);
+      expect(m.motivoFin, contains('Choque'));
+      expect(m.posChoque, isNotNull);
+    });
+    test('pista ocupada en corta final: ida al aire y falta', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: dwi, puesto: 'C16', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => s.fase == Fase.listoRodar);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      hasta(m, () => s.fase == Fase.puntoEspera);
+      m.ejecutar('arajet 537 ruede a posición y mantenga');
+      hasta(m, () => s.fase == Fase.alineado);
+      final l = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 2500)!;
+      m.ejecutar('jetblue 1164 autorizado a aterrizar');
+      hasta(m, () => l.fase == Fase.frustrada, 60);
+      expect(l.fase, Fase.frustrada);
+      expect(m.faltas, 1);
+      expect(m.terminado, isFalse);
+    });
+    test('no transferir a tiempo resta 25', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'C16', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      m.ejecutar('arajet 537 autorizado a despegar');
+      hasta(m, () => a.fase == Fase.enVuelo);
+      avanzar(m, 60);
+      expect(m.puntos, 100 - 25);
+    });
+    test('frase sin indicativo o sin instrucción: alerta, no voz', () {
+      final m = motor();
+      m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164');
+      textos(m);
+      expect(m.ejecutar('autorizado a aterrizar'), isFalse);
+      var t = m.tomarTransmisiones();
+      expect(t.last.sistema, isTrue);
+      expect(t.last.sonido, Sonido.alerta);
+      expect(m.ejecutar('jetblue 1164 buenas tardes'), isFalse);
+      t = m.tomarTransmisiones();
+      expect(t.last.sonido, Sonido.alerta);
+      expect(m.ejecutar('jetblue 1164 autorizado a despegar'), isFalse, reason: 'fuera de fase');
+    });
+    test('pausa para cortar', () {
+      final m = motor();
+      m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164');
+      expect(m.pausaParaCortar('jetblue 1164'), isNull);
+      expect(m.pausaParaCortar('jetblue 1164 autorizado a aterrizar'), 0.75);
+    });
+    test('tráfico automático: una hora a 3× sin errores internos', () {
+      final m = MotorTorre(const ConfigTorre(dificultad: Dificultad.dificil, semilla: 3));
+      for (var i = 0; i < 7200 && !m.terminado; i++) {
+        m.tick(0.5);
+        for (final a in m.aviones) {
+          expect(a.pos.x.isFinite && a.pos.y.isFinite, isTrue);
+        }
+      }
+      expect(m.aviones.length, lessThanOrEqualTo(12));
+    });
+  });
+}

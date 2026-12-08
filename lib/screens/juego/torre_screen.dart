@@ -1,0 +1,879 @@
+// Pantalla del simulador de torre MDSD: mapa, HUD, micrófono, voces y menú.
+
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import '../../juego/torre/fraseologia.dart';
+import '../../juego/torre/mdsd_datos.dart';
+import '../../juego/torre/motor_torre.dart';
+import '../../services/voz_torre.dart';
+
+class TorreScreen extends StatefulWidget {
+  const TorreScreen({super.key});
+
+  /// Se apaga en los tests (no hay plugins de voz ni de sonido).
+  static bool sonidosActivos = true;
+
+  @override
+  State<TorreScreen> createState() => _TorreScreenState();
+}
+
+class _Linea {
+  final String quien, texto;
+  final bool sistema, controlador;
+  const _Linea(this.quien, this.texto, {this.sistema = false, this.controlador = false});
+}
+
+class _TorreScreenState extends State<TorreScreen> {
+  MotorTorre? motor;
+  late final VozTorre voz;
+  Timer? _reloj;
+  DateTime _ultimo = DateTime.now();
+
+  // Menú
+  Dificultad dificultad = Dificultad.facil;
+  String pista = '18';
+
+  // Juego
+  bool pausa = false;
+  int velocidad = 1;
+  final List<_Linea> registro = [];
+  final TextEditingController _texto = TextEditingController();
+  final FocusNode _foco = FocusNode();
+  final ScrollController _scroll = ScrollController();
+  String? seleccionado;
+  bool listaAbierta = false; // en el teléfono arranca plegada para no tapar el mapa
+  String aviso = '';
+  DateTime _tAviso = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // Vista del mapa
+  double zoom = 1;
+  double giro = 0;
+  Offset centro = const Offset(-170, -110); // metros
+  double _zoomIni = 1, _giroIni = 0;
+  Offset _centroIni = Offset.zero;
+  Offset _focoIni = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    voz = VozTorre(activa: TorreScreen.sonidosActivos)
+      ..alCambiar = () {
+        if (mounted) setState(() {});
+      }
+      ..alEnviar = _enviar
+      ..alAviso = _avisar
+      ..pausaParaCortar = (t) => motor?.pausaParaCortar(t);
+    voz.iniciar();
+  }
+
+  @override
+  void dispose() {
+    _reloj?.cancel();
+    voz.cerrar();
+    _texto.dispose();
+    _foco.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _avisar(String m) {
+    if (!mounted) return;
+    setState(() {
+      aviso = m;
+      _tAviso = DateTime.now();
+      registro.add(_Linea('SISTEMA', m, sistema: true));
+    });
+  }
+
+  void _empezar() {
+    setState(() {
+      // «?semilla=N» en la dirección web repite el mismo tráfico (para pruebas).
+      final semilla = int.tryParse(Uri.base.queryParameters['semilla'] ?? '') ?? 0;
+      motor = MotorTorre(ConfigTorre(dificultad: dificultad, pistaEnUso: pista, semilla: semilla));
+      registro.clear();
+      pausa = false;
+      velocidad = 1;
+      seleccionado = null;
+      aviso = '';
+      zoom = 1;
+      giro = 0;
+      centro = const Offset(-170, -110);
+    });
+    _ultimo = DateTime.now();
+    _reloj?.cancel();
+    _reloj = Timer.periodic(const Duration(milliseconds: 50), (_) => _tick());
+    _vaciarCola();
+  }
+
+  void _salir() {
+    _reloj?.cancel();
+    voz.cambiarMic(false);
+    voz.pausar(true).then((_) => voz.pausar(false));
+    setState(() => motor = null);
+  }
+
+  void _tick() {
+    final m = motor;
+    final ahora = DateTime.now();
+    final dt = ahora.difference(_ultimo).inMicroseconds / 1e6 < 0.05 ? 0.05 : min(0.2, ahora.difference(_ultimo).inMicroseconds / 1e6);
+    _ultimo = ahora;
+    if (m == null || pausa || m.terminado) return;
+    m.tick(dt * velocidad);
+    _vaciarCola();
+    if (mounted) setState(() {});
+  }
+
+  void _vaciarCola() {
+    final m = motor;
+    if (m == null) return;
+    final nuevas = m.tomarTransmisiones();
+    if (nuevas.isEmpty) return;
+    for (final t in nuevas) {
+      registro.add(_Linea(t.quien, t.texto, sistema: t.sistema, controlador: t.controlador));
+      voz.recibir(t);
+    }
+    while (registro.length > 200) {
+      registro.removeAt(0);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  void _enviar(String texto) {
+    final m = motor;
+    final t = texto.trim();
+    if (m == null || t.isEmpty || pausa || m.terminado) return;
+    m.ejecutar(t);
+    _vaciarCola();
+    if (mounted) setState(() {});
+  }
+
+  void _cambiarPausa() {
+    setState(() => pausa = !pausa);
+    voz.pausar(pausa);
+    _ultimo = DateTime.now();
+  }
+
+  // ------------------------------------------------------------------ build
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0E1A1F),
+      body: SafeArea(child: motor == null ? _menu() : _juego()),
+    );
+  }
+
+  // ------------------------------------------------------------------ menú
+
+  Widget _menu() {
+    Widget chip<T>(String t, T valor, T actual, void Function(T) alElegir) => Padding(
+          padding: const EdgeInsets.only(right: 8, bottom: 8),
+          child: ChoiceChip(label: Text(t), selected: valor == actual, onSelected: (_) => setState(() => alElegir(valor))),
+        );
+    final nombresVoz = voz.voces;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const SizedBox(height: 12),
+            const Text('Torre MDSD', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
+            const Text('Las Américas · control de aeródromo por voz', style: TextStyle(color: Colors.white70, fontSize: 15)),
+            const SizedBox(height: 22),
+            const _Titulo('Pista en uso'),
+            Wrap(children: [
+              chip('Pista 18', '18', pista, (v) => pista = v),
+              chip('Pista 36', '36', pista, (v) => pista = v),
+            ]),
+            Text(
+              pista == '18'
+                  ? 'Salidas por la calle A. Llegadas libran por D.'
+                  : 'Salidas entran por D y hacen backtrack. Llegadas libran por C.',
+              style: const TextStyle(color: Colors.white54, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            const _Titulo('Dificultad'),
+            Wrap(children: [
+              chip('Fácil', Dificultad.facil, dificultad, (v) => dificultad = v),
+              chip('Normal', Dificultad.normal, dificultad, (v) => dificultad = v),
+              chip('Difícil', Dificultad.dificil, dificultad, (v) => dificultad = v),
+            ]),
+            const SizedBox(height: 16),
+            const _Titulo('Voz de los pilotos'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Pilotos con voz', style: TextStyle(color: Colors.white)),
+              value: voz.vocesActivas,
+              onChanged: (v) => setState(() => voz.vocesActivas = v),
+            ),
+            Row(children: [
+              Expanded(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  dropdownColor: const Color(0xFF1B2A30),
+                  style: const TextStyle(color: Colors.white),
+                  value: voz.vozElegida?['name'],
+                  hint: Text(
+                    nombresVoz.isEmpty ? 'Buscando voces en español…' : 'Automática (una voz distinta por piloto)',
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(value: null, child: Text('Automática (una voz distinta por piloto)')),
+                    for (final v in nombresVoz)
+                      DropdownMenuItem<String>(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (n) => setState(() {
+                    voz.vozElegida = n == null ? null : nombresVoz.firstWhere((v) => v['name'] == n);
+                  }),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(onPressed: voz.probarVoz, child: const Text('Probar')),
+            ]),
+            if (kIsWeb)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                  'En la computadora use Chrome o Edge. Edge trae voces naturales en español, incluso dominicanas.',
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
+                ),
+              ),
+            const SizedBox(height: 22),
+            FilledButton(
+              key: const Key('empezar'),
+              onPressed: _empezar,
+              style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+              child: const Text('Empezar turno', style: TextStyle(fontSize: 18)),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Cómo se juega: active el micrófono y hable como torre. Ejemplos: «JetBlue 1164, pista 18, autorizado a aterrizar», '
+              '«Arajet 537, retroceso y encendido aprobado», «ruede a punto de espera pista 18», «ruede a posición y mantenga», '
+              '«autorizado a despegar», «contacte salida $frecuenciaSalida». También puede escribir la orden.',
+              style: TextStyle(color: Colors.white60, fontSize: 13, height: 1.4),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Estos simuladores son con fines de ocio y no sustituyen los oficiales de ninguna institución.',
+              style: TextStyle(color: Colors.white38, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ juego
+
+  Widget _juego() {
+    final m = motor!;
+    return LayoutBuilder(builder: (context, c) {
+      final ancho = c.maxWidth >= 900;
+      final mapa = _mapa(m);
+      if (ancho) {
+        return Column(children: [
+          _hud(m),
+          _banner(m),
+          Expanded(
+            child: Row(children: [
+              Expanded(child: mapa),
+              SizedBox(
+                width: 380,
+                child: Column(children: [
+                  Expanded(flex: 4, child: _lista(m, siempreAbierta: true)),
+                  Expanded(flex: 5, child: _registro()),
+                  _entrada(),
+                ]),
+              ),
+            ]),
+          ),
+        ]);
+      }
+      return Column(children: [
+        _hud(m),
+        _banner(m),
+        Expanded(
+          child: Stack(children: [
+            Positioned.fill(child: mapa),
+            Positioned(left: 6, top: 6, width: min(250, c.maxWidth * 0.62), child: _lista(m)),
+          ]),
+        ),
+        SizedBox(height: 118, child: _registro()),
+        _entrada(),
+      ]);
+    });
+  }
+
+  Widget _hud(MotorTorre m) {
+    String hora() {
+      final s = m.tiempo.floor();
+      return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+    }
+
+    Widget dato(String t, String v, [Color? color]) => Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: '$t ', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            TextSpan(text: v, style: TextStyle(color: color ?? Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+          ])),
+        );
+    Widget boton(IconData i, String ayuda, VoidCallback f, {Color? color, Key? key}) => IconButton(
+          key: key,
+          visualDensity: VisualDensity.compact,
+          tooltip: ayuda,
+          onPressed: f,
+          icon: Icon(i, color: color ?? Colors.white, size: 22),
+        );
+    return Container(
+      color: const Color(0xFF14242B),
+      padding: const EdgeInsets.fromLTRB(10, 4, 4, 2),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+          dato('Puntos', '${m.puntos}', m.puntos < 0 ? Colors.redAccent : Colors.lightGreenAccent),
+          dato('Faltas', '${m.faltas}', m.faltas > 0 ? Colors.orangeAccent : null),
+          dato('Pista', m.enUso.nombre),
+          dato('Viento', '${m.vientoDir.toString().padLeft(3, '0')}°/${m.vientoVel} kt'),
+          dato('Hora', hora()),
+        ]),
+        Row(children: [
+          boton(pausa ? Icons.play_arrow : Icons.pause, pausa ? 'Reanudar' : 'Pausa', _cambiarPausa, key: const Key('pausa')),
+          TextButton(
+            onPressed: () => setState(() => velocidad = velocidad % 3 + 1),
+            style: TextButton.styleFrom(minimumSize: const Size(44, 36), padding: EdgeInsets.zero),
+            child: Text('$velocidad×', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+          ),
+          boton(
+            voz.micActivo ? Icons.mic : Icons.mic_off,
+            voz.micActivo ? 'Apagar micrófono' : 'Encender micrófono',
+            () => voz.cambiarMic(!voz.micActivo),
+            color: voz.micActivo ? (voz.escuchando ? Colors.lightGreenAccent : Colors.amber) : Colors.white54,
+          ),
+          boton(
+            voz.vocesActivas ? Icons.record_voice_over : Icons.voice_over_off,
+            voz.vocesActivas ? 'Apagar voz de pilotos' : 'Encender voz de pilotos',
+            () => setState(() => voz.vocesActivas = !voz.vocesActivas),
+            color: voz.vocesActivas ? Colors.white : Colors.white54,
+          ),
+          Expanded(
+            child: Text(
+              voz.hablando
+                  ? 'Piloto hablando…'
+                  : (voz.parcial.isNotEmpty ? voz.parcial : (voz.micActivo ? (voz.escuchando ? 'Escuchando…' : '') : 'Micrófono apagado')),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: voz.parcial.isNotEmpty ? Colors.white : Colors.white54, fontSize: 13, fontStyle: FontStyle.italic),
+            ),
+          ),
+          boton(Icons.logout, 'Salir del turno', _salir),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _banner(MotorTorre m) {
+    String? t;
+    if (m.terminado) {
+      t = '${m.motivoFin} Fin del turno: ${m.puntos} puntos.';
+    } else if (m.ultimoError.isNotEmpty && m.tiempo - m.tUltimoError < 9) {
+      t = m.ultimoError;
+    } else if (aviso.isNotEmpty && DateTime.now().difference(_tAviso).inSeconds < 8) {
+      t = aviso;
+    } else if (pausa) {
+      t = 'En pausa';
+    }
+    if (t == null) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      color: pausa && !m.terminado && t == 'En pausa' ? const Color(0xFF455A64) : const Color(0xFFB71C1C),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Row(children: [
+        Expanded(child: Text(t, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13))),
+        if (m.terminado) TextButton(onPressed: _empezar, child: const Text('Otro turno', style: TextStyle(color: Colors.white))),
+      ]),
+    );
+  }
+
+  Widget _lista(MotorTorre m, {bool siempreAbierta = false}) {
+    final aire = m.aviones.where((a) => a.fase == Fase.enFinal || a.fase == Fase.frustrada || a.fase == Fase.enVuelo).toList()
+      ..sort((a, b) => a.distFinal.compareTo(b.distFinal));
+    final tierra = m.aviones.where((a) => !aire.contains(a) && a.fase != Fase.estacionado).toList();
+    final abierta = siempreAbierta || listaAbierta;
+    var n = 0;
+    Widget fila(Avion a) {
+      n++;
+      final sel = a.id == seleccionado;
+      return InkWell(
+        onTap: () => setState(() {
+          seleccionado = sel ? null : a.id;
+          if (_texto.text.trim().isEmpty && !sel) {
+            _texto.text = '${indicativoEscrito(a.id)} ';
+            _texto.selection = TextSelection.collapsed(offset: _texto.text.length);
+          }
+        }),
+        child: Container(
+          color: sel ? const Color(0x5529B6F6) : null,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: '$n. ', style: const TextStyle(color: Colors.white38)),
+              TextSpan(
+                text: '${indicativoEscrito(a.id)}${a.pesada ? ' (H)' : ''}  ',
+                style: TextStyle(color: a.esLlegada ? const Color(0xFF80DEEA) : const Color(0xFFFFD54F), fontWeight: FontWeight.w700),
+              ),
+              TextSpan(text: m.descripcionFase(a), style: const TextStyle(color: Colors.white70)),
+            ]),
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        ),
+      );
+    }
+
+    Widget cab(String t, int k) => Padding(
+          padding: const EdgeInsets.fromLTRB(8, 5, 8, 1),
+          child: Text('$t ($k)', style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+        );
+    final cuerpo = <Widget>[
+      cab('AIRE', aire.length),
+      for (final a in aire) fila(a),
+      cab('TIERRA', tierra.length),
+      for (final a in tierra) fila(a),
+      const SizedBox(height: 4),
+    ];
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xE614242B),
+        borderRadius: siempreAbierta ? null : BorderRadius.circular(8),
+        border: siempreAbierta ? const Border(left: BorderSide(color: Colors.white12)) : null,
+      ),
+      child: siempreAbierta
+          ? ListView(children: cuerpo)
+          : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              InkWell(
+                onTap: () => setState(() => listaAbierta = !listaAbierta),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text('Aire ${aire.length} · Tierra ${tierra.length}', style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    ),
+                    Icon(abierta ? Icons.expand_less : Icons.expand_more, color: Colors.white70, size: 18),
+                  ]),
+                ),
+              ),
+              if (abierta)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 190),
+                  child: ListView(shrinkWrap: true, children: cuerpo),
+                ),
+            ]),
+    );
+  }
+
+  Widget _registro() {
+    return Container(
+      color: const Color(0xFF0A1418),
+      child: ListView.builder(
+        controller: _scroll,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        itemCount: registro.length,
+        itemBuilder: (_, i) {
+          final l = registro[i];
+          final color = l.sistema ? const Color(0xFFFFB74D) : (l.controlador ? Colors.white : const Color(0xFF9CCC65));
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 1.5),
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '${l.sistema ? '•' : l.quien}  ', style: TextStyle(color: color.withValues(alpha: 0.7), fontWeight: FontWeight.w700)),
+                TextSpan(text: l.texto, style: TextStyle(color: color)),
+              ]),
+              style: const TextStyle(fontSize: 12.5, height: 1.25),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _entrada() {
+    void mandar() {
+      final t = _texto.text;
+      _texto.clear();
+      _enviar(t);
+      _foco.requestFocus();
+    }
+
+    return Container(
+      color: const Color(0xFF14242B),
+      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
+      child: Row(children: [
+        Expanded(
+          child: TextField(
+            key: const Key('orden'),
+            controller: _texto,
+            focusNode: _foco,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => mandar(),
+            decoration: const InputDecoration(
+              isDense: true,
+              hintText: 'Escriba la orden: «JetBlue 1164 autorizado a aterrizar»',
+              hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
+              border: InputBorder.none,
+            ),
+          ),
+        ),
+        IconButton(key: const Key('enviar'), onPressed: mandar, icon: const Icon(Icons.send, color: Colors.white70, size: 20)),
+      ]),
+    );
+  }
+
+  // ------------------------------------------------------------------ mapa
+
+  Widget _mapa(MotorTorre m) {
+    Widget b(IconData i, String ayuda, VoidCallback f) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Material(
+            color: const Color(0xCC14242B),
+            shape: const CircleBorder(),
+            child: IconButton(
+              tooltip: ayuda,
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(f),
+              icon: Icon(i, color: Colors.white, size: 20),
+            ),
+          ),
+        );
+    return LayoutBuilder(builder: (context, c) {
+      final tam = Size(c.maxWidth, c.maxHeight);
+      // En pantallas apaisadas el mapa arranca girado, con la pista horizontal.
+      final apaisado = tam.width > tam.height * 1.15;
+      final giroBase = apaisado ? -pi / 2 + 0.337 : 0.0;
+      final base = apaisado ? min(tam.width / 3350, tam.height / 1650) : min(tam.width / 2100, tam.height / 3500);
+      final giroTotal = giro + giroBase;
+      return Stack(children: [
+        Positioned.fill(
+          child: Listener(
+            onPointerSignal: (e) {
+              if (e is PointerScrollEvent) {
+                setState(() => zoom = (zoom * (e.scrollDelta.dy > 0 ? 0.88 : 1.14)).clamp(0.6, 12.0));
+              }
+            },
+            child: GestureDetector(
+              onScaleStart: (d) {
+                _zoomIni = zoom;
+                _giroIni = giro;
+                _centroIni = centro;
+                _focoIni = d.localFocalPoint;
+              },
+              onScaleUpdate: (d) {
+                setState(() {
+                  zoom = (_zoomIni * d.scale).clamp(0.6, 12.0);
+                  if (d.pointerCount >= 2) giro = _giroIni + d.rotation;
+                  final dp = d.localFocalPoint - _focoIni;
+                  final k = base * zoom;
+                  // deshace el giro para mover en metros
+                  final gt = giro + giroBase;
+                  final cx = (dp.dx * cos(-gt) - dp.dy * sin(-gt)) / k;
+                  final cy = (dp.dx * sin(-gt) + dp.dy * cos(-gt)) / k;
+                  centro = Offset(_centroIni.dx - cx, _centroIni.dy + cy);
+                });
+              },
+              child: CustomPaint(
+                key: const Key('mapa'),
+                painter: _MapaPainter(m, base * zoom, giroTotal, centro, seleccionado),
+                size: tam,
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 6,
+          bottom: 4,
+          child: Column(children: [
+            b(Icons.rotate_left, 'Girar a la izquierda', () => giro -= pi / 12),
+            b(Icons.rotate_right, 'Girar a la derecha', () => giro += pi / 12),
+            b(Icons.add, 'Acercar', () => zoom = (zoom * 1.3).clamp(0.6, 12.0)),
+            b(Icons.remove, 'Alejar', () => zoom = (zoom / 1.3).clamp(0.6, 12.0)),
+            b(Icons.center_focus_strong, 'Centrar', () {
+              zoom = 1;
+              giro = 0;
+              centro = const Offset(-170, -110);
+            }),
+          ]),
+        ),
+      ]);
+    });
+  }
+}
+
+class _Titulo extends StatelessWidget {
+  final String t;
+  const _Titulo(this.t);
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(t.toUpperCase(), style: const TextStyle(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Pintor del mapa
+// ---------------------------------------------------------------------------
+
+class _MapaPainter extends CustomPainter {
+  final MotorTorre m;
+  final double k; // px por metro
+  final double giro;
+  final Offset centro;
+  final String? seleccionado;
+  _MapaPainter(this.m, this.k, this.giro, this.centro, this.seleccionado);
+
+  late Size _tam;
+
+  Offset pt(P p) {
+    final dx = (p.x - centro.dx) * k, dy = -(p.y - centro.dy) * k;
+    return Offset(_tam.width / 2 + dx * cos(giro) - dy * sin(giro), _tam.height / 2 + dx * sin(giro) + dy * cos(giro));
+  }
+
+  void _texto(Canvas c, String t, Offset o, {Color color = Colors.white, double tam = 11, bool fondo = false, FontWeight peso = FontWeight.w700, Color? colorFondo}) {
+    final tp = TextPainter(
+      text: TextSpan(text: t, style: TextStyle(color: color, fontSize: tam, fontWeight: peso)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    var p = o - Offset(tp.width / 2, tp.height / 2);
+    if (fondo) {
+      // Las etiquetas no se salen del mapa.
+      p = Offset(p.dx.clamp(4.0, max(4.0, _tam.width - tp.width - 4)), p.dy.clamp(2.0, max(2.0, _tam.height - tp.height - 2)));
+      c.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(p.dx - 3, p.dy - 1, tp.width + 6, tp.height + 2), const Radius.circular(3)),
+        Paint()..color = colorFondo ?? const Color(0xDD000000),
+      );
+    }
+    tp.paint(c, p);
+  }
+
+  @override
+  void paint(Canvas c, Size size) {
+    _tam = size;
+    c.clipRect(Offset.zero & size);
+    c.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF1E3B2C));
+    final g = m.grafo;
+    Paint linea(Color col, double metros, {double minimo = 1.5}) => Paint()
+      ..color = col
+      ..strokeWidth = max(minimo, metros * k)
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    // Decoración: pista 17/35 cerrada y calles al este.
+    for (final d in mdsdDecoracion) {
+      final nombre = d[0] as String;
+      final v = d[1] as List<double>;
+      final pts = [for (var i = 0; i < v.length; i += 2) pt(P(v[i], v[i + 1]))];
+      if (nombre == 'RWY1735') {
+        c.drawLine(pts.first, pts.last, linea(const Color(0xFF39453F), 60, minimo: 4)..strokeCap = StrokeCap.butt);
+        for (var i = 1; i < 12; i++) {
+          final o = Offset.lerp(pts.first, pts.last, i / 12)!;
+          final r = max(3.0, 18 * k);
+          final px = Paint()
+            ..color = const Color(0xFF8D6E63)
+            ..strokeWidth = 1.5;
+          c.drawLine(o + Offset(-r, -r), o + Offset(r, r), px);
+          c.drawLine(o + Offset(-r, r), o + Offset(r, -r), px);
+        }
+        _texto(c, '17/35 CERRADA', Offset.lerp(pts.first, pts.last, 0.46)!, color: const Color(0xFFBCAAA4), tam: 9, fondo: true, colorFondo: const Color(0xFF39453F));
+      } else {
+        final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+        for (final o in pts.skip(1)) {
+          path.lineTo(o.dx, o.dy);
+        }
+        c.drawPath(path, linea(const Color(0xFF39453F), 23, minimo: 2));
+      }
+    }
+
+    // Plataforma, puestos y calles.
+    for (final e in g.aristas) {
+      final a = pt(g.nodos[e.a]!), b = pt(g.nodos[e.b]!);
+      if (e.calle == 'PUESTO') {
+        c.drawLine(a, b, linea(const Color(0xFF4A5560), 14, minimo: 1));
+      } else if (e.calle == 'PLAT') {
+        c.drawLine(a, b, linea(const Color(0xFF56616B), 30, minimo: 2.5));
+      }
+    }
+    for (final e in g.aristas) {
+      if (e.calle == 'PUESTO' || e.calle == 'PLAT' || e.calle == 'RWY') continue;
+      c.drawLine(pt(g.nodos[e.a]!), pt(g.nodos[e.b]!), linea(const Color(0xFF6B7781), 23, minimo: 2.5));
+    }
+
+    // Pista 18/36.
+    final t18 = g.nodos['T18']!, t36 = g.nodos['T36']!, rn = g.nodos['R_N']!;
+    final a18 = pt(rn), a36 = pt(t36);
+    c.drawLine(a18, a36, linea(const Color(0xFF2B2F33), 45, minimo: 5)..strokeCap = StrokeCap.butt);
+    final eje = Paint()
+      ..color = Colors.white70
+      ..strokeWidth = max(0.8, 1.2 * k);
+    final u18 = pt(t18);
+    for (var i = 2; i < 58; i += 2) {
+      c.drawLine(Offset.lerp(u18, a36, i / 60)!, Offset.lerp(u18, a36, (i + 1) / 60)!, eje);
+    }
+    // Rayas de umbral.
+    void umbral(P th, P hacia) {
+      final dir = (hacia - th) * (1 / (hacia - th).largo);
+      final nor = P(-dir.y, dir.x);
+      final px = Paint()
+        ..color = Colors.white
+        ..strokeWidth = max(0.8, 1.8 * k);
+      for (var i = -3; i <= 3; i++) {
+        if (i == 0) continue;
+        final b0 = th + nor * (i * 5.5) + dir * 6;
+        c.drawLine(pt(b0), pt(b0 + dir * 30), px);
+      }
+    }
+
+    umbral(t18, t36);
+    umbral(t36, t18);
+    final d18 = (t36 - t18) * (1 / (t36 - t18).largo);
+    _texto(c, '18', pt(t18 + d18 * 75), tam: max(9.0, 22 * k));
+    _texto(c, '36', pt(t36 - d18 * 75), tam: max(9.0, 22 * k));
+
+    // Puntos de espera.
+    for (final h in const ['A_H', 'C_H', 'D_H']) {
+      final n = g.nodos[h]!;
+      final sig = g.ady[h]!.firstWhere((e) => e.pista == 1);
+      final dir = (g.nodos[sig.b]! - n) * (1 / sig.largo);
+      final nor = P(-dir.y, dir.x);
+      c.drawLine(pt(n + nor * 16), pt(n - nor * 16), Paint()
+        ..color = const Color(0xFFFFEB3B)
+        ..strokeWidth = max(2, 3 * k));
+    }
+    // Letras de las calles.
+    void letra(String t, String n1, String n2, [Offset d = Offset.zero]) {
+      final o = Offset.lerp(pt(g.nodos[n1]!), pt(g.nodos[n2]!), 0.5)! + d;
+      _texto(c, t, o, color: const Color(0xFFFFEB3B), tam: 12, fondo: true);
+    }
+
+    letra('A', 'A_PL', 'A_H', const Offset(0, -14));
+    letra('C', 'C_1', 'C_H', const Offset(0, -14));
+    letra('D', 'D_1', 'D_H', const Offset(0, -14));
+
+    // Puestos.
+    final ocupados = <String>{};
+    for (final a in m.aviones) {
+      if (a.fase == Fase.enPuesto || a.fase == Fase.estacionado) ocupados.add(a.puesto);
+    }
+    for (final p in [...mdsdPuestosCarga, ...mdsdPuestosTerminal]) {
+      final o = pt(g.nodos['P_$p']!);
+      c.drawCircle(o, max(2, 5 * k), Paint()..color = const Color(0xFF90A4AE));
+      if (k > 0.33 && !ocupados.contains(p)) {
+        _texto(c, p, o + Offset(0, -max(7.0, 12 * k)), color: const Color(0xFFB0BEC5), tam: 8.5, peso: FontWeight.w500);
+      }
+    }
+
+    // Aviones.
+    final marco = Rect.fromLTWH(14, 14, size.width - 28, size.height - 28);
+    for (final a in m.aviones) {
+      var o = pt(a.pos);
+      var fuera = false;
+      if (!marco.contains(o)) {
+        if (a.fase != Fase.enFinal && a.fase != Fase.frustrada && a.fase != Fase.enVuelo) continue;
+        // En el aire y fuera del mapa: se dibuja en el borde.
+        final cen = size.center(Offset.zero);
+        final v = o - cen;
+        final sx = v.dx == 0 ? double.infinity : (marco.width / 2) / v.dx.abs();
+        final sy = v.dy == 0 ? double.infinity : (marco.height / 2) / v.dy.abs();
+        o = cen + v * min(sx, sy);
+        fuera = true;
+      }
+      final sel = a.id == seleccionado;
+      final color = a.esLlegada ? const Color(0xFF4DD0E1) : const Color(0xFFFFCA28);
+      final escala = max(11.0, (a.pesada ? 62 : 44) * k) / 20;
+      if (sel) {
+        c.drawCircle(o, 16 * escala / 1.4 + 6, Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+      }
+      c.save();
+      c.translate(o.dx, o.dy);
+      c.rotate(-a.rumbo + pi / 2 + giro);
+      c.scale(escala);
+      c.drawPath(_silueta, Paint()..color = color);
+      c.drawPath(
+          _silueta,
+          Paint()
+            ..color = Colors.black87
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.6);
+      c.restore();
+      var et = a.etiqueta;
+      if (a.fase == Fase.enFinal && fuera) et = '$et  ${(a.distFinal / nm).toStringAsFixed(1)} NM';
+      var eo = o + Offset(0, -13 * escala - 6);
+      if (eo.dy < 10) eo = o + Offset(0, 13 * escala + 8);
+      _texto(c, et, eo, tam: 10.5, fondo: true, color: color, colorFondo: sel ? const Color(0xEE0D47A1) : null);
+    }
+
+    // Choque.
+    if (m.posChoque != null) {
+      final o = pt(m.posChoque!);
+      final rnd = Random(4);
+      for (var i = 0; i < 14; i++) {
+        final ang = i / 14 * 2 * pi;
+        final r = 18.0 + rnd.nextInt(16);
+        c.drawLine(o, o + Offset(cos(ang) * r, sin(ang) * r), Paint()
+          ..color = i.isEven ? const Color(0xFFFF5722) : const Color(0xFFFFEB3B)
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round);
+      }
+      c.drawCircle(o, 10, Paint()..color = const Color(0xFFFFF176));
+    }
+
+    // Norte.
+    final no = Offset(size.width - 26, 26);
+    c.save();
+    c.translate(no.dx, no.dy);
+    c.rotate(giro);
+    c.drawPath(
+        Path()
+          ..moveTo(0, -13)
+          ..lineTo(6, 9)
+          ..lineTo(0, 4)
+          ..lineTo(-6, 9)
+          ..close(),
+        Paint()..color = Colors.white70);
+    c.restore();
+    _texto(c, 'N', no + Offset(sin(giro) * 22, -cos(giro) * 22), tam: 10, color: Colors.white70);
+  }
+
+  /// Silueta de avión apuntando hacia arriba, de unos 20 de largo.
+  static final Path _silueta = Path()
+    ..moveTo(0, -10)
+    ..quadraticBezierTo(1.6, -8, 1.6, -4)
+    ..lineTo(1.6, -2)
+    ..lineTo(10, 3)
+    ..lineTo(10, 5)
+    ..lineTo(1.6, 2.5)
+    ..lineTo(1.3, 7)
+    ..lineTo(4, 9)
+    ..lineTo(4, 10)
+    ..lineTo(0, 9)
+    ..lineTo(-4, 10)
+    ..lineTo(-4, 9)
+    ..lineTo(-1.3, 7)
+    ..lineTo(-1.6, 2.5)
+    ..lineTo(-10, 5)
+    ..lineTo(-10, 3)
+    ..lineTo(-1.6, -2)
+    ..lineTo(-1.6, -4)
+    ..quadraticBezierTo(-1.6, -8, 0, -10)
+    ..close();
+
+  @override
+  bool shouldRepaint(covariant _MapaPainter old) => true;
+}

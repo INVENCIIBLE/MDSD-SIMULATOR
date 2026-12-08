@@ -1,0 +1,373 @@
+// Voz del simulador: micrófono continuo (speech_to_text), voces de pilotos
+// (flutter_tts) y sonidos. La pantalla le pasa las transmisiones del motor.
+
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+
+import '../juego/torre/fraseologia.dart';
+import '../juego/torre/motor_torre.dart';
+
+const _nombresHombre = [
+  'jorge', 'diego', 'pablo', 'raul', 'raúl', 'alvaro', 'álvaro', 'emilio', 'tomas', 'tomás', 'carlos', 'juan', 'enrique',
+  'andres', 'andrés', 'miguel', 'pedro', 'luis', 'jose', 'josé', 'manuel', 'ramon', 'ramón', 'rodrigo', 'gerardo', 'alonso',
+  'mateo', 'lorenzo', 'federico', 'elias', 'elías', 'arnau', 'dario', 'darío', 'saul', 'saúl', 'teo', 'nil', 'cecilio',
+  'javier', 'liberto', 'pelayo', 'alex', 'eddy', 'reed', 'rocko', 'grandpa', 'male', 'hombre', 'masculin', '-esd-', '-eee-', '-eef-', 'es-us-x-esf', 'es-us-x-sfb#male', '#male',
+];
+const _nombresMujer = [
+  'helena', 'sabina', 'paulina', 'monica', 'mónica', 'elvira', 'laura', 'dalia', 'elena', 'ramona', 'camila', 'salome',
+  'salomé', 'paola', 'marina', 'lupe', 'sofia', 'sofía', 'valentina', 'catalina', 'andrea', 'karla', 'belkys', 'maria',
+  'maría', 'abril', 'ximena', 'female', 'mujer', 'femenin', 'flo', 'sandy', 'shelley', 'grandma', 'isabela', 'angelica',
+];
+
+class VozTorre {
+  final SpeechToText _stt = SpeechToText();
+  final FlutterTts _tts = FlutterTts();
+  final Map<Sonido, AudioPlayer> _reproductores = {};
+
+  /// Desactiva todo (para los tests, donde no hay plugins).
+  final bool activa;
+  VozTorre({this.activa = true});
+
+  // Estado visible
+  bool micActivo = false; // el usuario quiere el micrófono
+  bool escuchando = false;
+  bool hablando = false;
+  bool vocesActivas = true;
+  bool sonidosActivos = true;
+  String parcial = '';
+  String idioma = '';
+  List<Map<String, String>> voces = [];
+  bool hayVocesHombre = false;
+  Map<String, String>? vozElegida;
+
+  // Enlaces con la pantalla
+  void Function(String texto)? alEnviar;
+  void Function(String mensaje)? alAviso;
+  VoidCallback? alCambiar;
+  double? Function(String texto)? pausaParaCortar;
+
+  bool _sttListo = false;
+  bool _pausado = false;
+  bool _cerrado = false;
+  bool _enviadoEnSesion = false;
+  DateTime _ultimoParcial = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _corte;
+  final List<Transmision> _cola = [];
+
+  // ------------------------------------------------------------------ TTS
+
+  Future<void> iniciar() async {
+    if (!activa) return;
+    try {
+      await _tts.setLanguage('es-ES');
+      await _tts.awaitSpeakCompletion(true);
+      await _tts.setSpeechRate(kIsWeb ? 1.05 : 0.55);
+      await _tts.setVolume(1.0);
+    } catch (_) {}
+    // En la web la lista de voces llega unos segundos después.
+    for (var i = 0; i < 12 && !_cerrado; i++) {
+      await _cargarVoces();
+      if (voces.isNotEmpty) break;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    alCambiar?.call();
+  }
+
+  Future<void> _cargarVoces() async {
+    try {
+      final lista = await _tts.getVoices;
+      if (lista is! List) return;
+      final r = <Map<String, String>>[];
+      for (final v in lista) {
+        if (v is! Map) continue;
+        final nombre = '${v['name'] ?? ''}';
+        final loc = '${v['locale'] ?? ''}';
+        if (!loc.toLowerCase().startsWith('es')) continue;
+        r.add({'name': nombre, 'locale': loc});
+      }
+      r.sort((a, b) => _prioridadLocale(a['locale']!).compareTo(_prioridadLocale(b['locale']!)));
+      voces = r;
+      hayVocesHombre = voces.any(_esHombre);
+    } catch (_) {}
+  }
+
+  int _prioridadLocale(String l) {
+    final x = l.replaceAll('_', '-').toLowerCase();
+    const orden = ['es-do', 'es-us', 'es-mx', 'es-419', 'es-es'];
+    final i = orden.indexOf(x);
+    return i < 0 ? orden.length : i;
+  }
+
+  bool _esHombre(Map<String, String> v) {
+    final n = v['name']!.toLowerCase();
+    if (_nombresMujer.any(n.contains)) return false;
+    return _nombresHombre.any(n.contains);
+  }
+
+  Future<void> _prepararVoz(String quien) async {
+    var h = 0;
+    for (final c in quien.codeUnits) {
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    final hombres = voces.where(_esHombre).toList();
+    Map<String, String>? voz = vozElegida;
+    double pitch;
+    if (voz == null && hombres.isNotEmpty) {
+      voz = hombres[h % hombres.length];
+    }
+    if (voz != null && _esHombre(voz)) {
+      pitch = 0.88 + (h % 13) / 100; // 0,88 a 1,0
+    } else {
+      pitch = 0.62 + (h % 13) / 100; // sin voz de hombre: más grave
+      voz ??= voces.isNotEmpty ? voces[h % voces.length] : null;
+    }
+    try {
+      if (voz != null) await _tts.setVoice(voz);
+      await _tts.setPitch(pitch);
+    } catch (_) {}
+  }
+
+  Future<void> probarVoz() async {
+    if (!activa) return;
+    await _prepararVoz('DWI537');
+    try {
+      await _tts.speak('$nombreTorre, Arajet 5 37, en final pista uno ocho.');
+    } catch (_) {}
+  }
+
+  // ------------------------------------------------------------ sonidos
+
+  Future<void> sonar(Sonido s) async {
+    if (!activa || !sonidosActivos || s == Sonido.ninguno) return;
+    try {
+      final p = _reproductores.putIfAbsent(s, () => AudioPlayer());
+      await p.stop();
+      await p.play(AssetSource('sonidos/${s.name}.wav'), volume: 0.8);
+    } catch (_) {}
+  }
+
+  // ------------------------------------------------------- transmisiones
+
+  /// Recibe una transmisión del motor: suena y, si es de un piloto, la lee.
+  void recibir(Transmision t) {
+    if (!activa) return;
+    if (t.sonido != Sonido.ninguno) sonar(t.sonido);
+    if (t.sistema || t.controlador || t.hablado.isEmpty || !vocesActivas) return;
+    _cola.add(t);
+    while (_cola.length > 4) {
+      _cola.removeAt(0); // se descartan las más viejas
+    }
+    _procesarCola();
+  }
+
+  bool get _controladorHablando => parcial.isNotEmpty && DateTime.now().difference(_ultimoParcial).inMilliseconds < 1500;
+
+  Future<void> _procesarCola() async {
+    if (hablando || _cola.isEmpty || _pausado || _cerrado) return;
+    if (_controladorHablando) {
+      Timer(const Duration(milliseconds: 400), _procesarCola);
+      return;
+    }
+    hablando = true;
+    alCambiar?.call();
+    try {
+      if (_stt.isListening) {
+        // Pausa el micrófono y espera: si no, el teléfono corta el inicio.
+        await _stt.cancel();
+        escuchando = false;
+        parcial = '';
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+      }
+      while (_cola.isNotEmpty && !_pausado && !_cerrado && vocesActivas) {
+        final t = _cola.removeAt(0);
+        await _prepararVoz(t.quien);
+        await _tts.speak(t.hablado).timeout(const Duration(seconds: 14), onTimeout: () => null);
+      }
+    } catch (_) {}
+    hablando = false;
+    alCambiar?.call();
+    _escuchar();
+  }
+
+  // ------------------------------------------------------------ micrófono
+
+  Future<void> cambiarMic(bool activo) async {
+    if (!activa) return;
+    micActivo = activo;
+    if (!activo) {
+      _corte?.cancel();
+      parcial = '';
+      try {
+        await _stt.cancel();
+      } catch (_) {}
+      escuchando = false;
+      alCambiar?.call();
+      return;
+    }
+    if (!_sttListo) {
+      try {
+        _sttListo = await _stt.initialize(onStatus: _alEstado, onError: _alError);
+      } catch (_) {
+        _sttListo = false;
+      }
+      if (!_sttListo) {
+        micActivo = false;
+        alAviso?.call('No hay reconocimiento de voz o falta el permiso de micrófono. Puede escribir las órdenes.');
+        alCambiar?.call();
+        return;
+      }
+      await _elegirIdioma();
+    }
+    alCambiar?.call();
+    _escuchar();
+  }
+
+  Future<void> _elegirIdioma() async {
+    if (kIsWeb) {
+      idioma = 'es-DO'; // en la web va con guion; con guion bajo Chrome escucha en inglés
+      return;
+    }
+    try {
+      final disponibles = (await _stt.locales()).map((l) => l.localeId).toList();
+      String norm(String s) => s.replaceAll('-', '_').toLowerCase();
+      for (final q in ['es_DO', 'es_US', 'es_MX', 'es_ES']) {
+        for (final d in disponibles) {
+          if (norm(d) == norm(q)) {
+            idioma = d;
+            return;
+          }
+        }
+      }
+      for (final d in disponibles) {
+        if (norm(d).startsWith('es')) {
+          idioma = d;
+          return;
+        }
+      }
+    } catch (_) {}
+    idioma = 'es_ES';
+  }
+
+  Future<void> _escuchar() async {
+    if (!micActivo || !_sttListo || _pausado || hablando || _cerrado || _stt.isListening) return;
+    parcial = '';
+    _enviadoEnSesion = false;
+    try {
+      await _stt.listen(
+        onResult: _alResultado,
+        listenOptions: SpeechListenOptions(
+          listenMode: ListenMode.dictation,
+          partialResults: true,
+          cancelOnError: true,
+          listenFor: const Duration(minutes: 2),
+          pauseFor: const Duration(seconds: 8),
+          localeId: idioma,
+        ),
+      );
+      escuchando = true;
+    } catch (_) {
+      escuchando = false;
+      Timer(const Duration(milliseconds: 600), _escuchar);
+    }
+    alCambiar?.call();
+  }
+
+  void _alResultado(SpeechRecognitionResult r) {
+    if (_enviadoEnSesion) return;
+    parcial = r.recognizedWords;
+    _ultimoParcial = DateTime.now();
+    alCambiar?.call();
+    _corte?.cancel();
+    if (r.finalResult) {
+      // La sesión se cerró: solo se envía si no es ruido suelto.
+      if (parcial.trim().split(RegExp(r'\s+')).length >= 3) _enviar(parcial);
+      return;
+    }
+    // Corte automático: si ya es una orden completa, se ejecuta tras una pausa.
+    final pausa = pausaParaCortar?.call(parcial);
+    if (pausa != null) {
+      final texto = parcial;
+      _corte = Timer(Duration(milliseconds: (pausa * 1000).round()), () {
+        if (parcial == texto && !_enviadoEnSesion) _enviar(texto);
+      });
+    }
+  }
+
+  Future<void> _enviar(String texto) async {
+    _enviadoEnSesion = true;
+    _corte?.cancel();
+    parcial = '';
+    try {
+      await _stt.cancel();
+    } catch (_) {}
+    escuchando = false;
+    alCambiar?.call();
+    alEnviar?.call(texto);
+    Timer(const Duration(milliseconds: 300), _escuchar);
+  }
+
+  void _alEstado(String estado) {
+    if (estado == 'done' || estado == 'notListening') {
+      escuchando = false;
+      alCambiar?.call();
+      if (estado == 'done') Timer(const Duration(milliseconds: 350), _escuchar);
+    } else if (estado == 'listening') {
+      escuchando = true;
+      alCambiar?.call();
+    }
+  }
+
+  void _alError(SpeechRecognitionError e) {
+    escuchando = false;
+    final m = e.errorMsg.toLowerCase();
+    if (m.contains('permission') || m.contains('not-allowed') || m.contains('not_allowed') || m.contains('service-not-allowed')) {
+      micActivo = false;
+      alAviso?.call('Falta el permiso de micrófono. Se apagó el micrófono.');
+      alCambiar?.call();
+      return;
+    }
+    alCambiar?.call();
+    Timer(const Duration(milliseconds: 600), _escuchar);
+  }
+
+  // ------------------------------------------------------------ control
+
+  /// La pausa congela también el micrófono y las voces.
+  Future<void> pausar(bool p) async {
+    if (!activa) return;
+    _pausado = p;
+    if (p) {
+      _corte?.cancel();
+      _cola.clear();
+      parcial = '';
+      try {
+        await _stt.cancel();
+        await _tts.stop();
+      } catch (_) {}
+      escuchando = false;
+      alCambiar?.call();
+    } else {
+      _escuchar();
+    }
+  }
+
+  Future<void> cerrar() async {
+    _cerrado = true;
+    _corte?.cancel();
+    _cola.clear();
+    if (!activa) return;
+    try {
+      await _stt.cancel();
+      await _tts.stop();
+      for (final p in _reproductores.values) {
+        await p.dispose();
+      }
+    } catch (_) {}
+  }
+}
