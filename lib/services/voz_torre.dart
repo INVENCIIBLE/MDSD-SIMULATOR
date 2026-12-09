@@ -189,7 +189,61 @@ class VozTorre {
 
   int _respuestas = 0; // cuántas respuestas hay al frente de la fila
 
-  bool get _controladorHablando => parcial.isNotEmpty && DateTime.now().difference(_ultimoParcial).inMilliseconds < 1500;
+  // Pulsar para hablar (radio de Operaciones).
+  bool ptt = false;
+  String _pttAcum = '';
+
+  Future<bool> _prepararStt() async {
+    if (_sttListo) return true;
+    try {
+      _sttListo = await _stt.initialize(onStatus: _alEstado, onError: _alError);
+    } catch (_) {
+      _sttListo = false;
+    }
+    if (_sttListo) await _elegirIdioma();
+    return _sttListo;
+  }
+
+  /// Se pulsó el botón del radio: calla a los pilotos y escucha.
+  Future<bool> pttInicio() async {
+    if (!activa) return false;
+    ptt = true;
+    _pttAcum = '';
+    _corte?.cancel();
+    await _cancelarEscucha();
+    try {
+      await _tts.stop();
+    } catch (_) {}
+    parcial = '';
+    escuchando = false;
+    if (!await _prepararStt()) {
+      ptt = false;
+      alAviso?.call('No hay reconocimiento de voz o falta el permiso de micrófono. Puede escribir el mensaje.');
+      alCambiar?.call();
+      return false;
+    }
+    alCambiar?.call();
+    _escuchar();
+    return true;
+  }
+
+  /// Se soltó el botón: devuelve lo que se dijo.
+  Future<String> pttFin() async {
+    if (!ptt) return '';
+    await Future<void>.delayed(const Duration(milliseconds: 700)); // deja llegar las últimas palabras
+    final texto = '$_pttAcum $parcial'.trim();
+    ptt = false;
+    _pttAcum = '';
+    await _cancelarEscucha();
+    parcial = '';
+    escuchando = false;
+    alCambiar?.call();
+    Timer(const Duration(milliseconds: 300), _escuchar);
+    _procesarCola();
+    return texto;
+  }
+
+  bool get _controladorHablando => ptt || parcial.isNotEmpty && DateTime.now().difference(_ultimoParcial).inMilliseconds < 1500;
 
   Future<void> _procesarCola() async {
     if (hablando || _cola.isEmpty || _pausado || _cerrado) return;
@@ -276,19 +330,11 @@ class VozTorre {
       alCambiar?.call();
       return;
     }
-    if (!_sttListo) {
-      try {
-        _sttListo = await _stt.initialize(onStatus: _alEstado, onError: _alError);
-      } catch (_) {
-        _sttListo = false;
-      }
-      if (!_sttListo) {
-        micActivo = false;
-        alAviso?.call('No hay reconocimiento de voz o falta el permiso de micrófono. Puede escribir las órdenes.');
-        alCambiar?.call();
-        return;
-      }
-      await _elegirIdioma();
+    if (!await _prepararStt()) {
+      micActivo = false;
+      alAviso?.call('No hay reconocimiento de voz o falta el permiso de micrófono. Puede escribir las órdenes.');
+      alCambiar?.call();
+      return;
     }
     alCambiar?.call();
     _escuchar();
@@ -321,7 +367,7 @@ class VozTorre {
   }
 
   Future<void> _escuchar() async {
-    if (!micActivo || !_sttListo || _pausado || hablando || _cerrado || _oyendo) return;
+    if ((!micActivo && !ptt) || !_sttListo || _pausado || (hablando && !ptt) || _cerrado || _oyendo) return;
     parcial = '';
     _enviadoEnSesion = false;
     if (_usaElegido) {
@@ -371,6 +417,17 @@ class VozTorre {
   void _alResultado(SpeechRecognitionResult r) => _alTexto(r.recognizedWords, r.finalResult);
 
   void _alTexto(String texto, bool fin) {
+    if (ptt) {
+      // Radio: nada se envía hasta soltar el botón.
+      parcial = texto;
+      _ultimoParcial = DateTime.now();
+      if (fin) {
+        _pttAcum = '$_pttAcum $texto'.trim();
+        parcial = '';
+      }
+      alCambiar?.call();
+      return;
+    }
     if (_enviadoEnSesion) return;
     parcial = texto;
     _ultimoParcial = DateTime.now();

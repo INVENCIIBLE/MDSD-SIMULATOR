@@ -26,6 +26,17 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
       expect(find.textContaining('No se identificó el indicativo'), findsWidgets);
       expect(t.takeException(), isNull);
+      // Radio de Operaciones por texto (modo de respaldo).
+      await t.tap(find.byKey(const Key('canalOps')));
+      await t.pump();
+      await t.enterText(find.byKey(const Key('orden')), 'adelante operaciones torre américas');
+      await t.tap(find.byKey(const Key('enviar')));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('Torre Américas, Operaciones, adelante'), findsWidgets);
+      await t.tap(find.byKey(const Key('canalOps')));
+      await t.pump();
+      expect(find.byKey(const Key('ptt')), findsOneWidget);
       // Tiras: la llegada aparece sola; la salida se imprime con hora +30 min.
       if (tam.width < 1000) {
         await t.tap(find.byKey(const Key('verTiras')));

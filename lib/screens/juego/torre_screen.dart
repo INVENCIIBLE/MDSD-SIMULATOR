@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../juego/torre/fraseologia.dart';
 import '../../juego/torre/mdsd_datos.dart';
 import '../../juego/torre/motor_torre.dart';
+import '../../juego/torre/operaciones.dart';
 import '../../services/voz_torre.dart';
 
 class TorreScreen extends StatefulWidget {
@@ -100,6 +101,13 @@ class _TorreScreenState extends State<TorreScreen> {
   final Set<int> logradasMic = {};
   final TextEditingController _textoMic = TextEditingController();
 
+  // Radio de Operaciones
+  final Operaciones ops = Operaciones();
+  final TextEditingController _textoServidor = TextEditingController();
+  bool canalOps = false; // lo escrito va a Operaciones en vez de a los aviones
+  bool pttPulsado = false;
+  bool opsPensando = false;
+
   // Juego
   bool pausa = false;
   int velocidad = 1;
@@ -153,6 +161,9 @@ class _TorreScreenState extends State<TorreScreen> {
       final j = p.getString('aprendizaje');
       if (j != null) aprendizaje.deJson(jsonDecode(j) as Map<String, dynamic>);
       voz.micId = p.getString('microfono');
+      final s = p.getString('servidorOps');
+      if (s != null && s.isNotEmpty) ops.servidor = s;
+      _textoServidor.text = ops.servidor;
       if (mounted) setState(() {});
     } catch (_) {}
   }
@@ -170,6 +181,7 @@ class _TorreScreenState extends State<TorreScreen> {
     voz.cerrar();
     _texto.dispose();
     _textoMic.dispose();
+    _textoServidor.dispose();
     _foco.dispose();
     _scroll.dispose();
     _scrollLlegadas.dispose();
@@ -222,6 +234,49 @@ class _TorreScreenState extends State<TorreScreen> {
       for (var i = 0; i < _frasesPrueba.length; i++) {
         if (o.indicativo == _frasesPrueba[i].indicativo && o.tiene(_frasesPrueba[i].clave)) logradasMic.add(i);
       }
+    });
+  }
+
+  // ------------------------------------------------- radio de Operaciones
+
+  Future<void> _guardarServidor(String url) async {
+    setState(() => ops.servidor = url.trim().isEmpty ? servidorOperacionesPorDefecto : url.trim());
+    try {
+      final p = await SharedPreferences.getInstance();
+      url.trim().isEmpty ? await p.remove('servidorOps') : await p.setString('servidorOps', url.trim());
+    } catch (_) {}
+  }
+
+  Future<void> _pttAbajo() async {
+    if (pttPulsado || motor == null || pausa) return;
+    setState(() => pttPulsado = true);
+    await voz.pttInicio();
+  }
+
+  Future<void> _pttArriba() async {
+    if (!pttPulsado) return;
+    setState(() => pttPulsado = false);
+    final t = await voz.pttFin();
+    if (t.trim().isNotEmpty) _enviarOps(t);
+  }
+
+  Future<void> _enviarOps(String texto) async {
+    final m = motor;
+    final t = texto.trim();
+    if (m == null || t.isEmpty) return;
+    setState(() {
+      registro.add(_Linea('TORRE ▸ OPS', t, controlador: true));
+      opsPensando = true;
+    });
+    final r = await ops.responder(t, m);
+    if (!mounted || motor != m) return;
+    setState(() {
+      opsPensando = false;
+      registro.add(_Linea('OPERACIONES', r.texto));
+    });
+    voz.recibir(Transmision(quien: 'OPERACIONES', texto: r.texto, hablado: r.hablado), respuesta: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
     });
   }
 
@@ -314,6 +369,10 @@ class _TorreScreenState extends State<TorreScreen> {
     final m = motor;
     final t = texto.trim();
     if (m == null || t.isEmpty || pausa || m.terminado) return;
+    if (normalizar(t).contains('operaciones')) {
+      _enviarOps(t); // «adelante Operaciones…» también por el micrófono de torre
+      return;
+    }
     final antes = aprendizaje.total + aprendizaje.noEntendidas.length;
     _vaciarCola(); // lo que ya estaba pendiente va detrás de la respuesta
     m.ejecutar(t);
@@ -421,6 +480,25 @@ class _TorreScreenState extends State<TorreScreen> {
               onPressed: _abrirMic,
               icon: const Icon(Icons.mic),
               label: const Text('Configurar y probar el micrófono'),
+            ),
+            const SizedBox(height: 16),
+            const _Titulo('Radio de Operaciones'),
+            Text(
+              ops.conHaiku
+                  ? 'Operaciones contesta con Claude Haiku por su servidor.'
+                  : 'Sin servidor: Operaciones contesta en modo de respaldo, con respuestas fijas (da la posición de cada vuelo).',
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            TextField(
+              key: const Key('servidorOps'),
+              controller: _textoServidor,
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: const InputDecoration(
+                hintText: 'Dirección del servidor (https://…workers.dev), opcional',
+                hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
+                isDense: true,
+              ),
+              onChanged: _guardarServidor,
             ),
             const SizedBox(height: 18),
             FilledButton(
@@ -1127,14 +1205,52 @@ class _TorreScreenState extends State<TorreScreen> {
     void mandar() {
       final t = _texto.text;
       _texto.clear();
-      _enviar(t);
+      canalOps ? _enviarOps(t) : _enviar(t);
       _foco.requestFocus();
     }
 
     return Container(
       color: const Color(0xFF14242B),
-      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
       child: Row(children: [
+        // Radio de Operaciones: mantener pulsado para transmitir.
+        Tooltip(
+          message: 'Radio de Operaciones: mantenga pulsado para hablar',
+          child: Listener(
+            key: const Key('ptt'),
+            onPointerDown: (_) => _pttAbajo(),
+            onPointerUp: (_) => _pttArriba(),
+            onPointerCancel: (_) => _pttArriba(),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+              decoration: BoxDecoration(
+                color: pttPulsado ? const Color(0xFFC62828) : const Color(0xFF37474F),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: pttPulsado ? Colors.white : Colors.white24),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(pttPulsado ? Icons.graphic_eq : Icons.settings_input_antenna, color: Colors.white, size: 17),
+                const SizedBox(width: 4),
+                Text(pttPulsado ? 'TX' : (opsPensando ? '…' : 'OPS'), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        // A quién va lo escrito: a los aviones (TWR) o a Operaciones (OPS).
+        InkWell(
+          key: const Key('canalOps'),
+          onTap: () => setState(() => canalOps = !canalOps),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
+            decoration: BoxDecoration(
+              color: canalOps ? const Color(0xFF6A1B9A) : const Color(0xFF1B5E20),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(canalOps ? 'A OPS' : 'A TWR', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+          ),
+        ),
+        const SizedBox(width: 6),
         Expanded(
           child: TextField(
             key: const Key('orden'),
@@ -1143,10 +1259,12 @@ class _TorreScreenState extends State<TorreScreen> {
             style: const TextStyle(color: Colors.white, fontSize: 14),
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => mandar(),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               isDense: true,
-              hintText: 'Escriba la orden: «JetBlue 1164 autorizado a aterrizar»',
-              hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
+              hintText: pttPulsado
+                  ? (voz.parcial.isEmpty ? 'Transmitiendo a Operaciones…' : voz.parcial)
+                  : (canalOps ? 'A Operaciones: «posición American 1114»' : 'Escriba la orden: «JetBlue 1164 autorizado a aterrizar»'),
+              hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
               border: InputBorder.none,
             ),
           ),

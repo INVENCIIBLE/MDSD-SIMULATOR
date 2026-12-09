@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/juego/torre/fraseologia.dart';
 import 'package:mdsd_simulator/juego/torre/mdsd_datos.dart';
 import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
+import 'package:mdsd_simulator/juego/torre/operaciones.dart';
 
 MotorTorre motor({String pista = '18'}) =>
     MotorTorre(ConfigTorre(pistaEnUso: pista, semilla: 7, traficoAutomatico: false));
@@ -730,6 +731,38 @@ void main() {
       expect(m.terminado, isFalse, reason: m.motivoFin);
       expect(a.residente, isTrue);
       expect(m.tira(a.id), isNull);
+    });
+  });
+
+  group('radio de Operaciones (modo de respaldo)', () {
+    final aal = aerolineaPorCodigo('AAL')!;
+    test('saludo, posición de un vuelo, vuelo desconocido y cierre', () async {
+      final m = motor();
+      m.crearLlegada(aerolinea: aal, puesto: 'P15', id: 'AAL1114');
+      final ops = Operaciones();
+      expect(ops.conHaiku, isFalse);
+      var r = await ops.responder('adelante operaciones torre américas', m);
+      expect(r.texto, 'Torre Américas, Operaciones, adelante.');
+      r = await ops.responder('posición American 1114', m);
+      expect(r.texto, 'Torre, Operaciones: American 1114, llegada, posición P-15.');
+      expect(r.hablado, contains('American uno uno uno cuatro'));
+      expect(r.hablado, contains('papa 15'));
+      r = await ops.responder('posición del uno uno uno cuatro', m);
+      expect(r.texto, contains('P-15'), reason: 'solo con el número');
+      r = await ops.responder('posición copa 999', m);
+      expect(r.texto, contains('no tiene ese vuelo'));
+      r = await ops.responder('recibido gracias', m);
+      expect(r.texto, 'Operaciones, recibido.');
+      expect(ops.historial.length, 8);
+    });
+    test('conoce también las salidas programadas y los estacionados', () {
+      final m = MotorTorre(const ConfigTorre(semilla: 5));
+      avanzar(m, 5);
+      final v = Operaciones.vuelos(m);
+      expect(v.any((x) => x.tipo == 'salida'), isTrue);
+      expect(v.any((x) => x.tipo == 'estacionado'), isTrue);
+      final s = v.firstWhere((x) => x.tipo == 'salida');
+      expect(Operaciones.respaldo('posición ${indicativoEscrito(s.id)}', m).texto, contains(posicionEscrita(s.posicion)));
     });
   });
 }

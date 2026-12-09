@@ -63,6 +63,10 @@ En el menú, «Configurar y probar el micrófono» abre una pantalla para escoge
 - **Dificultad**: los puestos arrancan ocupados (35 %, 65 % o todos); los estacionados, también los de carga, piden retroceso; el que llega se queda en su puesto y más tarde pide salir. Cuando una llegada va a su puesto, un vecino pide retroceso: aprobarlo con la llegada en camino por detrás es falta. Con el aeropuerto lleno la llegada recibe el puesto de uno que hay que sacar antes.
 - **Tirillas**: tablero de casillas (10 o más, con scroll); se arrastran a cualquier casilla. Check en las llegadas (solo recordatorio), clic derecho saca la tirilla, y la amarilla tiene huecos para hora de rodaje y de salida.
 
+## Radio de Operaciones
+
+Botón **OPS** junto al campo de texto: se mantiene pulsado para transmitir a Operaciones («Adelante Operaciones, Torre Américas», «Posición American 1114») y Operaciones contesta con voz. El botón **A TWR / A OPS** decide a quién va lo que se escribe. Con un servidor configurado contesta Claude Haiku; sin servidor hay un modo de respaldo con respuestas fijas. El servidor y los pasos para la clave están en `servidor/operaciones/LEEME.md`. Código: `lib/juego/torre/operaciones.dart`.
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
