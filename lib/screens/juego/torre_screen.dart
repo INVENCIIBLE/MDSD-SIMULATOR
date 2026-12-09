@@ -51,6 +51,32 @@ class _Etiquetas {
   }
 }
 
+/// Frase de ejemplo de la prueba de micrófono y lo que debe reconocerse.
+class _FrasePrueba {
+  final String texto, indicativo;
+  final Clave clave;
+  const _FrasePrueba(this.texto, this.indicativo, this.clave);
+}
+
+const List<String> _avionesPrueba = ['JBU1164', 'DWI537', 'CMP242', 'AAL119'];
+const List<_FrasePrueba> _frasesPrueba = [
+  _FrasePrueba('JetBlue 1164, pista 18, autorizado a aterrizar', 'JBU1164', Clave.aterrizar),
+  _FrasePrueba('Arajet 537, retroceso y encendido aprobado', 'DWI537', Clave.retroceso),
+  _FrasePrueba('American 119, ruede a punto de espera alfa pista 18', 'AAL119', Clave.puntoEspera),
+  _FrasePrueba('Copa 242, efectúe giro de 180 en foxtrot, abandone pista vía delta', 'CMP242', Clave.giro180),
+  _FrasePrueba('Arajet 537, pista 18, autorizado a despegar', 'DWI537', Clave.despegar),
+  _FrasePrueba('Charlie mike papa 242, contacte salida 119 decimal 3', 'CMP242', Clave.contacte),
+];
+
+const Map<Clave, String> _nombreClave = {
+  Clave.retroceso: 'retroceso', Clave.encendido: 'encendido', Clave.aterrizar: 'aterrizar', Clave.despegar: 'despegar',
+  Clave.aproximacion: 'continuar aproximación', Clave.autorizado: 'autorizado', Clave.continuar: 'continuar', Clave.rodar: 'rodar',
+  Clave.transito: 'tránsito', Clave.vista: 'a la vista', Clave.detras: 'detrás', Clave.alinear: 'rodar a posición y mantener',
+  Clave.puntoEspera: 'punto de espera', Clave.mantener: 'mantener', Clave.finalCorta: 'final', Clave.abandonar: 'abandonar pista',
+  Clave.idaAlAire: 'ida al aire', Clave.contacte: 'contactar salida', Clave.cruce: 'cruzar', Clave.mantengaFuera: 'mantener fuera',
+  Clave.backtrack: 'backtrack', Clave.porPista: 'por la pista', Clave.giro180: 'giro de 180', Clave.expedite: 'expedite',
+};
+
 class _Linea {
   final String quien, texto;
   final bool sistema, controlador;
@@ -66,6 +92,13 @@ class _TorreScreenState extends State<TorreScreen> {
   // Menú
   Dificultad dificultad = Dificultad.facil;
   String pista = '18';
+
+  // Prueba de micrófono
+  bool enMic = false;
+  String oidoMic = '';
+  Orden? ordenMic;
+  final Set<int> logradasMic = {};
+  final TextEditingController _textoMic = TextEditingController();
 
   // Juego
   bool pausa = false;
@@ -102,7 +135,7 @@ class _TorreScreenState extends State<TorreScreen> {
       }
       ..alEnviar = _enviar
       ..alAviso = _avisar
-      ..pausaParaCortar = (t) => motor?.pausaParaCortar(t);
+      ..pausaParaCortar = (t) => enMic ? _pausaPrueba(t) : motor?.pausaParaCortar(t);
     voz.iniciar();
     _cargarAprendizaje();
   }
@@ -113,6 +146,7 @@ class _TorreScreenState extends State<TorreScreen> {
       final p = await SharedPreferences.getInstance();
       final j = p.getString('aprendizaje');
       if (j != null) aprendizaje.deJson(jsonDecode(j) as Map<String, dynamic>);
+      voz.micId = p.getString('microfono');
       if (mounted) setState(() {});
     } catch (_) {}
   }
@@ -129,9 +163,58 @@ class _TorreScreenState extends State<TorreScreen> {
     _reloj?.cancel();
     voz.cerrar();
     _texto.dispose();
+    _textoMic.dispose();
     _foco.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  // ---------------------------------------------------- prueba de micrófono
+
+  Future<void> _abrirMic() async {
+    setState(() {
+      enMic = true;
+      oidoMic = '';
+      ordenMic = null;
+      aviso = '';
+    });
+    await voz.buscarMicrofonos();
+    await voz.medir(true);
+  }
+
+  Future<void> _cerrarMic() async {
+    await voz.cambiarMic(false);
+    await voz.medir(false);
+    if (mounted) setState(() => enMic = false);
+  }
+
+  Future<void> _elegirMic(String? id) async {
+    await voz.elegirMic(id);
+    try {
+      final p = await SharedPreferences.getInstance();
+      id == null ? await p.remove('microfono') : await p.setString('microfono', id);
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  /// En la prueba, la frase se da por terminada tras una pausa corta si ya
+  /// trae avión e instrucción.
+  double? _pausaPrueba(String t) {
+    final o = interpretar(t, _avionesPrueba);
+    return o.indicativo != null && o.claves.isNotEmpty ? 1.3 : null;
+  }
+
+  void _resultadoPrueba(String texto) {
+    final t = texto.trim();
+    if (t.isEmpty || !mounted) return;
+    final o = interpretar(t, _avionesPrueba);
+    setState(() {
+      oidoMic = t;
+      ordenMic = o;
+      for (var i = 0; i < _frasesPrueba.length; i++) {
+        if (o.indicativo == _frasesPrueba[i].indicativo && o.tiene(_frasesPrueba[i].clave)) logradasMic.add(i);
+      }
+    });
   }
 
   void _avisar(String m) {
@@ -208,6 +291,10 @@ class _TorreScreenState extends State<TorreScreen> {
   }
 
   void _enviar(String texto) {
+    if (enMic) {
+      _resultadoPrueba(texto);
+      return;
+    }
     final m = motor;
     final t = texto.trim();
     if (m == null || t.isEmpty || pausa || m.terminado) return;
@@ -230,7 +317,7 @@ class _TorreScreenState extends State<TorreScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF0E1A1F),
-      body: SafeArea(child: motor == null ? _menu() : _juego()),
+      body: SafeArea(child: motor != null ? _juego() : (enMic ? _pantallaMic() : _menu())),
     );
   }
 
@@ -310,7 +397,15 @@ class _TorreScreenState extends State<TorreScreen> {
                   style: TextStyle(color: Colors.white54, fontSize: 13),
                 ),
               ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
+            const _Titulo('Micrófono'),
+            OutlinedButton.icon(
+              key: const Key('configMic'),
+              onPressed: _abrirMic,
+              icon: const Icon(Icons.mic),
+              label: const Text('Configurar y probar el micrófono'),
+            ),
+            const SizedBox(height: 18),
             FilledButton(
               key: const Key('empezar'),
               onPressed: _empezar,
@@ -359,6 +454,160 @@ class _TorreScreenState extends State<TorreScreen> {
             const Text(
               'Estos simuladores son con fines de ocio y no sustituyen los oficiales de ninguna institución.',
               style: TextStyle(color: Colors.white38, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------- pantalla micrófono
+
+  Widget _pantallaMic() {
+    const gris = TextStyle(color: Colors.white60, fontSize: 13, height: 1.35);
+    final o = ordenMic;
+    final avionOk = o?.indicativo != null;
+    final instr = o == null ? <String>[] : [for (final c in o.claves) _nombreClave[c] ?? c.name];
+    Widget fila(bool ok, String t) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(ok ? Icons.check_circle : Icons.cancel, size: 18, color: ok ? const Color(0xFF81C784) : const Color(0xFFE57373)),
+            const SizedBox(width: 6),
+            Expanded(child: Text(t, style: const TextStyle(color: Colors.white, fontSize: 14))),
+          ]),
+        );
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Row(children: [
+              IconButton(
+                key: const Key('volverMic'),
+                tooltip: 'Volver al menú',
+                onPressed: _cerrarMic,
+                icon: const Icon(Icons.arrow_back, color: Colors.white),
+              ),
+              const Expanded(child: Text('Micrófono', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800))),
+            ]),
+            const SizedBox(height: 10),
+            const _Titulo('Cuál micrófono usar'),
+            if (voz.puedeElegirMic) ...[
+              Row(children: [
+                Expanded(
+                  child: DropdownButton<String>(
+                    key: const Key('listaMic'),
+                    isExpanded: true,
+                    dropdownColor: const Color(0xFF1B2A30),
+                    style: const TextStyle(color: Colors.white),
+                    value: voz.microfonos.any((m) => m.id == voz.micId) ? voz.micId : null,
+                    hint: const Text('Predeterminado del sistema', style: TextStyle(color: Colors.white)),
+                    items: [
+                      const DropdownMenuItem<String>(value: null, child: Text('Predeterminado del sistema')),
+                      for (final m in voz.microfonos) DropdownMenuItem<String>(value: m.id, child: Text(m.nombre, overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: _elegirMic,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Buscar micrófonos otra vez',
+                  onPressed: () => voz.buscarMicrofonos(),
+                  icon: const Icon(Icons.refresh, color: Colors.white70),
+                ),
+              ]),
+              Text(
+                voz.microfonos.isEmpty
+                    ? 'No se ven micrófonos. Permita el micrófono en el navegador y toque el botón de buscar.'
+                    : voz.reconoceElegido
+                        ? 'El micrófono elegido se usa en esta prueba y en la partida, y queda guardado.'
+                        : 'Este navegador solo reconoce la voz con el micrófono predeterminado. Aquí puede ver el nivel de cada uno; '
+                            'para cambiar el que se usa, elíjalo en el candado de la barra de direcciones o use Chrome o Edge actualizados.',
+                style: gris,
+              ),
+            ] else
+              const Text(
+                'En el teléfono se usa el micrófono del sistema: el del aparato o el del auricular que tenga conectado.',
+                style: gris,
+              ),
+            if (voz.midiendo) ...[
+              const SizedBox(height: 14),
+              const _Titulo('Nivel'),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: voz.nivel,
+                  minHeight: 14,
+                  backgroundColor: const Color(0xFF1B2A30),
+                  color: voz.nivel > 0.85 ? const Color(0xFFE57373) : const Color(0xFF81C784),
+                ),
+              ),
+              const Padding(padding: EdgeInsets.only(top: 4), child: Text('Hable: la barra debe moverse.', style: gris)),
+            ],
+            const SizedBox(height: 18),
+            const _Titulo('Prueba de comandos'),
+            FilledButton.icon(
+              key: const Key('probarMic'),
+              onPressed: () => voz.cambiarMic(!voz.micActivo),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                backgroundColor: voz.micActivo ? const Color(0xFFC62828) : null,
+                foregroundColor: voz.micActivo ? Colors.white : null,
+              ),
+              icon: Icon(voz.micActivo ? Icons.stop : Icons.mic),
+              label: Text(voz.micActivo ? 'Detener la prueba' : 'Empezar la prueba', style: const TextStyle(fontSize: 16)),
+            ),
+            if (aviso.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(aviso, style: const TextStyle(color: Color(0xFFFFB74D), fontSize: 13))),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFF14242B), borderRadius: BorderRadius.circular(8)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  voz.micActivo ? (voz.parcial.isEmpty ? 'Escuchando… diga una de las frases de abajo.' : voz.parcial) : 'Micrófono apagado.',
+                  style: TextStyle(color: voz.parcial.isEmpty ? Colors.white54 : Colors.white, fontSize: 15, fontStyle: FontStyle.italic),
+                ),
+                if (o != null) ...[
+                  const Divider(color: Colors.white24, height: 18),
+                  Text('Se oyó: «$oidoMic»', style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                  fila(avionOk, avionOk ? 'Avión: ${indicativoEscrito(o.indicativo!)}' : 'No se reconoció el avión'),
+                  fila(instr.isNotEmpty, instr.isNotEmpty ? 'Instrucción: ${instr.join(', ')}' : 'No se reconoció la instrucción'),
+                  if (o.pista != null) fila(true, 'Pista ${o.pista}'),
+                  if (o.calles.isNotEmpty) fila(true, 'Calles: ${o.calles.map(calleHablada).join(', ')}'),
+                ],
+              ]),
+            ),
+            const SizedBox(height: 14),
+            Text('Frases para probar (${logradasMic.length} de ${_frasesPrueba.length} reconocidas)', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+            for (var i = 0; i < _frasesPrueba.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(logradasMic.contains(i) ? Icons.check_circle : Icons.radio_button_unchecked, size: 18, color: logradasMic.contains(i) ? const Color(0xFF81C784) : Colors.white38),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('«${_frasesPrueba[i].texto}»', style: const TextStyle(color: Colors.white70, fontSize: 14))),
+                ]),
+              ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('fraseMic'),
+              controller: _textoMic,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                hintText: 'O escriba una frase para ver cómo se entiende',
+                hintStyle: TextStyle(color: Colors.white38),
+                isDense: true,
+              ),
+              onSubmitted: (t) {
+                _resultadoPrueba(t);
+                _textoMic.clear();
+              },
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Si casi nunca reconoce el avión, hable un poco más despacio y cerca del micrófono. '
+              'El reconocimiento de voz necesita internet y funciona mejor en Chrome o Edge.',
+              style: gris,
             ),
           ],
         ),

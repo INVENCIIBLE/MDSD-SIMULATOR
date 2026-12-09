@@ -12,6 +12,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../juego/torre/fraseologia.dart';
 import '../juego/torre/motor_torre.dart';
+import 'mic/mic.dart';
 
 const _nombresHombre = [
   'jorge', 'diego', 'pablo', 'raul', 'raúl', 'alvaro', 'álvaro', 'emilio', 'tomas', 'tomás', 'carlos', 'juan', 'enrique',
@@ -45,6 +46,18 @@ class VozTorre {
   List<Map<String, String>> voces = [];
   bool hayVocesHombre = false;
   Map<String, String>? vozElegida;
+
+  // Micrófono elegido (solo navegador de computadora). null = el del sistema.
+  String? micId;
+  List<Microfono> microfonos = [];
+  double nivel = 0; // 0 a 1, mientras se mide
+  bool midiendo = false;
+  final MedidorNivel _medidor = MedidorNivel();
+  final ReconocedorElegido _elegido = ReconocedorElegido();
+  bool get puedeElegirMic => kIsWeb && puedeElegirMicrofono;
+  bool get reconoceElegido => kIsWeb && reconocePorMicrofonoElegido;
+  bool get _usaElegido => micId != null && reconoceElegido;
+  bool get _oyendo => _stt.isListening || _elegido.oyendo;
 
   // Enlaces con la pantalla
   void Function(String texto)? alEnviar;
@@ -177,9 +190,9 @@ class VozTorre {
     hablando = true;
     alCambiar?.call();
     try {
-      if (_stt.isListening) {
+      if (_oyendo) {
         // Pausa el micrófono y espera: si no, el teléfono corta el inicio.
-        await _stt.cancel();
+        await _cancelarEscucha();
         escuchando = false;
         parcial = '';
         await Future<void>.delayed(const Duration(milliseconds: 650));
@@ -197,15 +210,55 @@ class VozTorre {
 
   // ------------------------------------------------------------ micrófono
 
+  Future<void> _cancelarEscucha() async {
+    _elegido.cancelar();
+    try {
+      await _stt.cancel();
+    } catch (_) {}
+  }
+
+  /// Busca los micrófonos del equipo (pide el permiso la primera vez).
+  Future<void> buscarMicrofonos() async {
+    if (!activa || !puedeElegirMic) return;
+    microfonos = await listarMicrofonos();
+    if (micId != null && !microfonos.any((m) => m.id == micId)) micId = null;
+    alCambiar?.call();
+  }
+
+  /// Cambia de micrófono: reinicia la escucha y el medidor con el nuevo.
+  Future<void> elegirMic(String? id) async {
+    micId = id;
+    if (!activa) return;
+    await _cancelarEscucha();
+    escuchando = false;
+    parcial = '';
+    if (midiendo) await medir(true);
+    alCambiar?.call();
+    Timer(const Duration(milliseconds: 300), _escuchar);
+  }
+
+  /// Enciende o apaga el medidor de nivel del micrófono.
+  Future<void> medir(bool activo) async {
+    if (!activa) return;
+    midiendo = false;
+    nivel = 0;
+    await _medidor.parar();
+    if (activo && puedeElegirMic) {
+      midiendo = await _medidor.iniciar(micId, (n) {
+        nivel = n;
+        alCambiar?.call();
+      });
+    }
+    alCambiar?.call();
+  }
+
   Future<void> cambiarMic(bool activo) async {
     if (!activa) return;
     micActivo = activo;
     if (!activo) {
       _corte?.cancel();
       parcial = '';
-      try {
-        await _stt.cancel();
-      } catch (_) {}
+      await _cancelarEscucha();
       escuchando = false;
       alCambiar?.call();
       return;
@@ -255,9 +308,33 @@ class VozTorre {
   }
 
   Future<void> _escuchar() async {
-    if (!micActivo || !_sttListo || _pausado || hablando || _cerrado || _stt.isListening) return;
+    if (!micActivo || !_sttListo || _pausado || hablando || _cerrado || _oyendo) return;
     parcial = '';
     _enviadoEnSesion = false;
+    if (_usaElegido) {
+      final ok = await _elegido.escuchar(
+        id: micId!,
+        idioma: idioma,
+        alResultado: _alTexto,
+        alTerminar: () => _alEstado('done'),
+        alError: (e) {
+          if (e == 'not-allowed' || e == 'service-not-allowed') {
+            micActivo = false;
+            escuchando = false;
+            alAviso?.call('Falta el permiso de micrófono. Se apagó el micrófono.');
+            alCambiar?.call();
+          }
+        },
+      );
+      if (ok) {
+        escuchando = true;
+        alCambiar?.call();
+        return;
+      }
+      // Este navegador no deja reconocer desde ese micrófono: usa el del sistema.
+      micId = null;
+      alAviso?.call('Este navegador no pudo usar el micrófono elegido para reconocer la voz. Se usa el predeterminado del sistema.');
+    }
     try {
       await _stt.listen(
         onResult: _alResultado,
@@ -278,13 +355,15 @@ class VozTorre {
     alCambiar?.call();
   }
 
-  void _alResultado(SpeechRecognitionResult r) {
+  void _alResultado(SpeechRecognitionResult r) => _alTexto(r.recognizedWords, r.finalResult);
+
+  void _alTexto(String texto, bool fin) {
     if (_enviadoEnSesion) return;
-    parcial = r.recognizedWords;
+    parcial = texto;
     _ultimoParcial = DateTime.now();
     alCambiar?.call();
     _corte?.cancel();
-    if (r.finalResult) {
+    if (fin) {
       // La sesión se cerró: solo se envía si no es ruido suelto.
       if (parcial.trim().split(RegExp(r'\s+')).length >= 3) _enviar(parcial);
       return;
@@ -303,9 +382,7 @@ class VozTorre {
     _enviadoEnSesion = true;
     _corte?.cancel();
     parcial = '';
-    try {
-      await _stt.cancel();
-    } catch (_) {}
+    await _cancelarEscucha();
     escuchando = false;
     alCambiar?.call();
     alEnviar?.call(texto);
@@ -346,8 +423,8 @@ class VozTorre {
       _corte?.cancel();
       _cola.clear();
       parcial = '';
+      await _cancelarEscucha();
       try {
-        await _stt.cancel();
         await _tts.stop();
       } catch (_) {}
       escuchando = false;
@@ -362,6 +439,8 @@ class VozTorre {
     _corte?.cancel();
     _cola.clear();
     if (!activa) return;
+    _elegido.cerrar();
+    await _medidor.parar();
     try {
       await _stt.cancel();
       await _tts.stop();

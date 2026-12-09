@@ -56,4 +56,36 @@ void main() {
       expect(find.text('Torre MDSD'), findsOneWidget);
     });
   }
+
+  testWidgets('pantalla de micrófono: probar una frase escrita y volver', (t) async {
+    TorreScreen.sonidosActivos = false;
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    await t.scrollUntilVisible(find.byKey(const Key('configMic')), 200, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.byKey(const Key('configMic')));
+    await t.pump(const Duration(milliseconds: 200));
+    await t.tap(find.byKey(const Key('configMic')));
+    await t.pump(const Duration(milliseconds: 200));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const Key('probarMic')), findsOneWidget);
+    expect(find.textContaining('0 de 6 reconocidas'), findsOneWidget);
+    await t.scrollUntilVisible(find.byKey(const Key('fraseMic')), 200, scrollable: find.byType(Scrollable).first);
+    await t.enterText(find.byKey(const Key('fraseMic')), 'yet blu 1164 pista 18 autorizado a aterrizar');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump(const Duration(milliseconds: 200));
+    await t.scrollUntilVisible(find.textContaining('Avión: JetBlue 1164'), -200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('Instrucción:'), findsOneWidget);
+    expect(find.textContaining('1 de 6 reconocidas'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('fraseMic')), 'hola qué tal');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.text('No se reconoció el avión'), findsOneWidget);
+    await t.scrollUntilVisible(find.byKey(const Key('volverMic')), -200, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.byKey(const Key('volverMic')));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.text('Torre MDSD'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

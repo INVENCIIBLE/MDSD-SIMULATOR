@@ -51,6 +51,10 @@ En la web, `?semilla=7` al final de la dirección repite siempre el mismo tráfi
 - **Puntos**: cada instrucción buena suma 1 punto, sin sonido. Un choque termina el turno.
 - **Distintivos**: cada avión lleva una línea hasta su distintivo; se puede arrastrar alrededor del avión (radio limitado). El zoom se aleja hasta ver los 15 NM de final.
 
+## Micrófono
+
+En el menú, «Configurar y probar el micrófono» abre una pantalla para escoger el micrófono (navegador de computadora), ver su nivel y decir frases del juego para comprobar si se reconocen el avión y la instrucción. El micrófono elegido se guarda y se usa en la partida. Escoger micrófono para el reconocimiento necesita Chrome o Edge 133 o más nuevo de computadora (`SpeechRecognition.start(pista)`); en el teléfono manda el micrófono del sistema. Código en `lib/services/mic/`.
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
