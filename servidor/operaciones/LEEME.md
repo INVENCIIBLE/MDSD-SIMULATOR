@@ -18,3 +18,7 @@ Un Cloudflare Worker que recibe lo que dijo el controlador y la lista de vuelos 
 - Solo acepta llamadas desde `https://invenciible.github.io` (variable opcional `ORIGENES`, separadas por coma) y desde `localhost`.
 - 20 mensajes por minuto por dirección; mensajes de hasta 300 caracteres; respuestas de hasta 200 tokens.
 - Sin clave contesta `sin_clave` y el simulador usa el modo de respaldo.
+
+## Costo
+
+Cada consulta usa unos cientos de tokens de Claude Haiku: fracciones de centavo. El límite de gasto mensual de la consola de Anthropic es el tope real.
