@@ -123,4 +123,39 @@ void main() {
     expect(posicionHablada('P13'), 'papa 13');
     expect(pistaHablada('18'), 'uno ocho');
   });
+
+  group('tercera tanda', () {
+    const act = ['CMP242', 'AAL119', 'DAL1934', 'DWI121'];
+    test('signo OACI deletreado', () {
+      expect(interpretar('charlie mike papa 242 autorizado a aterrizar', act).indicativo, 'CMP242');
+      expect(interpretar('alfa alfa lima uno diecinueve continúe aproximación', act).indicativo, 'AAL119');
+    });
+    test('solo el número', () {
+      final o = interpretar('tropa 121 retroceso aprobado', act);
+      expect(o.indicativo, 'DWI121');
+      expect(o.soloNumero, isTrue);
+      expect(o.antesDelNumero, 'tropa');
+    });
+    test('giro de 180 en foxtrot y abandone vía delta, con Delta de aerolínea', () {
+      final o = interpretar('delta 1934 bienvenido efectúe giro de 180 en f abandone pista vía delta y mantenga fuera de rampa', act);
+      expect(o.indicativo, 'DAL1934');
+      expect(o.tiene(Clave.giro180), isTrue);
+      expect(o.tiene(Clave.mantengaFuera), isTrue);
+      expect(o.calles, contains('D'));
+      expect(o.pista, isNull);
+      final e = interpretar('copa 242 efectúe giro de 180 en foxtrot abandone pista vía charlie expedite tránsito 5 millas final', act);
+      expect(e.tiene(Clave.expedite), isTrue);
+      expect(e.calles.last, 'C');
+    });
+    test('retroceso largo y corto', () {
+      expect(interpretar('arajet 121 retroceso y encendido de motores aprobado pista 18 efectúe retroceso largo', act).retroceso, 'L');
+      expect(interpretar('arajet 121 retroceso aprobado efectúe retroceso corto', act).retroceso, 'C');
+    });
+    test('tránsito a la vista', () {
+      final o = interpretar('american 119 tiene tránsito final corto a la vista pista 18', act);
+      expect(o.indicativo, 'AAL119');
+      expect(o.tiene(Clave.vista), isTrue);
+      expect(o.tiene(Clave.transito), isTrue);
+    });
+  });
 }

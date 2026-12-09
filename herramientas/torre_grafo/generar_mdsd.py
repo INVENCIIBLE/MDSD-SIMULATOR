@@ -56,10 +56,12 @@ def sobre_eje(px, py):
 
 nodos['R_C'] = sobre_eje(1483, 1702)
 nodos['R_D'] = sobre_eje(1663, 2234)
+nodos['R_F'] = sobre_eje(1878, 2890)  # a la altura de la calle F: giro de 180° en pista
 arista('R_N', 'T18', 'RWY', 1)
 arista('T18', 'R_C', 'RWY', 1)
 arista('R_C', 'R_D', 'RWY', 1)
-arista('R_D', 'T36', 'RWY', 1)
+arista('R_D', 'R_F', 'RWY', 1)
+arista('R_F', 'T36', 'RWY', 1)
 
 # ---------- Calle A (plataforma norte -> cabecera 18) ----------
 nodo_px('A_PL', 1045, 1092)
@@ -174,6 +176,7 @@ deco = [
     ('A', [nodos['A_2'], px2m(1240, 950), px2m(1265, 895), px2m(1300, 866), px2m(1340, 853)]),
     ('C', [nodos['R_C'], px2m(1530, 1672), px2m(1560, 1640), px2m(1590, 1590)]),
     ('D', [nodos['R_D'], px2m(1740, 2240), px2m(1790, 2252), px2m(1830, 2290)]),
+    ('F', [nodos['R_F'], px2m(1930, 2935), px2m(2040, 3000)]),
     ('G', [px2m(2075, 3440), px2m(2130, 3470), px2m(2200, 3490)]),
     ('H', [nodos['T36'], px2m(2150, 3560), px2m(2230, 3600), px2m(2310, 3590)]),
 ]
@@ -236,7 +239,7 @@ with open(os.path.join(RAIZ, 'lib', 'juego', 'torre', 'mdsd_datos.dart'), 'w') a
 print(len(nodos), 'nodos,', len(aristas), 'aristas')
 for k in TERMINAL:
     print(k, 'a', round(math.dist(nodos['P_' + k], nodos['C_' + k])), 'm del carril')
-for k in ('T18', 'R_C', 'R_D', 'T36'):
+for k in ('T18', 'R_C', 'R_D', 'R_F', 'T36'):
     print(k, round(math.dist(nodos['T18'], nodos[k])))
 
 # ---------- Dibujo sobre la carta ----------

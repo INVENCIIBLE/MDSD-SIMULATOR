@@ -1,11 +1,14 @@
 // Pantalla del simulador de torre MDSD: mapa, HUD, micrófono, voces y menú.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../juego/torre/fraseologia.dart';
 import '../../juego/torre/mdsd_datos.dart';
@@ -20,6 +23,32 @@ class TorreScreen extends StatefulWidget {
 
   @override
   State<TorreScreen> createState() => _TorreScreenState();
+}
+
+/// Distintivos del mapa: dónde los dejó el usuario y dónde quedaron pintados.
+class _Etiquetas {
+  static const double radioMin = 26, radioMax = 95;
+  final Map<String, Offset> movidas = {}; // id -> desplazamiento (px) desde el avión
+  final Map<String, Rect> cajas = {};
+  final Map<String, Offset> avion = {};
+
+  String? enPunto(Offset o) {
+    String? r;
+    cajas.forEach((id, caja) {
+      if (caja.inflate(7).contains(o)) r = id;
+    });
+    return r;
+  }
+
+  void mover(String id, Offset dedo) {
+    final a = avion[id];
+    if (a == null) return;
+    var d = dedo - a;
+    final l = d.distance;
+    if (l < 1) return;
+    d = d * (l.clamp(radioMin, radioMax) / l);
+    movidas[id] = d;
+  }
 }
 
 class _Linea {
@@ -60,6 +89,9 @@ class _TorreScreenState extends State<TorreScreen> {
   double _zoomIni = 1, _giroIni = 0;
   Offset _centroIni = Offset.zero;
   Offset _focoIni = Offset.zero;
+  final _Etiquetas etiquetas = _Etiquetas();
+  String? _arrastra; // distintivo que se está moviendo
+  static const double zoomMin = 0.05, zoomMax = 12;
 
   @override
   void initState() {
@@ -72,6 +104,24 @@ class _TorreScreenState extends State<TorreScreen> {
       ..alAviso = _avisar
       ..pausaParaCortar = (t) => motor?.pausaParaCortar(t);
     voz.iniciar();
+    _cargarAprendizaje();
+  }
+
+  // Lo aprendido de las frases se guarda en el dispositivo.
+  Future<void> _cargarAprendizaje() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final j = p.getString('aprendizaje');
+      if (j != null) aprendizaje.deJson(jsonDecode(j) as Map<String, dynamic>);
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _guardarAprendizaje() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('aprendizaje', jsonEncode(aprendizaje.aJson()));
+    } catch (_) {}
   }
 
   @override
@@ -114,6 +164,7 @@ class _TorreScreenState extends State<TorreScreen> {
       zoom = 1;
       giro = 0;
       centro = const Offset(-170, -110);
+      etiquetas.movidas.clear();
     });
     _ultimo = DateTime.now();
     _reloj?.cancel();
@@ -160,7 +211,9 @@ class _TorreScreenState extends State<TorreScreen> {
     final m = motor;
     final t = texto.trim();
     if (m == null || t.isEmpty || pausa || m.terminado) return;
+    final antes = aprendizaje.total + aprendizaje.noEntendidas.length;
     m.ejecutar(t);
+    if (aprendizaje.total + aprendizaje.noEntendidas.length != antes) _guardarAprendizaje();
     _vaciarCola();
     if (mounted) setState(() {});
   }
@@ -206,7 +259,7 @@ class _TorreScreenState extends State<TorreScreen> {
             ]),
             Text(
               pista == '18'
-                  ? 'Salidas por la calle A. Llegadas libran por D.'
+                  ? 'Salidas por la calle A. Las llegadas pasan de D, giran 180 frente a F y abandonan por D o C.'
                   : 'Salidas entran por D y hacen backtrack. Llegadas libran por C.',
               style: const TextStyle(color: Colors.white54, fontSize: 13),
             ),
@@ -267,10 +320,41 @@ class _TorreScreenState extends State<TorreScreen> {
             const SizedBox(height: 18),
             const Text(
               'Cómo se juega: active el micrófono y hable como torre. Ejemplos: «JetBlue 1164, pista 18, autorizado a aterrizar», '
-              '«Arajet 537, retroceso y encendido aprobado», «ruede a punto de espera pista 18», «ruede a posición y mantenga», '
-              '«autorizado a despegar», «contacte salida $frecuenciaSalida». También puede escribir la orden.',
+              '«Copa 242, efectúe giro de 180 en foxtrot, abandone pista vía delta a posición papa 15», '
+              '«Arajet 537, retroceso y encendido aprobado, retroceso largo», «ruede a punto de espera pista 18», '
+              '«American 119, ¿tiene tránsito final corto a la vista?», «detrás del tránsito ruede a posición y mantenga», '
+              '«autorizado a despegar», «contacte salida $frecuenciaSalida». Puede llamar al avión por su signo OACI '
+              '(«charlie mike papa 242») o solo por el número. Cada instrucción buena suma 1 punto. '
+              'En el mapa puede mover los distintivos de llamada alrededor de cada avión. También puede escribir la orden.',
               style: TextStyle(color: Colors.white60, fontSize: 13, height: 1.4),
             ),
+            const SizedBox(height: 16),
+            const _Titulo('Aprendizaje de frases'),
+            Text(
+              'El simulador aprende de cómo usted habla: ${aprendizaje.total} palabras aprendidas, '
+              '${aprendizaje.noEntendidas.length} frases no entendidas guardadas.',
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            Wrap(spacing: 8, children: [
+              TextButton(
+                onPressed: aprendizaje.noEntendidas.isEmpty
+                    ? null
+                    : () {
+                        Clipboard.setData(ClipboardData(text: aprendizaje.noEntendidas.join('\n')));
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Frases copiadas. Péguelas en el chat para mejorar el simulador.')));
+                      },
+                child: const Text('Copiar frases no entendidas'),
+              ),
+              TextButton(
+                onPressed: aprendizaje.total + aprendizaje.noEntendidas.length == 0
+                    ? null
+                    : () => setState(() {
+                          aprendizaje.borrar();
+                          _guardarAprendizaje();
+                        }),
+                child: const Text('Borrar lo aprendido'),
+              ),
+            ]),
             const SizedBox(height: 14),
             const Text(
               'Estos simuladores son con fines de ocio y no sustituyen los oficiales de ninguna institución.',
@@ -734,7 +818,7 @@ class _TorreScreenState extends State<TorreScreen> {
           child: Listener(
             onPointerSignal: (e) {
               if (e is PointerScrollEvent) {
-                setState(() => zoom = (zoom * (e.scrollDelta.dy > 0 ? 0.88 : 1.14)).clamp(0.6, 12.0));
+                setState(() => zoom = (zoom * (e.scrollDelta.dy > 0 ? 0.88 : 1.14)).clamp(zoomMin, zoomMax));
               }
             },
             child: GestureDetector(
@@ -743,10 +827,18 @@ class _TorreScreenState extends State<TorreScreen> {
                 _giroIni = giro;
                 _centroIni = centro;
                 _focoIni = d.localFocalPoint;
+                _arrastra = d.pointerCount == 1 ? etiquetas.enPunto(d.localFocalPoint) : null;
+                if (_arrastra != null) setState(() => seleccionado = _arrastra);
               },
+              onScaleEnd: (_) => _arrastra = null,
               onScaleUpdate: (d) {
+                if (_arrastra != null) {
+                  // Mueve el distintivo alrededor de su avión (radio limitado).
+                  setState(() => etiquetas.mover(_arrastra!, d.localFocalPoint));
+                  return;
+                }
                 setState(() {
-                  zoom = (_zoomIni * d.scale).clamp(0.6, 12.0);
+                  zoom = (_zoomIni * d.scale).clamp(zoomMin, zoomMax);
                   if (d.pointerCount >= 2) giro = _giroIni + d.rotation;
                   final dp = d.localFocalPoint - _focoIni;
                   final k = base * zoom;
@@ -759,7 +851,7 @@ class _TorreScreenState extends State<TorreScreen> {
               },
               child: CustomPaint(
                 key: const Key('mapa'),
-                painter: _MapaPainter(m, base * zoom, giroTotal, centro, seleccionado),
+                painter: _MapaPainter(m, base * zoom, giroTotal, centro, seleccionado, etiquetas),
                 size: tam,
               ),
             ),
@@ -771,8 +863,8 @@ class _TorreScreenState extends State<TorreScreen> {
           child: Column(children: [
             b(Icons.rotate_left, 'Girar a la izquierda', () => giro -= pi / 12),
             b(Icons.rotate_right, 'Girar a la derecha', () => giro += pi / 12),
-            b(Icons.add, 'Acercar', () => zoom = (zoom * 1.3).clamp(0.6, 12.0)),
-            b(Icons.remove, 'Alejar', () => zoom = (zoom / 1.3).clamp(0.6, 12.0)),
+            b(Icons.add, 'Acercar', () => zoom = (zoom * 1.3).clamp(zoomMin, zoomMax)),
+            b(Icons.remove, 'Alejar', () => zoom = (zoom / 1.3).clamp(zoomMin, zoomMax)),
             b(Icons.center_focus_strong, 'Centrar', () {
               zoom = 1;
               giro = 0;
@@ -805,7 +897,8 @@ class _MapaPainter extends CustomPainter {
   final double giro;
   final Offset centro;
   final String? seleccionado;
-  _MapaPainter(this.m, this.k, this.giro, this.centro, this.seleccionado);
+  final _Etiquetas etiquetas;
+  _MapaPainter(this.m, this.k, this.giro, this.centro, this.seleccionado, this.etiquetas);
 
   late Size _tam;
 
@@ -933,6 +1026,12 @@ class _MapaPainter extends CustomPainter {
     letra('A', 'A_PL', 'A_H', const Offset(0, -14));
     letra('C', 'C_1', 'C_H', const Offset(0, -14));
     letra('D', 'D_1', 'D_H', const Offset(0, -14));
+    for (final d in mdsdDecoracion) {
+      if (d[0] == 'F') {
+        final v = d[1] as List<double>;
+        _texto(c, 'F', pt(P(v[2], v[3])), color: const Color(0xFFFFEB3B), tam: 12, fondo: true);
+      }
+    }
 
     // Terminal, satélite y pasarelas (croquis).
     for (final ed in mdsdEdificios) {
@@ -970,6 +1069,10 @@ class _MapaPainter extends CustomPainter {
 
     // Aviones.
     final marco = Rect.fromLTWH(14, 14, size.width - 28, size.height - 28);
+    final pendientes = <(Avion, Offset, double, String)>[];
+    etiquetas.cajas.clear();
+    etiquetas.avion.clear();
+    etiquetas.movidas.removeWhere((id, _) => m.avion(id) == null);
     for (final a in m.aviones) {
       var o = pt(a.pos);
       var fuera = false;
@@ -1006,9 +1109,62 @@ class _MapaPainter extends CustomPainter {
       c.restore();
       var et = a.etiqueta;
       if (a.fase == Fase.enFinal && fuera) et = '$et  ${(a.distFinal / nm).toStringAsFixed(1)} NM';
-      var eo = o + Offset(0, -13 * escala - 6);
-      if (eo.dy < 10) eo = o + Offset(0, 13 * escala + 8);
-      _texto(c, et, eo, tam: 10.5, fondo: true, color: color, colorFondo: sel ? const Color(0xEE0D47A1) : null);
+      pendientes.add((a, o, escala, et));
+    }
+
+    // Distintivos: una línea sale del avión y al final va el distintivo. Los
+    // que el usuario movió se respetan; los demás buscan un hueco libre.
+    final puestas = <Rect>[];
+    Rect caja(Offset centroCaja, TextPainter tp) {
+      var r = Rect.fromCenter(center: centroCaja, width: tp.width + 8, height: tp.height + 4);
+      final dx = r.left < 3 ? 3 - r.left : (r.right > size.width - 3 ? size.width - 3 - r.right : 0.0);
+      final dy = r.top < 3 ? 3 - r.top : (r.bottom > size.height - 3 ? size.height - 3 - r.bottom : 0.0);
+      return r.shift(Offset(dx, dy));
+    }
+
+    pendientes.sort((x, y) => (etiquetas.movidas.containsKey(y.$1.id) ? 1 : 0) - (etiquetas.movidas.containsKey(x.$1.id) ? 1 : 0));
+    for (final (a, o, escala, et) in pendientes) {
+      final sel = a.id == seleccionado;
+      final color = a.esLlegada ? const Color(0xFF4DD0E1) : const Color(0xFFFFCA28);
+      final tp = TextPainter(
+        text: TextSpan(text: et, style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final movida = etiquetas.movidas[a.id];
+      Rect r;
+      if (movida != null) {
+        r = caja(o + movida, tp);
+      } else {
+        final radio = max(_Etiquetas.radioMin, 13 * escala + 14);
+        r = caja(o + Offset(0, -radio), tp);
+        buscar:
+        for (final rr in [radio, radio + 22, radio + 44]) {
+          // Cerca del borde de arriba el distintivo va por debajo.
+          for (final ang in o.dy < 90 ? const [90, 50, 130, 15, 165] : const [-90, -50, -130, -15, -165, 90, 50, 130]) {
+            final cand = caja(o + Offset(cos(ang * pi / 180), sin(ang * pi / 180)) * rr.toDouble(), tp);
+            if (!puestas.any((q) => q.inflate(2).overlaps(cand))) {
+              r = cand;
+              break buscar;
+            }
+          }
+        }
+      }
+      puestas.add(r);
+      etiquetas.cajas[a.id] = r;
+      etiquetas.avion[a.id] = o;
+      c.drawLine(o, r.center, Paint()
+        ..color = color.withValues(alpha: 0.85)
+        ..strokeWidth = 1.2);
+      c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(3)), Paint()..color = sel ? const Color(0xEE0D47A1) : const Color(0xDD000000));
+      if (movida != null) {
+        c.drawRRect(
+            RRect.fromRectAndRadius(r, const Radius.circular(3)),
+            Paint()
+              ..color = color.withValues(alpha: 0.6)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1);
+      }
+      tp.paint(c, r.topLeft + const Offset(4, 2));
     }
 
     // Choque.

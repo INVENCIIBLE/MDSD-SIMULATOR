@@ -9,7 +9,7 @@ Para jugar en el navegador (Chrome o Edge): https://invenciible.github.io/MDSD-S
 ## Qué hace este primer modelo
 
 - Pista 18/36 (se elige cuál está en uso al empezar el turno).
-- Llegadas: entran a 10 NM, llaman en final, aterrizan si se les autoriza, libran y ruedan a su posición.
+- Llegadas: entran a 15 NM, llaman en final y aterrizan si se les autoriza. En la 18 pasan de delta y siguen por la pista hasta quedar frente a la calle F; ahí esperan (en silencio) la orden del giro de 180°.
 - Salidas: llaman desde su posición, retroceso, rodaje al punto de espera, alineación (con backtrack si hace falta), despegue y transferencia a salida.
 - Voz: micrófono continuo en español y pilotos con voces distintas. También se puede escribir la orden.
 - Puntos, faltas, ida al aire, choques y tres dificultades.
@@ -41,6 +41,16 @@ En la web, `?semilla=7` al final de la dirección repite siempre el mismo tráfi
 - «Copa 242, realice un giro de 180 en su presente posición» (solo en la rampa entre P-18 y L-6)
 - «mantenga posición», «continúe rodaje», «ida al aire», «prevea abandonar pista en charlie», «backtrack pista 36»
 
+## Tercera tanda
+
+- **Giro de 180 en foxtrot** (pista 18), una vez que el avión cruzó delta: «Copa 242, bienvenido, efectúe giro de 180 en foxtrot, abandone pista vía delta a posición papa 15», «… vía charlie y mantenga fuera de rampa», «… vía delta, expedite, tránsito 5 millas final» (rueda más rápido).
+- **Tránsito a la vista**: «American 119, ¿tiene tránsito final corto a la vista pista 18?». Contesta «afirmativo» si el tránsito está a 6 millas o menos. Luego: «detrás del tránsito ruede a posición y mantenga pista 18, detrás»; entra cuando el tránsito cruza el umbral.
+- **Retroceso largo o corto**: «Arajet 121, retroceso y encendido aprobado, pista 18, efectúe retroceso largo». El retroceso termina detrás de la posición: corto, en la posición vecina (de P-14 a P-13); largo, hasta L-6. Aprobar un retroceso con otro avión cruzando por detrás es falta.
+- **Indicativos**: por nombre («Copa 242»), por signo OACI («charlie mike papa 242») o solo por el número si el nombre no se entendió («tropa 121»).
+- **Aprendizaje**: cuando se llama dos veces a un avión solo por el número con la misma palabra delante, esa palabra queda aprendida como nombre de la aerolínea. También aprende correcciones de una palabra y guarda las frases no entendidas (se copian desde el menú). Se guarda en el dispositivo.
+- **Puntos**: cada instrucción buena suma 1 punto, sin sonido. Un choque termina el turno.
+- **Distintivos**: cada avión lleva una línea hasta su distintivo; se puede arrastrar alrededor del avión (radio limitado). El zoom se aleja hasta ver los 15 NM de final.
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
@@ -70,7 +80,7 @@ Cartas: AD 2-15 Plano de aeródromo (efectiva 04 SEP 25, AIRAC 6-25) y AD 2-17 P
 
 ### Supuestos por confirmar
 
-- Pista 18: las llegadas libran por D; las pesadas toman la pista completa, giran 180° y vuelven a D. Las salidas esperan en A.
+- Pista 18: las llegadas pasan de D, giran 180° frente a F cuando se les ordena y abandonan por D (o C). Las salidas esperan en A.
 - Pista 36: las llegadas libran por C (pueden pedir D o A); las salidas esperan en D y hacen backtrack.
 - Todos los puestos salen con retroceso.
 - Las aerolíneas y sus posiciones son un supuesto inicial: pasajeros a P y L, carga (UPS, Amerijet, FedEx) a C.

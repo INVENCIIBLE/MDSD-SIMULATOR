@@ -157,6 +157,9 @@ class Pista {
   final String nodoFinal; // extremo opuesto
   final String esperaDefecto; // punto de espera habitual de las salidas
   final double velAproximacion;
+  final String? giroEn; // nodo de pista donde se hace el giro de 180° tras aterrizar
+  final double sGiro; // s de ese nodo
+  final double sOrdenGiro; // desde aquí ya se le puede ordenar el giro
   const Pista({
     required this.nombre,
     required this.umbral,
@@ -169,6 +172,9 @@ class Pista {
     required this.nodoFinal,
     required this.esperaDefecto,
     required this.velAproximacion,
+    this.giroEn,
+    this.sGiro = 0,
+    this.sOrdenGiro = 0,
   });
 
   P punto(double s) => umbral + dir * s;
@@ -183,11 +189,12 @@ class Pista {
 }
 
 const double nm = 1852.0;
-const double distEntrada = 10 * nm;
+const double distEntrada = 15 * nm;
+const double distTransitoVista = 6 * nm;
 const double distCortaFinal = 3700;
 const double distFrustrada = 900;
 const double sToque = 300;
-const double velRodaje = 10, velLibrando = 12, velRetroceso = 3, velAlinear = 5, velBacktrack = 15;
+const double velRodaje = 10, velLibrando = 12, velRetroceso = 3, velAlinear = 5, velBacktrack = 15, velExpedito = 22;
 const double acelDespegue = 1.6, velRotacion = 78;
 const double tiempoDiezMillas = 310; // 10 NM -> pista libre: 5 min 10 s
 
@@ -270,6 +277,10 @@ class Avion {
   String? caraPedida;
   String? nodoAtras; // nodo que queda a la cola: no se devuelve por ahí
   double giroRampa = 0; // s que faltan del giro de 180° en rampa
+  String? giroVia; // calle por la que abandona tras el giro de 180° en pista
+  bool expedite = false;
+  String? largoRetroceso; // 'L' o 'C'
+  String? transitoVista; // tránsito en final que dijo tener a la vista
 
   // Vuelo
   double tFase = 0;
@@ -351,13 +362,13 @@ class _Plan {
 
 const Map<String, String> tipoPorAerolinea = {
   'DWI': 'B38M', 'JBU': 'A320', 'AAL': 'B738', 'DAL': 'B738', 'UAL': 'B739', 'NKS': 'A320', 'CMP': 'B738', 'AVA': 'A320',
-  'SHH': 'E190', 'REA': 'MD82', 'RPB': 'B738', 'FFT': 'A20N', 'IBE': 'A332', 'AEA': 'B789', 'UPS': 'B763', 'AJT': 'B763', 'FDX': 'B763',
+  'SHH': 'E190', 'RPB': 'E75L', 'FFT': 'A20N', 'IBE': 'A332', 'AEA': 'B789', 'UPS': 'B763', 'AJT': 'B763', 'FDX': 'B763',
 };
 const Map<String, List<String>> destinosPorAerolinea = {
   'DWI': ['SKBO', 'MMMX', 'SPJC', 'SKRG', 'MGGT', 'SEQM'], 'JBU': ['KJFK', 'KFLL', 'KBOS', 'KMCO', 'KEWR'],
   'AAL': ['KMIA', 'KCLT', 'KPHL'], 'DAL': ['KATL', 'KJFK'], 'UAL': ['KEWR', 'KIAD'], 'NKS': ['KFLL', 'KMCO'],
-  'CMP': ['MPTO'], 'AVA': ['SKBO', 'SKRG'], 'SHH': ['TNCC', 'MKJP', 'TNCM', 'TNCA'], 'REA': ['KMIA'],
-  'RPB': ['SKBO', 'SKRG'], 'FFT': ['KMCO', 'TJSJ'], 'IBE': ['LEMD'], 'AEA': ['LEMD'],
+  'CMP': ['MPTO'], 'AVA': ['SKBO', 'SKRG'], 'SHH': ['TNCC', 'MKJP', 'TNCM', 'TNCA'],
+  'RPB': ['KMIA', 'KJFK'], 'FFT': ['KMCO', 'TJSJ'], 'IBE': ['LEMD'], 'AEA': ['LEMD'],
   'UPS': ['KMIA', 'KSDF'], 'AJT': ['KMIA'], 'FDX': ['KMEM', 'KMIA'],
 };
 
@@ -404,6 +415,7 @@ enum Accion {
   despegar,
   contacte,
   giro180,
+  transitoVista,
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +435,11 @@ class MotorTorre {
   double tiempo = 0;
   int puntos = 0;
   int faltas = 0;
+  int instruccionesBuenas = 0; // +1 punto cada una, sin sonido
+  bool _negada = false;
+  Orden? _ultimaOrden;
+  String? _fallida;
+  double _tFallida = -100;
   int aterrizados = 0;
   int despegados = 0;
   bool terminado = false;
@@ -504,7 +521,7 @@ class MotorTorre {
     double vel(double sSalida, double largoLibrar) {
       // Calibra la aproximación para que de 10 NM a pista libre pasen 5 min 10 s.
       final rodada = sToque / 70 + (sSalida - sToque) / ((70 + velLibrando) / 2) + largoLibrar / velLibrando;
-      return distEntrada / (tiempoDiezMillas - rodada);
+      return 10 * nm / (tiempoDiezMillas - rodada);
     }
 
     pistas = {
@@ -523,6 +540,9 @@ class MotorTorre {
         nodoFinal: 'T36',
         esperaDefecto: 'A_H',
         velAproximacion: vel(sD, 90),
+        giroEn: 'R_F', // pasa de delta y gira 180° frente a foxtrot
+        sGiro: s18('R_F'),
+        sOrdenGiro: sD - 30,
       ),
       '36': Pista(
         nombre: '36',
@@ -578,6 +598,7 @@ class MotorTorre {
   }
 
   void _falta(String texto) {
+    _negada = true;
     faltas++;
     puntos -= 50;
     ultimoError = 'Falta: $texto (−50)';
@@ -594,6 +615,7 @@ class MotorTorre {
 
   /// Colación: muestra «texto, JetBlue 1164.» y lee con el número en pares.
   void _colacion(Avion a, String texto, [String? hablado]) {
+    if (texto.startsWith('Negativo') || texto.startsWith('Hay un tránsito')) _negada = true;
     _piloto(a, '$texto, ${_ind(a)}.', '${hablado ?? texto}, ${_indH(a)}.');
   }
 
@@ -643,12 +665,12 @@ class MotorTorre {
   }
 
   Aerolinea _aerolineaAlAzar() {
-    // Arajet y JetBlue pesan más; carga y pesadas, menos.
+    // Arajet y JetBlue pesan más; luego Delta, American, Avianca, Air Europa,
+    // UPS y FedEx; el resto de carga y pesadas, menos.
+    const pesos = {'DWI': 7, 'JBU': 7, 'DAL': 5, 'AAL': 5, 'AVA': 5, 'AEA': 3, 'UPS': 3, 'FDX': 3};
     final bolsa = <Aerolinea>[];
     for (final a in aerolineas) {
-      var peso = 3;
-      if (a.codigo == 'DWI' || a.codigo == 'JBU') peso = 7;
-      if (a.carga || a.pesada) peso = 1;
+      final peso = pesos[a.codigo] ?? (a.carga || a.pesada ? 1 : 3);
       for (var i = 0; i < peso; i++) {
         bolsa.add(a);
       }
@@ -874,14 +896,49 @@ class MotorTorre {
           a.rumbo = a.rumboGiro + pi * (1 - max(0, a.giro) / 12);
           a.vel = 0;
           if (a.giro <= 0) {
-            final ultima = p.salidas.last;
-            a.salida = ultima;
-            a.ruta = grafo.ruta(p.nodoFinal, ultima.rutaLibrar.last, permitirPista: true) ?? [p.nodoFinal, ...ultima.rutaLibrar];
+            if (p.giroEn != null) {
+              final sal = p.salida(a.giroVia ?? p.salidaDefecto) ?? p.salidas.last;
+              a.salida = sal;
+              final r = grafo.ruta(p.giroEn!, sal.rutaLibrar.first, permitirPista: true) ?? [p.giroEn!, sal.rutaLibrar.first];
+              a.ruta = [...r, ...sal.rutaLibrar.skip(1)];
+            } else {
+              final ultima = p.salidas.last;
+              a.salida = ultima;
+              a.ruta = grafo.ruta(p.nodoFinal, ultima.rutaLibrar.last, permitirPista: true) ?? [p.nodoFinal, ...ultima.rutaLibrar];
+            }
             a.iRuta = 0;
             a.dTramo = 0;
             a.autPista = true;
             _fase(a, Fase.librando);
           }
+          break;
+        }
+        if (p.giroEn != null && a.salida == null) {
+          // Pasa de delta rodando por la pista hasta foxtrot y ahí espera la
+          // instrucción del giro de 180° (en silencio).
+          if (a.sPista >= p.sGiro - 0.5) {
+            a.vel = 0;
+            a.pos = grafo.nodos[p.giroEn!]!;
+            if (a.giroVia != null) {
+              a.giro = 12;
+              a.rumboGiro = a.rumbo;
+            }
+            break;
+          }
+          final vRod = a.expedite ? velExpedito : velBacktrack;
+          if (a.sPista > sToque) {
+            if (a.vel > vRod) {
+              final queda = max(1.0, p.sOrdenGiro + 90 - a.sPista);
+              final dec = (a.vel * a.vel - vRod * vRod) / (2 * queda);
+              a.vel = max(vRod, a.vel - dec * dt);
+            } else {
+              a.vel = vRod;
+            }
+            a.vel = min(a.vel, max(3.0, (p.sGiro - a.sPista) * 0.5));
+          }
+          a.sPista = min(p.sGiro, a.sPista + a.vel * dt);
+          a.pos = p.punto(a.sPista);
+          a.rumbo = p.angulo;
           break;
         }
         final objetivoS = a.salida?.s ?? p.largo - 20;
@@ -913,6 +970,7 @@ class MotorTorre {
       case Fase.librando:
         if (_avanzar(a, dt)) {
           a.autPista = false;
+          a.expedite = false;
           aterrizados++;
           if (a.tieneRodaje) {
             _iniciarRodajeLlegada(a);
@@ -946,31 +1004,14 @@ class MotorTorre {
         break;
 
       case Fase.enPuesto:
-        if (a.retrocesoPendiente && !_carrilOcupado(a)) {
+        if (a.retrocesoPendiente && _conflictoRetroceso(a, _rutaRetroceso(a)) == null) {
           a.retrocesoPendiente = false;
           _iniciarRetroceso(a);
         }
         break;
 
       case Fase.retrocediendo:
-        final destino = grafo.nodos['C_${a.puesto}']!;
-        final d = a.pos.dist(destino);
-        a.vel = a.mantener ? 0 : velRetroceso;
-        final paso = a.vel * dt;
-        if (paso >= d) {
-          a.pos = destino;
-          a.vel = 0;
-          a.ruta = ['C_${a.puesto}'];
-          a.iRuta = 0;
-          a.dTramo = 0;
-          _orientarTrasRetroceso(a);
-          _reservados.remove(a.puesto);
-          _fase(a, Fase.listoRodar);
-          _piloto(a, '${_ind(a)}, retroceso completado, listos para rodar.', '${_indH(a)}, retroceso completado, listos para rodar.');
-        } else if (paso > 0) {
-          final u = (destino - a.pos) * (1 / d);
-          a.pos = a.pos + u * paso;
-        }
+        _moverRetroceso(a, dt);
         break;
 
       case Fase.rodandoSalida:
@@ -1077,7 +1118,7 @@ class MotorTorre {
       final ped = p.salida(a.salidaPedida!);
       if (ped != null && ped.s >= minimo) s = ped;
     }
-    if (s == null) {
+    if (s == null && p.giroEn == null) {
       final def = p.salida(p.salidaDefecto);
       if (def != null && def.s >= minimo) {
         s = def;
@@ -1090,7 +1131,7 @@ class MotorTorre {
         }
       }
     }
-    a.salida = s; // null = pista completa, giro de 180° y backtrack
+    a.salida = s; // null = sigue por la pista, giro de 180° y backtrack
   }
 
   void _frustrar(Avion a, String? falta) {
@@ -1151,26 +1192,143 @@ class MotorTorre {
           if (e.calle != 'PUESTO') e.b,
       ];
 
-  /// Tras el retroceso la nariz queda hacia el norte o el sur del carril
-  /// (cara pedida) o, si no se dijo, hacia el punto de espera de su pista.
-  void _orientarTrasRetroceso(Avion a) {
+  /// Camino del retroceso: del puesto al carril y luego de cola por el carril.
+  /// La nariz queda hacia el norte o el sur (cara pedida) o, si no se dijo,
+  /// hacia el punto de espera de su pista. Corto: hasta la posición vecina de
+  /// atrás. Largo: en la terminal, hasta L-6 (o P-18); en el resto, unos 170 m.
+  List<String> _rutaRetroceso(Avion a) {
     final nodo = 'C_${a.puesto}';
+    final r = <String>['P_${a.puesto}', nodo];
     final vec = _vecinosCarril(nodo);
-    if (vec.isEmpty) return;
-    final aqui = grafo.nodos[nodo]!;
+    if (vec.isEmpty) return r;
     String adelante;
     if (a.caraPedida != null && vec.length > 1) {
       vec.sort((x, y) => grafo.nodos[y]!.y.compareTo(grafo.nodos[x]!.y)); // de norte a sur
       adelante = a.caraPedida == 'N' ? vec.first : vec.last;
     } else {
-      final r = grafo.ruta(nodo, a.pista.esperaDefecto);
-      adelante = (r != null && r.length > 1 && vec.contains(r[1])) ? r[1] : vec.first;
+      final rr = grafo.ruta(nodo, a.pista.esperaDefecto);
+      adelante = (rr != null && rr.length > 1 && vec.contains(rr[1])) ? rr[1] : vec.first;
     }
     final otros = vec.where((v) => v != adelante).toList();
-    a.nodoAtras = otros.isEmpty ? null : otros.first;
-    final ad = grafo.nodos[adelante]!;
-    a.rumbo = atan2(ad.y - aqui.y, ad.x - aqui.x);
-    a.cara = ad.y >= aqui.y ? 'N' : 'S';
+    if (otros.isEmpty) return r;
+    final largo = a.largoRetroceso == 'L';
+    String? meta;
+    final i0 = mdsdCarrilTerminal.indexOf('C_P18'), i1 = mdsdCarrilTerminal.indexOf('C_L6');
+    final iN = mdsdCarrilTerminal.indexOf(nodo), iO = mdsdCarrilTerminal.indexOf(otros.first);
+    if (largo && iN >= i0 && iN <= i1 && iO >= i0 && iO <= i1) meta = iO > iN ? 'C_L6' : 'C_P18';
+    var prev = nodo, cur = otros.first;
+    var acum = 0.0;
+    while (true) {
+      if (_vecinosCarril(cur).length > 2) break; // no se mete en un cruce
+      r.add(cur);
+      acum += grafo.nodos[prev]!.dist(grafo.nodos[cur]!);
+      if (meta != null) {
+        if (cur == meta) break;
+      } else if (largo) {
+        if (acum >= 170) break;
+      } else if (cur.startsWith('C_') || acum >= 60) {
+        break;
+      }
+      final sig = _vecinosCarril(cur).where((v) => v != prev).toList();
+      if (sig.length != 1) break;
+      prev = cur;
+      cur = sig.first;
+    }
+    return r;
+  }
+
+  List<P> _puntosRuta(List<String> nodos, int desde) {
+    final pts = <P>[];
+    for (var i = desde; i < nodos.length; i++) {
+      final n1 = grafo.nodos[nodos[i]]!;
+      if (i > desde) {
+        final n0 = grafo.nodos[nodos[i - 1]]!;
+        final l = n0.dist(n1);
+        for (var d = 15.0; d < l; d += 15) {
+          pts.add(n0 + (n1 - n0) * (d / l));
+        }
+      }
+      pts.add(n1);
+    }
+    return pts;
+  }
+
+  /// Tránsito que estorba el retroceso de [a] por [ruta]: otro avión que va a
+  /// pasar por detrás (en movimiento) o que está parado en ese tramo.
+  Avion? _conflictoRetroceso(Avion a, List<String> ruta) {
+    final mio = _puntosRuta(ruta, 1);
+    double cerca(Iterable<P> otros) {
+      var m = double.infinity;
+      for (final q in otros) {
+        for (final x in mio) {
+          final d = q.dist(x);
+          if (d < m) m = d;
+        }
+      }
+      return m;
+    }
+
+    for (final b in aviones) {
+      if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
+      if (b.fase == Fase.enPista || b.fase == Fase.despegando || b.fase == Fase.alineado) continue;
+      if (cerca([b.pos]) < 55) return b;
+      if (b.fase == Fase.retrocediendo) {
+        if (cerca(_puntosRuta(b.ruta, min(b.iRuta + 1, b.ruta.length - 1))) < 40) return b;
+      } else if (_seMueve(b) && cerca(_caminoDelante(b, 170)) < 35) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  bool _seMueve(Avion b) =>
+      b.giroRampa <= 0 && !b.mantener && (b.fase == Fase.rodandoLlegada || b.fase == Fase.rodandoSalida || b.fase == Fase.retrocediendo || b.fase == Fase.librando || b.fase == Fase.alineando);
+
+  void _moverRetroceso(Avion a, double dt) {
+    a.vel = a.mantener ? 0 : velRetroceso;
+    var resto = a.vel * dt;
+    while (resto > 0 && a.iRuta < a.ruta.length - 1) {
+      final l = grafo.nodos[a.ruta[a.iRuta]]!.dist(grafo.nodos[a.ruta[a.iRuta + 1]]!);
+      final queda = l - a.dTramo;
+      if (resto < queda) {
+        a.dTramo += resto;
+        resto = 0;
+      } else {
+        resto -= queda;
+        a.iRuta++;
+        a.dTramo = 0;
+      }
+    }
+    final fin = a.iRuta >= a.ruta.length - 1;
+    final i = fin ? a.ruta.length - 2 : a.iRuta;
+    final n0 = grafo.nodos[a.ruta[i]]!, n1 = grafo.nodos[a.ruta[i + 1]]!;
+    final l = n0.dist(n1);
+    a.pos = fin ? n1 : n0 + (n1 - n0) * (l == 0 ? 0 : a.dTramo / l);
+    // Va de cola: la nariz mira hacia donde venía.
+    if (i > 0 && a.vel > 0) {
+      final objetivo = atan2(n0.y - n1.y, n0.x - n1.x);
+      final dif = _difAng(a.rumbo, objetivo);
+      final maxGiro = 0.2 * dt;
+      a.rumbo += dif.abs() <= maxGiro ? dif : maxGiro * dif.sign;
+    }
+    if (!fin) return;
+    a.vel = 0;
+    final ultimo = a.ruta.last, antes = a.ruta[a.ruta.length - 2];
+    if (a.ruta.length > 2) {
+      final ad = grafo.nodos[antes]!;
+      a.rumbo = atan2(ad.y - n1.y, ad.x - n1.x);
+      a.cara = ad.y >= n1.y ? 'N' : 'S';
+      final otros = _vecinosCarril(ultimo).where((v) => v != antes).toList();
+      a.nodoAtras = otros.isEmpty ? null : otros.first;
+    } else {
+      a.nodoAtras = null;
+    }
+    a.ruta = [ultimo];
+    a.iRuta = 0;
+    a.dTramo = 0;
+    _reservados.remove(a.puesto);
+    _fase(a, Fase.listoRodar);
+    _piloto(a, '${_ind(a)}, retroceso completado, listos para rodar.', '${_indH(a)}, retroceso completado, listos para rodar.');
   }
 
   /// El giro de 180° en su posición solo cabe en la rampa entre P-18 y L-6.
@@ -1225,6 +1383,7 @@ class MotorTorre {
   double _velEnArista(Avion a, Arista e) {
     switch (a.fase) {
       case Fase.librando:
+        if (a.expedite) return e.calle == 'RWY' ? velExpedito : velLibrando + 4;
         return e.calle == 'RWY' ? velBacktrack : velLibrando;
       case Fase.alineando:
         return e.calle == 'RWY' && e.largo > 100 ? velBacktrack : velAlinear;
@@ -1372,16 +1531,10 @@ class MotorTorre {
     }
   }
 
-  bool _carrilOcupado(Avion a) {
-    final c = grafo.nodos['C_${a.puesto}']!;
-    for (final b in aviones) {
-      if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
-      if (b.pos.dist(c) < 90) return true;
-    }
-    return false;
-  }
-
   void _iniciarRetroceso(Avion a) {
+    a.ruta = _rutaRetroceso(a);
+    a.iRuta = 0;
+    a.dTramo = 0;
     _fase(a, Fase.retrocediendo);
   }
 
@@ -1428,6 +1581,7 @@ class MotorTorre {
     final f = a.fase;
     final enAire = f == Fase.enFinal || f == Fase.frustrada;
     if (o.tiene(Clave.idaAlAire)) return Accion.idaAlAire;
+    if (o.tiene(Clave.vista) && !o.tiene(Clave.alinear) && !o.tiene(Clave.rodar) && !enAire) return Accion.transitoVista;
     if (o.tiene(Clave.giro180) && !enAire) return Accion.giro180;
     if (o.tiene(Clave.contacte)) return Accion.contacte;
     if (o.tiene(Clave.retroceso) || (o.tiene(Clave.encendido) && f == Fase.enPuesto)) return Accion.retroceso;
@@ -1462,10 +1616,12 @@ class MotorTorre {
       case Accion.idaAlAire:
         return f == Fase.enFinal ? null : '$ind no está en final.';
       case Accion.abandonar:
+        if (_esperaGiroPista(a)) return _noGiroPista(a);
         return (f == Fase.enFinal || (f == Fase.enPista && a.sPista < sToque)) ? null : '$ind ya no puede cambiar de salida.';
       case Accion.retroceso:
         return f == Fase.enPuesto ? null : '$ind no está en su posición para retroceso.';
       case Accion.rodar:
+        if (_esperaGiroPista(a)) return _noGiroPista(a);
         if (f == Fase.enPista) return a.vel < 40 && a.giro <= 0 ? null : '$ind sigue en la carrera de aterrizaje: espere a que reduzca.';
         if (f == Fase.enPuesto) return null; // contesta negativo
         const ok = {Fase.librando, Fase.pistaLibre, Fase.rodandoLlegada, Fase.listoRodar, Fase.rodandoSalida, Fase.puntoEspera};
@@ -1483,13 +1639,22 @@ class MotorTorre {
         return ok.contains(f) ? null : '$ind no está listo para despegar.';
       case Accion.contacte:
         return (f == Fase.enVuelo || (f == Fase.despegando && a.vel > 50)) ? null : '$ind aún no está en el aire.';
+      case Accion.transitoVista:
+        return (f == Fase.enPuesto || _enTierraFuera.contains(f)) && !a.esLlegada ? null : '$ind no es una salida en tierra.';
       case Accion.giro180:
+        if (f == Fase.enPista) return _esperaGiroPista(a) ? _noGiroPista(a) : '$ind no puede girar ahora.';
         const ok = {Fase.listoRodar, Fase.rodandoSalida, Fase.rodandoLlegada, Fase.pistaLibre};
         return ok.contains(f) ? null : '$ind no puede girar ahora.';
       case Accion.ninguna:
         return 'No se entendió la instrucción para $ind.';
     }
   }
+
+  /// En pista tras aterrizar, rumbo a foxtrot para el giro de 180°.
+  bool _esperaGiroPista(Avion a) => a.fase == Fase.enPista && a.pista.giroEn != null && a.salida == null && a.giro <= 0;
+
+  String? _noGiroPista(Avion a) =>
+      a.sPista >= a.pista.sOrdenGiro ? null : '${_ind(a)} aún no ha cruzado delta: espere para ordenarle el giro de 180.';
 
   /// Pausa (s) tras la cual una frase ya completa se ejecuta sola, o null si
   /// todavía no es una orden válida.
@@ -1505,14 +1670,40 @@ class MotorTorre {
       return 1.4;
     }
     if (acc == Accion.alinear && o.tiene(Clave.backtrack)) return 1.4;
+    if (a.fase == Fase.enPista && (acc == Accion.giro180 || acc == Accion.abandonar)) return 1.6;
+    if (acc == Accion.retroceso) return 1.2;
     return 0.75;
   }
 
   /// Ejecuta lo dicho por el controlador. Devuelve true si se entendió.
+  /// Cada instrucción buena suma 1 punto (sin sonido). Además alimenta el
+  /// aprendizaje de frases.
   bool ejecutar(String texto) {
     if (terminado) return false;
+    _negada = false;
+    _ultimaOrden = null;
+    final ok = _ejecutar(texto);
+    final o = _ultimaOrden;
+    if (ok) {
+      if (!_negada) {
+        puntos += 1;
+        instruccionesBuenas++;
+      }
+      if (o != null && o.soloNumero && o.indicativo != null) aprendizaje.anotarAlias(o.antesDelNumero, o.indicativo!.substring(0, 3));
+      if (o != null && _fallida != null && tiempo - _tFallida < 40) aprendizaje.anotarCorreccion(_fallida!, o.normalizado);
+      _fallida = null;
+    } else if (o != null) {
+      aprendizaje.anotarNoEntendida(texto);
+      _fallida = o.normalizado;
+      _tFallida = tiempo;
+    }
+    return ok;
+  }
+
+  bool _ejecutar(String texto) {
     _cola.add(Transmision(quien: 'TORRE', texto: texto, controlador: true, t: tiempo));
     final o = interpretar(texto, activos);
+    _ultimaOrden = o;
     if (o.indicativo == null) {
       _alerta('No se identificó el indicativo. Diga la aerolínea y el número de vuelo.');
       return false;
@@ -1525,7 +1716,24 @@ class MotorTorre {
       return false;
     }
     final p = a.pista;
+    if (_esperaGiroPista(a) && (acc == Accion.giro180 || acc == Accion.abandonar || acc == Accion.rodar)) {
+      return _ordenGiroPista(a, o);
+    }
     switch (acc) {
+      case Accion.transitoVista:
+        Avion? transito;
+        for (final b in aviones) {
+          if (b.fase == Fase.enFinal && !b.fuera && (transito == null || b.distFinal < transito.distFinal)) transito = b;
+        }
+        if (transito != null && transito.distFinal <= distTransitoVista) {
+          a.transitoVista = transito.id;
+          _colacion(a, 'Afirmativo, tránsito en final a la vista');
+        } else {
+          a.transitoVista = null;
+          _colacion(a, 'Negativo, tránsito no a la vista');
+        }
+        break;
+
       case Accion.aterrizar:
         if (o.pista != null && o.pista != p.nombre) {
           _colacion(a, 'Negativo, estamos en final ${_pistaTxt(p)}, confirme', 'Negativo, estamos en final ${_pistaH(p)}, confirme');
@@ -1569,12 +1777,16 @@ class MotorTorre {
           a.pista = pistas[o.pista!]!;
           a.caraPedida = o.pista == '18' ? 'N' : 'S';
         }
-        if (_carrilOcupado(a)) {
+        a.largoRetroceso = o.retroceso;
+        final estorbo = _conflictoRetroceso(a, _rutaRetroceso(a));
+        if (estorbo != null) {
           a.retrocesoPendiente = true;
-          _colacion(a, 'Hay un tránsito en plataforma, mantenemos posición hasta que salga');
+          _colacion(a, 'Hay un tránsito por detrás, mantenemos posición hasta que pase');
+          if (_seMueve(estorbo)) _falta('aprobó el retroceso de ${_ind(a)} con ${_ind(estorbo)} cruzando por detrás');
         } else {
           final c = o.cara == null ? '' : (o.cara == 'N' ? ', cara norte' : ', cara sur');
-          _colacion(a, 'Retroceso y encendido aprobado$c');
+          final l = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', retroceso largo' : ', retroceso corto');
+          _colacion(a, 'Retroceso y encendido aprobado$c$l');
           _iniciarRetroceso(a);
         }
         break;
@@ -1694,6 +1906,43 @@ class MotorTorre {
     final s = a.pista.salida(calle);
     if (s == null || s.s < minimoCarrera(a)) return false;
     a.salidaPedida = calle;
+    return true;
+  }
+
+  /// «Efectúe giro de 180 en foxtrot, abandone pista vía delta (o charlie)
+  /// [a posición X | mantenga fuera de rampa | expedite]».
+  bool _ordenGiroPista(Avion a, Orden o) {
+    final p = a.pista;
+    if (o.posicion != null && !_mismaPosicion(o.posicion!, a.puesto)) {
+      _colacion(
+        a,
+        'Negativo, tenemos asignada la posición ${posicionEscrita(a.puesto)}, confirme',
+        'Negativo, tenemos asignada la posición ${posicionHablada(a.puesto)}, confirme',
+      );
+      return true;
+    }
+    var via = p.salidaDefecto;
+    for (final c in o.calles) {
+      if (p.salida(c) != null) via = c;
+    }
+    a.giroVia = via;
+    a.expedite = o.tiene(Clave.expedite);
+    final fuera = o.tiene(Clave.mantengaFuera) || (o.tiene(Clave.mantener) && !o.tiene(Clave.rodar) && o.posicion == null);
+    a.tieneRodaje = !fuera && (o.posicion != null || o.tiene(Clave.rodar));
+    a.callesRodaje = [];
+    final f = calleHablada(p.giroEn!.substring(2));
+    var cola = '', colaH = '';
+    if (a.tieneRodaje) {
+      cola = ', a posición ${posicionEscrita(a.puesto)}';
+      colaH = ', a posición ${posicionHablada(a.puesto)}';
+    } else if (fuera) {
+      cola = colaH = ', mantengo fuera de rampa';
+    }
+    if (a.expedite) {
+      cola += ', expedito';
+      colaH += ', expedito';
+    }
+    _colacion(a, 'Giro de 180 en $f, abandono pista vía ${calleHablada(via)}$cola', 'Giro de ciento ochenta en $f, abandono pista vía ${calleHablada(via)}$colaH');
     return true;
   }
 
@@ -1818,7 +2067,10 @@ class MotorTorre {
       case Fase.frustrada:
         return 'Ida al aire';
       case Fase.enPista:
-        return a.giro > 0 ? 'Giro de 180° en pista' : 'En pista, aterrizando';
+        if (a.giro > 0) return 'Giro de 180° en pista';
+        if (_esperaGiroPista(a) && a.vel == 0) return 'En pista frente a F, espera instrucción';
+        if (_esperaGiroPista(a) && a.sPista >= a.pista.sOrdenGiro) return a.giroVia == null ? 'En pista, pasó D: ordene giro de 180' : 'En pista hacia F para giro de 180';
+        return 'En pista, aterrizando';
       case Fase.librando:
         return 'Librando por ${calle()}';
       case Fase.pistaLibre:

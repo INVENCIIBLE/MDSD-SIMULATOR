@@ -30,14 +30,13 @@ const List<Aerolinea> aerolineas = [
   Aerolinea('CMP', 'Copa', ['copa', 'copa airlines', 'kopa', 'copas', 'cop a']),
   Aerolinea('AVA', 'Avianca', ['avianca', 'abianca', 'a vianca', 'avianka', 'abianka', 'avi anca', 'habianca', 'aviancas']),
   Aerolinea('SHH', 'Sky High', ['sky high', 'skyhigh', 'skay jai', 'eskay jai', 'escai jai', 'skai hai', 'sky hai', 'escay hay', 'eskai hai', 'sky jai', 'escai hai', 'eskay hay', 'skay hay', 'skaijai', 'sky hi', 'escaijai']),
-  Aerolinea('REA', 'Red Air', ['red air', 'redair', 'red er', 'reder', 'red aire', 'reda ir', 'rede', 'red ear', 'red here', 'redaer', 'red aer']),
-  Aerolinea('RPB', 'Wingo', ['wingo', 'guingo', 'uingo', 'bingo', 'win go', 'güingo', 'gringo', 'huingo', 'wing o', 'vingo']),
+  Aerolinea('RPB', 'República', ['republica', 'republic', 'republicas', 'la republica', 'repubica', 'republika', 'ripoblic', 'ripablic', 'republico']),
   Aerolinea('FFT', 'Frontier', ['frontier', 'frontier flight', 'frontir', 'frontiar', 'frontera', 'fronter', 'front tier', 'frontier flag', 'frontiel']),
   Aerolinea('IBE', 'Iberia', ['iberia', 'i beria', 'hiberia', 'iveria', 'liberia', 'iberias'], pesada: true),
   Aerolinea('AEA', 'Europa', ['europa', 'air europa', 'er europa', 'aire europa', 'air uropa', 'eropa', 'aer europa', 'ir europa'], pesada: true),
   Aerolinea('UPS', 'UPS', ['ups', 'u p s', 'iu pi es', 'yu pi es', 'yupies', 'iupies', 'upe ese', 'u pe ese', 'upese', 'yu pi s', 'you pee s', 'upies', 'u ps'], carga: true, pesada: true),
   Aerolinea('AJT', 'Amerijet', ['amerijet', 'ameri jet', 'ameriyet', 'ameri yet', 'amerigen', 'ameriget', 'amery jet', 'amerijed', 'america jet', 'american jet', 'americhet'], carga: true, pesada: true),
-  Aerolinea('FDX', 'FedEx', ['fedex', 'fed ex', 'fedes', 'federex', 'fede ex', 'fe de ex', 'fedec', 'fedecs', 'fetex', 'fedx', 'feder ex'], carga: true, pesada: true),
+  Aerolinea('FDX', 'FedEx', ['fedex', 'fed ex', 'defex', 'de fex', 'defes', 'fedes', 'federex', 'fede ex', 'fe de ex', 'fedec', 'fedecs', 'fetex', 'fedx', 'feder ex'], carga: true, pesada: true),
 ];
 
 Aerolinea? aerolineaPorCodigo(String c) {
@@ -65,6 +64,80 @@ const Map<String, String> _fonetico = {
   'lima': 'L', 'limas': 'L',
   'papa': 'P', 'papá': 'P', 'papas': 'P', 'paba': 'P',
 };
+
+/// Alfabeto fonético completo, para llamar por el designador OACI
+/// («alfa alfa lima» = AAL, «charlie mike papa» = CMP).
+const Map<String, String> _alfabeto = {
+  'alfa': 'A', 'alpha': 'A', 'alba': 'A', 'bravo': 'B', 'brabo': 'B', 'charlie': 'C', 'charli': 'C', 'charly': 'C', 'chali': 'C',
+  'delta': 'D', 'eco': 'E', 'echo': 'E', 'hecho': 'E', 'ego': 'E', 'foxtrot': 'F', 'fox': 'F', 'golf': 'G', 'golfo': 'G', 'gol': 'G',
+  'hotel': 'H', 'otel': 'H', 'india': 'I', 'juliett': 'J', 'juliet': 'J', 'julieta': 'J', 'yuliet': 'J', 'julie': 'J', 'kilo': 'K', 'quilo': 'K',
+  'lima': 'L', 'mike': 'M', 'maik': 'M', 'mai': 'M', 'maic': 'M', 'mayk': 'M', 'november': 'N', 'noviembre': 'N', 'novemver': 'N',
+  'oscar': 'O', 'papa': 'P', 'quebec': 'Q', 'kebec': 'Q', 'romeo': 'R', 'sierra': 'S', 'tango': 'T', 'uniform': 'U', 'uniforme': 'U',
+  'victor': 'V', 'whiskey': 'W', 'whisky': 'W', 'wiski': 'W', 'guiski': 'W', 'xray': 'X', 'equis': 'X', 'yankee': 'Y', 'yanqui': 'Y', 'yanki': 'Y', 'zulu': 'Z',
+};
+
+/// Lo aprendido de las frases dichas en este dispositivo: alias de aerolínea
+/// y correcciones de palabras. La pantalla lo guarda y lo vuelve a cargar.
+class Aprendizaje {
+  final Map<String, String> alias = {}; // «tropa» -> CMP
+  final Map<String, String> correcciones = {}; // palabra mal oída -> palabra buena
+  final Map<String, int> _cuenta = {};
+  final List<String> noEntendidas = [];
+  int get total => alias.length + correcciones.length;
+
+  /// Se llamó a un avión solo por el número: lo oído antes del número puede
+  /// ser el nombre de la aerolínea mal reconocido. A la segunda vez se aprende.
+  void anotarAlias(String frase, String codigo) {
+    final f = frase.trim();
+    if (f.isEmpty || f.length < 3 || RegExp(r'\d').hasMatch(f)) return;
+    if (_conocidas.contains(f) && !f.contains(' ')) return;
+    final k = 'a|$f|$codigo';
+    _cuenta[k] = (_cuenta[k] ?? 0) + 1;
+    if (_cuenta[k]! >= 2) alias[f] = codigo;
+  }
+
+  /// Una frase no entendida seguida de otra entendida para el mismo avión:
+  /// si difieren en una sola palabra, se aprende la corrección.
+  void anotarCorreccion(String mala, String buena) {
+    final a = mala.split(' '), b = buena.split(' ');
+    if (a.length != b.length) return;
+    String? de, por;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      if (de != null) return;
+      de = a[i];
+      por = b[i];
+    }
+    if (de == null || de.length < 4 || _conocidas.contains(de) || RegExp(r'\d').hasMatch(de)) return;
+    correcciones[de] = por!;
+  }
+
+  void anotarNoEntendida(String frase) {
+    noEntendidas.add(frase);
+    if (noEntendidas.length > 200) noEntendidas.removeAt(0);
+  }
+
+  void borrar() {
+    alias.clear();
+    correcciones.clear();
+    _cuenta.clear();
+    noEntendidas.clear();
+  }
+
+  Map<String, dynamic> aJson() => {'alias': alias, 'correcciones': correcciones, 'cuenta': _cuenta, 'noEntendidas': noEntendidas};
+
+  void deJson(Map<String, dynamic> j) {
+    borrar();
+    (j['alias'] as Map?)?.forEach((k, v) => alias['$k'] = '$v');
+    (j['correcciones'] as Map?)?.forEach((k, v) => correcciones['$k'] = '$v');
+    (j['cuenta'] as Map?)?.forEach((k, v) => _cuenta['$k'] = (v as num).toInt());
+    for (final x in (j['noEntendidas'] as List?) ?? const []) {
+      noEntendidas.add('$x');
+    }
+  }
+}
+
+final Aprendizaje aprendizaje = Aprendizaje();
 
 /// Letras de posición dichas de varias formas.
 const Map<String, String> _letraPosicion = {
@@ -99,6 +172,7 @@ enum Clave {
   backtrack,
   porPista,
   giro180,
+  expedite,
 }
 
 class Orden {
@@ -112,6 +186,9 @@ class Orden {
   final List<String> ruta; // calles y 'RWY' (pista) en el orden dictado
   final String? esperaEn; // «punto de espera alfa» -> A
   final String? cara; // retroceso: 'N' (cara norte) o 'S' (cara sur)
+  final String? retroceso; // 'L' (largo) o 'C' (corto)
+  final bool soloNumero; // el indicativo salió solo por el número
+  final String antesDelNumero; // palabras oídas justo antes del número
   const Orden({
     required this.texto,
     required this.normalizado,
@@ -123,6 +200,9 @@ class Orden {
     this.ruta = const [],
     this.esperaEn,
     this.cara,
+    this.retroceso,
+    this.soloNumero = false,
+    this.antesDelNumero = '',
   });
   bool tiene(Clave c) => claves.contains(c);
 }
@@ -172,6 +252,8 @@ const Map<String, String> _fijo = {
   'bactrack': 'backtrack', 'bactra': 'backtrack', 'backtrak': 'backtrack', 'batrack': 'backtrack', 'bactrac': 'backtrack', 'baktrak': 'backtrack', 'bactrak': 'backtrack',
   'goaround': 'frustrada', 'frustre': 'frustrada', 'frustrar': 'frustrada',
   'numero': 'numero', 'nro': 'numero',
+  'expedito': 'expedite', 'expedita': 'expedite', 'expedit': 'expedite', 'agilice': 'expedite', 'agilizar': 'expedite', 'apresure': 'expedite', 'rapido': 'expedite', 'espedite': 'expedite', 'expidite': 'expedite',
+  'larga': 'largo', 'corta': 'corto', 'efectue': 'efectue', 'efecture': 'efectue',
   'gire': 'giro', 'gira': 'giro', 'girar': 'giro', 'giros': 'giro', 'vire': 'giro', 'viraje': 'giro', 'vuelta': 'giro',
   'nariz': 'cara', 'morro': 'cara', 'mirando': 'cara', 'apuntando': 'cara', 'frente': 'cara', 'kara': 'cara',
 };
@@ -180,13 +262,13 @@ const Map<String, String> _fijo = {
 const List<String> _vocabulario = [
   'pista', 'autorizado', 'aterrizar', 'despegar', 'retroceso', 'encendido', 'aprobado', 'ruede', 'posicion', 'puesto',
   'mantenga', 'continue', 'aproximacion', 'alinear', 'espera', 'punto', 'contacte', 'salida', 'transito', 'detras',
-  'abandonar', 'prevea', 'torre', 'norte', 'presente', 'viento', 'calma', 'nudos', 'decimal', 'cruce', 'backtrack', 'plataforma',
+  'abandonar', 'prevea', 'torre', 'norte', 'presente', 'bienvenido', 'efectue', 'rampa', 'largo', 'corto', 'millas', 'afirmativo', 'viento', 'calma', 'nudos', 'decimal', 'cruce', 'backtrack', 'plataforma',
   'charlie', 'delta', 'bravo', 'hotel', 'foxtrot', 'final', 'vista', 'listo', 'frustrada', 'estacionamiento',
   'parqueo', 'puerta', 'corto', 'fuera', 'derecha', 'izquierda', 'calle', 'numero', 'hasta', 'luego', 'desde',
   'antes', 'despues', 'cuando', 'sobre', 'entre', 'buenas', 'tardes', 'noches', 'buenos', 'gracias', 'favor',
   'grados', 'altimetro', 'rumbo', 'aire', 'inmediato', 'ahora', 'tiene', 'tenga', 'directo', 'entrada',
   // aerolíneas de una palabra (5+ letras)
-  'arajet', 'jetblue', 'american', 'united', 'spirit', 'avianca', 'wingo', 'frontier', 'iberia', 'europa', 'amerijet', 'fedex',
+  'arajet', 'jetblue', 'american', 'united', 'spirit', 'avianca', 'frontier', 'iberia', 'europa', 'amerijet', 'fedex', 'republica',
 ];
 
 final Set<String> _conocidas = {
@@ -228,6 +310,8 @@ int _levenshtein(String a, String b, int tope) {
 String _corregir(String p) {
   final fijo = _fijo[p];
   if (fijo != null) return fijo;
+  final aprendida = aprendizaje.correcciones[p];
+  if (aprendida != null) return aprendida;
   if (_conocidas.contains(p) || p.length < 5 || RegExp(r'^\d+$').hasMatch(p)) return p;
   final tope = p.length >= 8 ? 2 : 1;
   String? mejor;
@@ -421,8 +505,48 @@ Orden interpretar(String texto, Iterable<String> activos) {
       }
     }
   }
+  String numeroTras(int j0, void Function(int) fin) {
+    final num = StringBuffer();
+    var j = j0;
+    while (j < t.length && _esNumero(t[j]) && num.length + t[j].length <= 4) {
+      num.write(t[j]);
+      j++;
+    }
+    fin(j);
+    return num.toString();
+  }
+
+  // Designador OACI deletreado: «alfa alfa lima 119».
+  for (var i = 0; i + 2 < t.length; i++) {
+    final l0 = _alfabeto[t[i]], l1 = _alfabeto[t[i + 1]], l2 = _alfabeto[t[i + 2]];
+    if (l0 == null || l1 == null || l2 == null) continue;
+    final al = aerolineaPorCodigo('$l0$l1$l2');
+    if (al == null) continue;
+    var fin = i + 3;
+    final n = numeroTras(i + 3, (j) => fin = j);
+    hallazgos.insert(0, _Hallazgo(al, i, n, fin));
+  }
+  // Alias aprendidos en este dispositivo.
+  aprendizaje.alias.forEach((frase, codigo) {
+    final al = aerolineaPorCodigo(codigo);
+    if (al == null) return;
+    final partes = frase.split(' ');
+    for (var i = 0; i + partes.length <= t.length; i++) {
+      var ok = true;
+      for (var k = 0; k < partes.length; k++) {
+        if (t[i + k] != partes[k]) ok = false;
+      }
+      if (!ok) continue;
+      var fin = i + partes.length;
+      final n = numeroTras(i + partes.length, (j) => fin = j);
+      hallazgos.add(_Hallazgo(al, i, n, fin));
+    }
+  });
+
   String? indicativo;
   _Hallazgo? usado;
+  var soloNumero = false;
+  var antesDelNumero = '';
   final lista = activos.toList();
   // 1) aerolínea + número exacto
   for (final h in hallazgos) {
@@ -459,6 +583,14 @@ Orden interpretar(String texto, Iterable<String> activos) {
         final c = lista.where((x) => x.substring(3) == num.toString()).toList();
         if (c.length == 1 && num.length >= 3) {
           indicativo = c.first;
+          soloNumero = true;
+          // Lo oído antes del número: quizá la aerolínea mal reconocida.
+          final antes = <String>[];
+          for (var k = i - 1; k >= 0 && k >= i - 2; k--) {
+            if (_esNumero(t[k]) || _conocidas.contains(t[k]) && !aerolineas.any((al) => al.alias.contains(t[k]))) break;
+            antes.insert(0, t[k]);
+          }
+          antesDelNumero = antes.join(' ');
           for (var k = i; k < j; k++) {
             usados[k] = true;
           }
@@ -601,6 +733,9 @@ Orden interpretar(String texto, Iterable<String> activos) {
     if (x != 'RWY' && (calles.isEmpty || calles.last != x)) calles.add(x);
   }
   if (ruta.contains('RWY')) porPista = true;
+  String? retro;
+  if (t.contains('retroceso') && t.contains('largo')) retro = 'L';
+  if (t.contains('retroceso') && t.contains('corto')) retro = 'C';
   String? cara;
   if (t.contains('caranorte')) cara = 'N';
   if (t.contains('carasur')) cara = 'S';
@@ -631,6 +766,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
   if (hay('backtrack')) claves.add(Clave.backtrack);
   if (porPista) claves.add(Clave.porPista);
   if (hay('giro') && (hay('180') || hay('media'))) claves.add(Clave.giro180);
+  if (hay('expedite')) claves.add(Clave.expedite);
 
   return Orden(
     texto: texto,
@@ -643,6 +779,9 @@ Orden interpretar(String texto, Iterable<String> activos) {
     ruta: ruta,
     esperaEn: esperaEn,
     cara: cara,
+    retroceso: retro,
+    soloNumero: soloNumero,
+    antesDelNumero: antesDelNumero,
   );
 }
 

@@ -11,7 +11,7 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(const MaterialApp(home: TorreScreen()));
       expect(find.text('Torre MDSD'), findsOneWidget);
-      await t.ensureVisible(find.byKey(const Key('empezar')));
+      await t.scrollUntilVisible(find.byKey(const Key('empezar')), 200, scrollable: find.byType(Scrollable).first);
       await t.tap(find.byKey(const Key('empezar')));
       await t.pump(const Duration(milliseconds: 100));
       expect(find.byKey(const Key('mapa')), findsOneWidget);
