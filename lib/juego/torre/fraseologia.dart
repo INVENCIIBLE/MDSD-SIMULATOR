@@ -21,7 +21,7 @@ class Aerolinea {
 
 /// Aerolíneas que operan en MDSD (supuesto inicial, ajustable).
 const List<Aerolinea> aerolineas = [
-  Aerolinea('DWI', 'Arajet', ['arajet', 'ara jet', 'arayet', 'ara yet', 'arajed', 'araget', 'ara get', 'aragec', 'harajet', 'a rajet', 'aradjet', 'arachet']),
+  Aerolinea('DWI', 'Dominican', ['dominican', 'dominicana', 'dominicano', 'dominica', 'dominiquen', 'dominikan', 'dominicain', 'domenican', 'arajet', 'ara jet', 'arayet', 'ara yet', 'arajed', 'araget', 'ara get', 'aragec', 'harajet', 'a rajet', 'aradjet', 'arachet']),
   Aerolinea('JBU', 'JetBlue', ['jetblue', 'jet blue', 'yet blue', 'yetblue', 'yet blu', 'jet blu', 'jetblu', 'yetblu', 'chet blue', 'get blue', 'jed blue', 'yeblu', 'ye blu', 'yeblue', 'jetbull', 'jet bloom', 'llet blu', 'llet blue']),
   Aerolinea('AAL', 'American', ['american', 'american airlines', 'american airline', 'americano', 'americana', 'america', 'americans', 'americam', 'amerikan']),
   Aerolinea('DAL', 'Delta', ['delta', 'delta airlines', 'delta air lines', 'del ta', 'derta']),
@@ -173,6 +173,7 @@ enum Clave {
   porPista,
   giro180,
   expedite,
+  rampa,
 }
 
 class Orden {
@@ -755,6 +756,13 @@ Orden interpretar(String texto, Iterable<String> activos) {
   if (hay('vista')) claves.add(Clave.vista);
   if (hay('detras')) claves.add(Clave.detras);
   if (hay('alinear')) claves.add(Clave.alinear);
+  // «Ruede a posición … mantenga» mal oído (sin número de posición) sigue
+  // siendo rodar a posición y mantener en la pista.
+  if (!claves.contains(Clave.alinear) && posicion == null && hay('posicion') && hay('mantenga') && (hay('ruede') || hay('detras'))) {
+    claves.add(Clave.alinear);
+    claves.remove(Clave.rodar);
+  }
+  if (hay('rampa') || hay('plataforma')) claves.add(Clave.rampa);
   if (hay('puntoespera')) claves.add(Clave.puntoEspera);
   if (hay('mantenga')) claves.add(Clave.mantener);
   if (hay('final')) claves.add(Clave.finalCorta);
@@ -807,14 +815,13 @@ String pistaHablada(String p) {
   return p.split('').map((c) => d[int.parse(c)]).join(' ');
 }
 
-/// Número de vuelo dicho en pares: 1164 -> «11 64», 537 -> «5 37».
+/// Número de vuelo dicho cifra por cifra: 1582 -> «uno cinco ocho dos».
 String numeroHablado(String n) {
-  if (n.length <= 2) return n;
-  if (n.length == 3) return '${n[0]} ${n.substring(1)}';
-  return '${n.substring(0, 2)} ${n.substring(2)}';
+  const cifras = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+  return [for (final c in n.split('')) int.tryParse(c) == null ? c : cifras[int.parse(c)]].join(' ');
 }
 
-/// «JBU1164» -> «JetBlue 11 64».
+/// «JBU1164» -> «JetBlue uno uno seis cuatro».
 String indicativoHablado(String id) {
   final a = aerolineaPorCodigo(id.substring(0, 3));
   return '${a?.nombre ?? id.substring(0, 3)} ${numeroHablado(id.substring(3))}';

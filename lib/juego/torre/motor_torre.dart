@@ -189,7 +189,9 @@ class Pista {
 }
 
 const double nm = 1852.0;
-const double distEntrada = 15 * nm;
+const double distEntrada = 15 * nm; // aquí se establece en final y llama
+const double distVisible = 50 * nm; // desde aquí se ve aproximando
+const double velLejos = 130; // m/s antes de establecerse en final
 const double distTransitoVista = 6 * nm;
 const double distCortaFinal = 3700;
 const double distFrustrada = 900;
@@ -250,7 +252,12 @@ class Avion {
   Pista pista;
 
   // Aproximación y pista
-  double distFinal = 0;
+  double distFinal = 0; // distancia por recorrer hasta el umbral
+  double radial = 0; // de qué cuadrante viene antes de establecerse (rad)
+  bool llamo = false; // ya llamó en final
+  bool residente = false; // estacionado, ocupa el puesto hasta que le toque salir
+  double tListo = 0; // desde cuándo puede pedir retroceso
+  bool conflictoHecho = false;
   double sPista = 0;
   bool autAterrizar = false;
   bool avisoCorta = false;
@@ -357,7 +364,8 @@ class _Plan {
   final Tira tira;
   final Aerolinea aerolinea;
   double tSalida;
-  _Plan(this.tira, this.aerolinea, this.tSalida);
+  final Avion? residente; // el estacionado que va a salir
+  _Plan(this.tira, this.aerolinea, this.tSalida, [this.residente]);
 }
 
 const Map<String, String> tipoPorAerolinea = {
@@ -377,13 +385,16 @@ enum Dificultad { facil, normal, dificil }
 class AjustesDificultad {
   final double intervaloLlegadas, intervaloSalidas;
   final int maxActivos, maxSalidas, premio;
-  const AjustesDificultad(this.intervaloLlegadas, this.intervaloSalidas, this.maxActivos, this.maxSalidas, this.premio);
+  final double ocupacion; // parte de los puestos que arranca ocupada
+  final double conflicto; // probabilidad de un retroceso en conflicto con el que llega
+  final double escala; // s que el que llega pasa estacionado antes de pedir salida
+  const AjustesDificultad(this.intervaloLlegadas, this.intervaloSalidas, this.maxActivos, this.maxSalidas, this.premio, this.ocupacion, this.conflicto, this.escala);
 }
 
 const Map<Dificultad, AjustesDificultad> ajustesDificultad = {
-  Dificultad.facil: AjustesDificultad(240, 220, 4, 2, 100),
-  Dificultad.normal: AjustesDificultad(170, 150, 6, 3, 150),
-  Dificultad.dificil: AjustesDificultad(110, 100, 8, 4, 200),
+  Dificultad.facil: AjustesDificultad(240, 220, 5, 2, 100, 0.35, 0.4, 420),
+  Dificultad.normal: AjustesDificultad(170, 150, 7, 3, 150, 0.65, 0.7, 270),
+  Dificultad.dificil: AjustesDificultad(110, 100, 9, 4, 200, 1.0, 1.0, 150),
 };
 
 class ConfigTorre {
@@ -416,6 +427,7 @@ enum Accion {
   contacte,
   giro180,
   transitoVista,
+  expedite,
 }
 
 // ---------------------------------------------------------------------------
@@ -450,8 +462,10 @@ class MotorTorre {
   late int vientoDir;
   late int vientoVel;
 
-  double _tLlegada = 5;
+  double _etaLlegada = 5 + distEntrada / 68; // cuándo toca el umbral la próxima llegada
   double _tSalida = 25;
+  final Set<String> _paraLlegada = {}; // puestos prometidos a llegadas
+  final List<(double, Avion)> _conflictos = []; // retrocesos provocados
   int _orden = 0;
   final Set<String> _reservados = {};
   final List<Tira> tiras = [];
@@ -567,6 +581,8 @@ class MotorTorre {
     vientoDir = ((base + _rnd.nextInt(5) * 10 - 20) % 360);
     if (vientoDir == 0) vientoDir = 360;
     vientoVel = 5 + _rnd.nextInt(9);
+    _etaLlegada = 5 + distEntrada / enUso.velAproximacion;
+    _poblar();
     _sistema('Turno iniciado. Pista en uso ${enUso.nombre}. Viento ${vientoDir.toString().padLeft(3, '0')}° a $vientoVel nudos.');
   }
 
@@ -658,24 +674,102 @@ class MotorTorre {
   String? _puestoLibre(Aerolinea al) {
     final lista = List<String>.from(al.carga ? mdsdPuestosCarga : mdsdPuestosTerminal)..shuffle(_rnd);
     for (final p in lista) {
-      if (_reservados.contains(p) || _puestoOcupado(p)) continue;
+      if (_reservados.contains(p) || _paraLlegada.contains(p) || _puestoOcupado(p)) continue;
       return p;
     }
     return null;
   }
 
-  Aerolinea _aerolineaAlAzar() {
-    // Arajet y JetBlue pesan más; luego Delta, American, Avianca, Air Europa,
+  /// Aeropuerto lleno: a la llegada se le promete el puesto de uno que va a
+  /// salir. Tendrá que sacarlo antes de que el otro entre.
+  String? _puestoPorLiberar(Aerolinea al) {
+    for (final pl in _plan) {
+      final p = pl.tira.puesto;
+      if (pl.residente != null && pl.aerolinea.carga == al.carga && !_paraLlegada.contains(p)) return p;
+    }
+    final res = aviones.where((a) => a.residente && !a.fuera && a.aerolinea.carga == al.carga && !_paraLlegada.contains(a.puesto)).toList();
+    if (res.isEmpty) return null;
+    final r = res[_rnd.nextInt(res.length)];
+    if (!_plan.any((pl) => pl.residente == r)) _planear(r, tiempo + 30 + _rnd.nextInt(60));
+    return r.puesto;
+  }
+
+  Aerolinea _aerolineaAlAzar({bool? carga}) {
+    // Dominican y JetBlue pesan más; luego Delta, American, Avianca, Air Europa,
     // UPS y FedEx; el resto de carga y pesadas, menos.
     const pesos = {'DWI': 7, 'JBU': 7, 'DAL': 5, 'AAL': 5, 'AVA': 5, 'AEA': 3, 'UPS': 3, 'FDX': 3};
     final bolsa = <Aerolinea>[];
     for (final a in aerolineas) {
+      if (carga != null && a.carga != carga) continue;
       final peso = pesos[a.codigo] ?? (a.carga || a.pesada ? 1 : 3);
       for (var i = 0; i < peso; i++) {
         bolsa.add(a);
       }
     }
     return bolsa[_rnd.nextInt(bolsa.length)];
+  }
+
+  /// Al empezar, parte de los puestos (todos en difícil) ya tiene un avión.
+  void _poblar() {
+    if (!config.traficoAutomatico) return;
+    for (final lista in [mdsdPuestosTerminal, mdsdPuestosCarga]) {
+      final puestos = List<String>.from(lista)..shuffle(_rnd);
+      final n = (puestos.length * aj.ocupacion).round();
+      for (final p in puestos.take(n)) {
+        _estacionar(_aerolineaAlAzar(carga: lista == mdsdPuestosCarga), p);
+      }
+    }
+  }
+
+  Avion _estacionar(Aerolinea al, String p) {
+    final pp = grafo.nodos['P_$p']!, pc = grafo.nodos['C_$p']!;
+    final a = Avion(
+      id: _idNuevo(al),
+      aerolinea: al,
+      pesada: al.pesada,
+      esLlegada: false,
+      orden: _orden++,
+      fase: Fase.estacionado,
+      pos: pp,
+      rumbo: atan2(pp.y - pc.y, pp.x - pc.x),
+      puesto: p,
+      pista: enUso,
+    )..residente = true;
+    aviones.add(a);
+    return a;
+  }
+
+  _Plan _planear(Avion r, double t) {
+    final pl = _Plan(_crearTira(r.aerolinea, _idNuevo(r.aerolinea), r.puesto, false), r.aerolinea, t, r);
+    _plan.add(pl);
+    _plan.sort((a, b) => a.tSalida.compareTo(b.tSalida));
+    return pl;
+  }
+
+  /// El estacionado pide retroceso: pasa a ser una salida.
+  Avion? _sacar(_Plan pl) {
+    _plan.remove(pl);
+    pl.residente?.fuera = true;
+    return crearSalida(aerolinea: pl.aerolinea, puesto: pl.tira.puesto, id: pl.tira.id);
+  }
+
+  /// Para evaluar al controlador: cuando una llegada va hacia su puesto, un
+  /// vecino pide retroceso justo entonces.
+  void _provocarConflicto(Avion a) {
+    if (!config.traficoAutomatico || a.conflictoHecho) return;
+    a.conflictoHecho = true;
+    if (_rnd.nextDouble() > aj.conflicto) return;
+    final lista = a.aerolinea.carga ? mdsdPuestosCarga : mdsdPuestosTerminal;
+    final i = lista.indexOf(a.puesto);
+    final cerca = <Avion>[];
+    for (final b in aviones) {
+      if (!b.residente || b.fuera) continue;
+      final k = lista.indexOf(b.puesto);
+      if (k >= 0 && k != i && (k - i).abs() <= 3) cerca.add(b);
+    }
+    if (cerca.isEmpty) return;
+    cerca.sort((x, y) => (lista.indexOf(x.puesto) - i).abs().compareTo((lista.indexOf(y.puesto) - i).abs()));
+    _conflictos.add((tiempo + 5 + _rnd.nextInt(8), cerca.first));
   }
 
   String _idNuevo(Aerolinea al) {
@@ -690,11 +784,27 @@ class MotorTorre {
     }
   }
 
-  Avion? crearLlegada({Aerolinea? aerolinea, String? puesto, double? distancia, String? id}) {
+  P _posAprox(Pista p, double d, double radial) {
+    if (d <= distEntrada) return p.punto(-d);
+    final base = p.punto(-distEntrada);
+    final ang = atan2(-p.dir.y, -p.dir.x) + radial;
+    return base + P(cos(ang), sin(ang)) * (d - distEntrada);
+  }
+
+  void _llamarEnFinal(Avion a) {
+    a.llamo = true;
+    _piloto(
+      a,
+      '$nombreTorre, ${_ind(a)}, en final ${_pistaTxt(a.pista)}, posición asignada ${posicionEscrita(a.puesto)}.',
+      '$nombreTorre, ${_indH(a)}, en final ${_pistaH(a.pista)}, posición asignada ${posicionHablada(a.puesto)}.',
+    );
+  }
+
+  Avion? crearLlegada({Aerolinea? aerolinea, String? puesto, double? distancia, String? id, double radial = 0}) {
     final al = aerolinea ?? _aerolineaAlAzar();
-    final p = puesto ?? _puestoLibre(al);
+    final p = puesto ?? _puestoLibre(al) ?? _puestoPorLiberar(al);
     if (p == null) return null;
-    _reservados.add(p);
+    _paraLlegada.add(p);
     final d = distancia ?? distEntrada;
     final a = Avion(
       id: id ?? _idNuevo(al),
@@ -703,20 +813,18 @@ class MotorTorre {
       esLlegada: true,
       orden: _orden++,
       fase: Fase.enFinal,
-      pos: enUso.punto(-d),
+      pos: _posAprox(enUso, d, radial),
       rumbo: enUso.angulo,
       puesto: p,
       pista: enUso,
     )
       ..distFinal = d
+      ..radial = radial
       ..vel = enUso.velAproximacion;
     aviones.add(a);
-    _crearTira(al, a.id, p, true, enSegundos: d / enUso.velAproximacion);
-    _piloto(
-      a,
-      '$nombreTorre, ${_ind(a)}, en final ${_pistaTxt(enUso)}, posición asignada ${posicionEscrita(p)}.',
-      '$nombreTorre, ${_indH(a)}, en final ${_pistaH(enUso)}, posición asignada ${posicionHablada(p)}.',
-    );
+    final t15 = distEntrada / enUso.velAproximacion;
+    _crearTira(al, a.id, p, true, enSegundos: d <= distEntrada ? d / enUso.velAproximacion : t15 + (d - distEntrada) / velLejos);
+    if (d <= distEntrada) _llamarEnFinal(a);
     return a;
   }
 
@@ -748,51 +856,68 @@ class MotorTorre {
     return a;
   }
 
+  /// Distancia por recorrer de quien tocará el umbral dentro de [t] segundos.
+  double _distanciaA(double t) {
+    final t15 = distEntrada / enUso.velAproximacion;
+    return t <= t15 ? t * enUso.velAproximacion : distEntrada + (t - t15) * velLejos;
+  }
+
   void _trafico(double dt) {
     if (!config.traficoAutomatico) return;
-    final vivos = aviones.where((a) => !a.fuera && a.fase != Fase.estacionado && a.fase != Fase.enVuelo).toList();
-    _tLlegada -= dt;
+    final vivos = aviones.where((a) => !a.fuera && a.fase != Fase.estacionado && a.fase != Fase.enVuelo && !(a.fase == Fase.enFinal && a.distFinal > distEntrada)).toList();
     if (_tSalida > 0) _tSalida -= dt;
-    if (_tLlegada <= 0) {
-      if (vivos.length < aj.maxActivos && _separacionFinalOk()) {
-        if (crearLlegada() != null) _tLlegada = aj.intervaloLlegadas * (0.85 + _rnd.nextDouble() * 0.3);
-      } else {
-        _tLlegada = 5;
+    // Llegadas: un tren con 15 millas entre una y otra. Cuando la primera toca
+    // el umbral, la siguiente está a 15 millas. Se ven desde 50 millas.
+    final t15 = distEntrada / enUso.velAproximacion;
+    final horizonte = t15 + (distVisible - distEntrada) / velLejos;
+    while (_etaLlegada - tiempo <= horizonte) {
+      if (aviones.where((a) => !a.fuera && (a.fase == Fase.enFinal || a.fase == Fase.frustrada)).length >= 4) {
+        _etaLlegada += 60; // el cielo ya está lleno: la siguiente se demora
+        break;
       }
+      final falta = max(_etaLlegada - tiempo, t15);
+      final a = crearLlegada(distancia: _distanciaA(falta), radial: (_rnd.nextDouble() * 2 - 1) * 2.1);
+      if (a == null) {
+        _etaLlegada += 60;
+        break;
+      }
+      _etaLlegada = tiempo + falta + t15;
+    }
+    // Retrocesos provocados por una llegada.
+    for (final c in List.of(_conflictos)) {
+      if (tiempo < c.$1) continue;
+      _conflictos.remove(c);
+      final r = c.$2;
+      if (r.fuera || !r.residente) continue;
+      final ya = _plan.where((pl) => pl.residente == r).toList();
+      _sacar(ya.isNotEmpty ? ya.first : _planear(r, tiempo));
     }
     // Plan de salidas: sus tiras aparecen en la lista antes de que llamen.
+    // Salen los que están estacionados (también los de carga).
     while (_plan.length < 3) {
+      final libres = aviones.where((a) => a.residente && !a.fuera && a.tListo <= tiempo && !_plan.any((pl) => pl.residente == a)).toList();
+      final base = _plan.isEmpty ? max(tiempo + _tSalida, tiempo + 5) : _plan.last.tSalida;
+      final t = _plan.isEmpty ? base : base + aj.intervaloSalidas * (0.85 + _rnd.nextDouble() * 0.3);
+      if (libres.isNotEmpty) {
+        _planear(libres[_rnd.nextInt(libres.length)], t);
+        continue;
+      }
+      if (aviones.any((a) => a.residente && !a.fuera)) break;
       final al = _aerolineaAlAzar();
       final p = _puestoLibre(al);
       if (p == null) break;
       _reservados.add(p);
-      final id = _idNuevo(al);
-      final base = _plan.isEmpty ? max(tiempo + _tSalida, tiempo + 5) : _plan.last.tSalida;
-      final t = _plan.isEmpty ? base : base + aj.intervaloSalidas * (0.85 + _rnd.nextDouble() * 0.3);
-      _plan.add(_Plan(_crearTira(al, id, p, false), al, t));
+      _plan.add(_Plan(_crearTira(al, _idNuevo(al), p, false), al, t));
     }
     if (_plan.isNotEmpty && tiempo >= _plan.first.tSalida) {
       final salidas = vivos.where((a) => !a.esLlegada).length;
       if (vivos.length < aj.maxActivos && salidas < aj.maxSalidas) {
-        final pl = _plan.removeAt(0);
-        crearSalida(aerolinea: pl.aerolinea, puesto: pl.tira.puesto, id: pl.tira.id);
+        _sacar(_plan.first);
       } else {
         for (final pl in _plan) {
           pl.tSalida += 5;
         }
       }
-    }
-  }
-
-  bool _separacionFinalOk() {
-    final llegando = aviones.where((a) => !a.fuera && (a.fase == Fase.enFinal || a.fase == Fase.enPista || a.fase == Fase.frustrada));
-    switch (config.dificultad) {
-      case Dificultad.facil:
-        return llegando.isEmpty;
-      case Dificultad.normal:
-        return llegando.every((a) => a.fase == Fase.enPista || (a.fase == Fase.enFinal && a.distFinal <= 2 * nm));
-      case Dificultad.dificil:
-        return llegando.every((a) => a.fase == Fase.enPista || (a.fase == Fase.enFinal && a.distFinal <= 4 * nm));
     }
   }
 
@@ -839,6 +964,17 @@ class MotorTorre {
     }
     switch (a.fase) {
       case Fase.enFinal:
+        if (a.distFinal > distEntrada) {
+          // Aproximando desde su cuadrante hacia el final de 15 millas.
+          a.vel = velLejos;
+          a.distFinal -= a.vel * dt;
+          final antes = a.pos;
+          a.pos = _posAprox(p, a.distFinal, a.radial);
+          if (a.distFinal > distEntrada) a.rumbo = atan2(a.pos.y - antes.y, a.pos.x - antes.x);
+          a.altitud = min(12000, a.distFinal * 0.0524 * 3.281);
+          break;
+        }
+        if (!a.llamo) _llamarEnFinal(a);
         a.vel = p.velAproximacion;
         a.distFinal -= a.vel * dt;
         a.pos = p.punto(-a.distFinal);
@@ -972,6 +1108,7 @@ class MotorTorre {
           a.autPista = false;
           a.expedite = false;
           aterrizados++;
+          _provocarConflicto(a);
           if (a.tieneRodaje) {
             _iniciarRodajeLlegada(a);
           } else {
@@ -997,9 +1134,12 @@ class MotorTorre {
         break;
 
       case Fase.estacionado:
-        if (a.tFase > 40) {
-          a.fuera = true;
-          _reservados.remove(a.puesto);
+        if (!a.residente && a.tFase > 40) {
+          // Se queda ocupando el puesto; más tarde pedirá retroceso para salir.
+          a.residente = true;
+          a.tListo = tiempo + aj.escala * (0.7 + _rnd.nextDouble() * 0.6);
+          _paraLlegada.remove(a.puesto);
+          tiras.removeWhere((t) => t.id == a.id);
         }
         break;
 
@@ -1271,12 +1411,25 @@ class MotorTorre {
     for (final b in aviones) {
       if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
       if (b.fase == Fase.enPista || b.fase == Fase.despegando || b.fase == Fase.alineado) continue;
-      if (cerca([b.pos]) < 55) return b;
+      if (cerca([b.pos]) < 45) return b;
       if (b.fase == Fase.retrocediendo) {
         if (cerca(_puntosRuta(b.ruta, min(b.iRuta + 1, b.ruta.length - 1))) < 40) return b;
       } else if (_seMueve(b) && cerca(_caminoDelante(b, 170)) < 35) {
         return b;
       }
+    }
+    // Una llegada que todavía viene, pero cuyo rodaje pasa por detrás.
+    final nodos = ruta.skip(1).toSet();
+    for (final b in aviones) {
+      if (b == a || b.fuera || !b.esLlegada || b.puesto == a.puesto) continue;
+      List<String>? r;
+      if (b.fase == Fase.rodandoLlegada) {
+        r = b.ruta.sublist(min(b.iRuta, b.ruta.length - 1));
+      } else if ((b.fase == Fase.librando || b.fase == Fase.enPista) && b.tieneRodaje) {
+        final sal = b.salida ?? b.pista.salida(b.giroVia ?? b.pista.salidaDefecto);
+        if (sal != null) r = grafo.ruta(sal.rutaLibrar.last, 'P_${b.puesto}');
+      }
+      if (r != null && r.any(nodos.contains)) return b;
     }
     return null;
   }
@@ -1464,6 +1617,11 @@ class MotorTorre {
           a.vel = 0;
           break;
         }
+        // …y con un nodo de margen, para dejarle sitio al que tiene que salir.
+        if (a.iRuta + 2 < a.ruta.length && a.ruta[a.iRuta + 2].startsWith('P_') && _puestoOcupado(a.ruta[a.iRuta + 2].substring(2), a)) {
+          a.vel = 0;
+          break;
+        }
       }
       final queda = e.largo - a.dTramo;
       if (resto < queda) {
@@ -1583,6 +1741,11 @@ class MotorTorre {
     if (o.tiene(Clave.idaAlAire)) return Accion.idaAlAire;
     if (o.tiene(Clave.vista) && !o.tiene(Clave.alinear) && !o.tiene(Clave.rodar) && !enAire) return Accion.transitoVista;
     if (o.tiene(Clave.giro180) && !enAire) return Accion.giro180;
+    if (o.tiene(Clave.expedite) && (f == Fase.enPista || f == Fase.librando)) return Accion.expedite;
+    // En el punto de espera, «ruede a posición… mantenga» es entrar a la pista.
+    if (f == Fase.puntoEspera && o.posicion == null && o.tiene(Clave.rodar) && (o.tiene(Clave.mantener) || o.normalizado.contains('posicion')) && !o.tiene(Clave.puntoEspera)) {
+      return Accion.alinear;
+    }
     if (o.tiene(Clave.contacte)) return Accion.contacte;
     if (o.tiene(Clave.retroceso) || (o.tiene(Clave.encendido) && f == Fase.enPuesto)) return Accion.retroceso;
     if (o.tiene(Clave.aterrizar)) return Accion.aterrizar;
@@ -1639,6 +1802,8 @@ class MotorTorre {
         return ok.contains(f) ? null : '$ind no está listo para despegar.';
       case Accion.contacte:
         return (f == Fase.enVuelo || (f == Fase.despegando && a.vel > 50)) ? null : '$ind aún no está en el aire.';
+      case Accion.expedite:
+        return a.giroVia != null || f == Fase.librando ? null : '$ind todavía no tiene instrucciones para abandonar la pista.';
       case Accion.transitoVista:
         return (f == Fase.enPuesto || _enTierraFuera.contains(f)) && !a.esLlegada ? null : '$ind no es una salida en tierra.';
       case Accion.giro180:
@@ -1656,12 +1821,23 @@ class MotorTorre {
   String? _noGiroPista(Avion a) =>
       a.sPista >= a.pista.sOrdenGiro ? null : '${_ind(a)} aún no ha cruzado delta: espere para ordenarle el giro de 180.';
 
+  /// A quién va la orden. «Detrás del tránsito ruede a posición y mantenga»
+  /// vale sin distintivo para el que acaba de notificar el tránsito a la vista.
+  Avion? _destinatario(Orden o) {
+    if (o.indicativo != null) return avion(o.indicativo!);
+    if (o.tiene(Clave.detras) && o.tiene(Clave.alinear)) {
+      for (final b in aviones) {
+        if (!b.fuera && b.transitoVista != null && (b.fase == Fase.puntoEspera || b.fase == Fase.rodandoSalida)) return b;
+      }
+    }
+    return null;
+  }
+
   /// Pausa (s) tras la cual una frase ya completa se ejecuta sola, o null si
   /// todavía no es una orden válida.
   double? pausaParaCortar(String texto) {
     final o = interpretar(texto, activos);
-    if (o.indicativo == null) return null;
-    final a = avion(o.indicativo!);
+    final a = _destinatario(o);
     if (a == null) return null;
     final acc = deducir(a, o);
     if (acc == Accion.ninguna || _noVale(acc, a) != null) return null;
@@ -1704,11 +1880,11 @@ class MotorTorre {
     _cola.add(Transmision(quien: 'TORRE', texto: texto, controlador: true, t: tiempo));
     final o = interpretar(texto, activos);
     _ultimaOrden = o;
-    if (o.indicativo == null) {
+    final a = _destinatario(o);
+    if (a == null) {
       _alerta('No se identificó el indicativo. Diga la aerolínea y el número de vuelo.');
       return false;
     }
-    final a = avion(o.indicativo!)!;
     final acc = deducir(a, o);
     final no = _noVale(acc, a);
     if (no != null) {
@@ -1782,7 +1958,11 @@ class MotorTorre {
         if (estorbo != null) {
           a.retrocesoPendiente = true;
           _colacion(a, 'Hay un tránsito por detrás, mantenemos posición hasta que pase');
-          if (_seMueve(estorbo)) _falta('aprobó el retroceso de ${_ind(a)} con ${_ind(estorbo)} cruzando por detrás');
+          if (estorbo.esLlegada && !_seMueve(estorbo) || estorbo.esLlegada && estorbo.fase != Fase.rodandoLlegada) {
+            _falta('aprobó el retroceso de ${_ind(a)} con ${_ind(estorbo)} en camino a ${posicionEscrita(estorbo.puesto)} por detrás');
+          } else if (_seMueve(estorbo)) {
+            _falta('aprobó el retroceso de ${_ind(a)} con ${_ind(estorbo)} cruzando por detrás');
+          }
         } else {
           final c = o.cara == null ? '' : (o.cara == 'N' ? ', cara norte' : ', cara sur');
           final l = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', retroceso largo' : ', retroceso corto');
@@ -1852,7 +2032,8 @@ class MotorTorre {
           if (transito != null) {
             a.detrasDe = transito.id;
             a.autPista = false;
-            _colacion(a, 'Detrás del tránsito en final, ruedo a posición y mantengo detrás');
+            a.transitoVista = null;
+            _colacion(a, 'Ruedo a posición y mantengo detrás');
             break;
           }
         }
@@ -1886,6 +2067,11 @@ class MotorTorre {
         } else if (a.fase == Fase.puntoEspera) {
           _iniciarAlineacion(a);
         }
+        break;
+
+      case Accion.expedite:
+        a.expedite = true;
+        _colacion(a, 'Expedito pista libre');
         break;
 
       case Accion.contacte:
@@ -1930,6 +2116,7 @@ class MotorTorre {
     final fuera = o.tiene(Clave.mantengaFuera) || (o.tiene(Clave.mantener) && !o.tiene(Clave.rodar) && o.posicion == null);
     a.tieneRodaje = !fuera && (o.posicion != null || o.tiene(Clave.rodar));
     a.callesRodaje = [];
+    if (a.tieneRodaje) _provocarConflicto(a);
     final f = calleHablada(p.giroEn!.substring(2));
     var cola = '', colaH = '';
     if (a.tieneRodaje) {
@@ -1988,6 +2175,7 @@ class MotorTorre {
         'Ruedo a posición ${posicionEscrita(a.puesto)}${_viaTxt(calles)}',
         'Ruedo a posición ${posicionHablada(a.puesto)}${_viaTxt(calles)}',
       );
+      _provocarConflicto(a);
       if (a.fase == Fase.pistaLibre || a.fase == Fase.rodandoLlegada) {
         _iniciarRodajeLlegada(a);
       } else {
@@ -2016,6 +2204,11 @@ class MotorTorre {
       for (final x in o.ruta)
         if (x == 'RWY' || callesNavegables.contains(x)) x,
     ];
+    if (a.fase == Fase.puntoEspera && a.nodoActual == espera) {
+      _negada = true;
+      _colacion(a, 'Ya estamos en punto de espera ${calleHablada(espera[0])} ${_pistaTxt(pp)}', 'Ya estamos en punto de espera ${calleHablada(espera[0])} ${_pistaH(pp)}');
+      return true;
+    }
     final previa = List<String>.from(a.ruta), pi0 = a.iRuta, pd0 = a.dTramo, atras0 = a.nodoAtras;
     if (!_fijarRuta(a, espera, ordenRuta)) {
       a.ruta = previa;
@@ -2033,8 +2226,9 @@ class MotorTorre {
     a.detrasDe = null;
     String nombre(String x) => x == 'RWY' ? _pistaTxt(pp) : calleHablada(x);
     String nombreH(String x) => x == 'RWY' ? _pistaH(pp) : calleHablada(x);
-    final via = ordenRuta.isEmpty ? '' : ' vía ${ordenRuta.map(nombre).join(', ')}';
-    final viaH = ordenRuta.isEmpty ? '' : ' vía ${ordenRuta.map(nombreH).join(', ')}';
+    final rampa = o.tiene(Clave.rampa) ? 'rampa' : '';
+    final via = ordenRuta.isEmpty && rampa.isEmpty ? '' : ' vía ${[if (rampa.isNotEmpty) rampa, ...ordenRuta.map(nombre)].join(', ')}';
+    final viaH = ordenRuta.isEmpty && rampa.isEmpty ? '' : ' vía ${[if (rampa.isNotEmpty) rampa, ...ordenRuta.map(nombreH)].join(', ')}';
     final pe = calleHablada(espera[0]);
     _colacion(
       a,
@@ -2063,6 +2257,7 @@ class MotorTorre {
     final det = a.vel == 0 && a.mantener ? ' (mantiene)' : (a.vel == 0 ? ' (detenido)' : '');
     switch (a.fase) {
       case Fase.enFinal:
+        if (a.distFinal > distEntrada) return 'Aproximando, ${(a.distFinal / nm).toStringAsFixed(0)} NM';
         return 'En final ${(a.distFinal / nm).toStringAsFixed(1)} NM${a.autAterrizar ? ' · autorizado' : ''}';
       case Fase.frustrada:
         return 'Ida al aire';

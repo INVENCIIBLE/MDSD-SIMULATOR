@@ -188,25 +188,25 @@ void main() {
       final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
       expect(textos(m).last, contains('listos para retroceso y encendido'));
       m.ejecutar('arajet cinco treinta y siete retroceso y encendido aprobado');
-      expect(textos(m).last, 'Retroceso y encendido aprobado, Arajet 537.');
+      expect(textos(m).last, 'Retroceso y encendido aprobado, Dominican 537.');
       hasta(m, () => a.fase == Fase.listoRodar);
-      expect(textos(m).last, 'Arajet 537, retroceso completado, listos para rodar.');
+      expect(textos(m).last, 'Dominican 537, retroceso completado, listos para rodar.');
       m.ejecutar('arajet 537 ruede a punto de espera pista 18');
-      expect(textos(m).last, 'Ruedo a punto de espera alfa pista 18, Arajet 537.');
+      expect(textos(m).last, 'Ruedo a punto de espera alfa pista 18, Dominican 537.');
       expect(hasta(m, () => a.fase == Fase.puntoEspera), isTrue);
       expect(a.nodoActual, 'A_H');
       avanzar(m, 30);
       expect(textos(m), isEmpty, reason: 'no habla en el punto de espera');
       expect(a.fase, Fase.puntoEspera);
       m.ejecutar('arajet 537 ruede a posición y mantenga pista 18');
-      expect(textos(m).last, 'Ruedo a posición y mantengo pista 18, Arajet 537.');
+      expect(textos(m).last, 'Ruedo a posición y mantengo pista 18, Dominican 537.');
       expect(hasta(m, () => a.fase == Fase.alineado), isTrue);
       m.ejecutar('arajet 537 pista 18 autorizado a despegar');
-      expect(textos(m).last, 'Pista 18 autorizado a despegar, Arajet 537.');
+      expect(textos(m).last, 'Pista 18 autorizado a despegar, Dominican 537.');
       expect(hasta(m, () => a.fase == Fase.enVuelo), isTrue);
       expect(m.tomarTransmisiones().every((t) => t.sistema), isTrue, reason: 'al despegar no habla');
       m.ejecutar('arajet 537 contacte salida 119 decimal 3');
-      expect(textos(m).last, '119 decimal 3, Arajet 537, hasta luego.');
+      expect(textos(m).last, '119 decimal 3, Dominican 537, hasta luego.');
       avanzar(m, 12);
       expect(m.aviones, isEmpty);
       expect(m.puntos, 100 + 5);
@@ -260,7 +260,7 @@ void main() {
       m.ejecutar('arajet 537 ruede a punto de espera pista 18');
       avanzar(m, 20);
       m.ejecutar('arajet 537 mantenga posición');
-      expect(textos(m).last, 'Mantengo posición, Arajet 537.');
+      expect(textos(m).last, 'Mantengo posición, Dominican 537.');
       avanzar(m, 2);
       final p = a.pos;
       avanzar(m, 20);
@@ -280,7 +280,7 @@ void main() {
       m.ejecutar('jetblue 1164 autorizado a aterrizar');
       textos(m);
       m.ejecutar('arajet 537 detrás del tránsito en final ruede a posición y mantenga detrás');
-      expect(textos(m).last, startsWith('Detrás del tránsito en final, ruedo a posición y mantengo detrás'));
+      expect(textos(m).last, 'Ruedo a posición y mantengo detrás, Dominican 537.');
       hasta(m, () => l.fase == Fase.enPista);
       expect(s.fase, Fase.puntoEspera);
       expect(hasta(m, () => s.fase == Fase.alineado, 120), isTrue);
@@ -371,7 +371,8 @@ void main() {
           expect(a.pos.x.isFinite && a.pos.y.isFinite, isTrue);
         }
       }
-      expect(m.aviones.length, lessThanOrEqualTo(12));
+      expect(m.aviones.where((a) => !a.residente).length, lessThanOrEqualTo(16));
+      expect(m.aviones.where((a) => a.residente).length, lessThanOrEqualTo(31));
     });
   });
 
@@ -402,7 +403,7 @@ void main() {
       a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
       textos(m);
       m.ejecutar('arajet 537 retroceso y encendido de motores aprobado cara sur');
-      expect(textos(m).last, 'Retroceso y encendido aprobado, cara sur, Arajet 537.');
+      expect(textos(m).last, 'Retroceso y encendido aprobado, cara sur, Dominican 537.');
       hasta(m, () => a.fase == Fase.listoRodar);
       expect(a.cara, 'S');
       expect(sin(a.rumbo), lessThan(-0.5));
@@ -411,7 +412,7 @@ void main() {
       final m = motor();
       final a = salida(m, 'P15', 'arajet 537 retroceso aprobado cara sur');
       m.ejecutar('arajet 537 ruede al punto de espera alfa pista 18 vía delta, pista 18, charlie');
-      expect(textos(m).last, 'Ruedo a punto de espera alfa pista 18 vía delta, pista 18, charlie, Arajet 537.');
+      expect(textos(m).last, 'Ruedo a punto de espera alfa pista 18 vía delta, pista 18, charlie, Dominican 537.');
       final r = a.ruta;
       expect(r.indexOf('D_H'), lessThan(r.indexOf('R_D')));
       expect(r.indexOf('R_D'), lessThan(r.indexOf('R_C')));
@@ -440,7 +441,7 @@ void main() {
       expect(textos(m).last, startsWith('Negativo, incapaz por esa ruta con cara sur'));
       expect(a.fase, Fase.listoRodar);
       m.ejecutar('arajet 537 realice un giro de 180 en su presente posición');
-      expect(textos(m).last, 'Giro de 180 en presente posición, Arajet 537.');
+      expect(textos(m).last, 'Giro de 180 en presente posición, Dominican 537.');
       avanzar(m, 20);
       expect(a.cara, 'N');
       expect(sin(a.rumbo), greaterThan(0.5));
@@ -466,14 +467,14 @@ void main() {
       hasta(m, () => a.fase == Fase.enVuelo);
       textos(m);
       expect(m.ejecutar('arajet 537 contacte salida 119.3'), isTrue);
-      expect(textos(m).last, '119 decimal 3, Arajet 537, hasta luego.');
+      expect(textos(m).last, '119 decimal 3, Dominican 537, hasta luego.');
     });
     test('tiras: llegadas automáticas, salidas se imprimen con 30 minutos o más', () {
       final m = MotorTorre(const ConfigTorre(semilla: 5, horaInicio: 23 * 3600 + 50 * 60));
       avanzar(m, 10);
       final ll = m.tiras.where((t) => t.esLlegada).toList();
       final sa = m.tiras.where((t) => !t.esLlegada).toList();
-      expect(ll, hasLength(1));
+      expect(ll, hasLength(2), reason: 'la primera a 15 NM y la segunda detrás, aproximando');
       expect(ll.first.impresa, isTrue);
       expect(ll.first.destino, 'MDSD');
       expect(ll.first.puesto, isNotEmpty);
@@ -553,7 +554,7 @@ void main() {
       final m = motor();
       final a = m.crearSalida(aerolinea: dwi, puesto: 'P14', id: 'DWI121')!;
       m.ejecutar('arajet 121 retroceso y encendido de motores aprobado pista 18 efectúe retroceso corto');
-      expect(textos(m).last, 'Retroceso y encendido aprobado, retroceso corto, Arajet 121.');
+      expect(textos(m).last, 'Retroceso y encendido aprobado, retroceso corto, Dominican 121.');
       hasta(m, () => a.fase == Fase.listoRodar);
       expect(a.nodoActual, 'C_P13');
       expect(a.cara, 'N');
@@ -600,6 +601,135 @@ void main() {
       expect(aerolineaPorCodigo('REA'), isNull);
       expect(aerolineaPorCodigo('RPB')!.nombre, 'República');
       expect(indicativoEscrito('RPB225'), 'República 225');
+    });
+  });
+
+  group('cuarta tanda', () {
+    final cmp = aerolineaPorCodigo('CMP')!;
+
+    test('llegadas: tren con 15 millas, visibles desde 50, de varios cuadrantes', () {
+      final m = MotorTorre(const ConfigTorre(semilla: 9));
+      avanzar(m, 6);
+      final ll = m.aviones.where((a) => a.esLlegada).toList()..sort((a, b) => a.distFinal.compareTo(b.distFinal));
+      expect(ll.length, greaterThanOrEqualTo(2));
+      final a = ll[0], b = ll[1];
+      expect(a.distFinal, lessThanOrEqualTo(15 * nm));
+      expect(b.distFinal, greaterThan(15 * nm));
+      expect(b.llamo, isFalse, reason: 'no llama hasta establecerse en final');
+      a.autAterrizar = true;
+      hasta(m, () => a.fase == Fase.enPista);
+      expect(b.distFinal / nm, closeTo(15, 0.3), reason: 'cuando la primera toca el umbral, la segunda está a 15 millas');
+      avanzar(m, 5);
+      expect(b.llamo, isTrue);
+      expect(m.aviones.where((x) => x.esLlegada).every((x) => x.distFinal <= 50.5 * nm), isTrue);
+    });
+
+    test('difícil: todos los puestos ocupados; fácil: parte', () {
+      final d = MotorTorre(const ConfigTorre(dificultad: Dificultad.dificil, semilla: 4));
+      expect(d.aviones.where((a) => a.residente).length, mdsdPuestosCarga.length + mdsdPuestosTerminal.length);
+      final f = MotorTorre(const ConfigTorre(semilla: 4));
+      expect(f.aviones.where((a) => a.residente).length, inInclusiveRange(8, 14));
+      avanzar(d, 40);
+      final sal = d.aviones.where((a) => a.fase == Fase.enPuesto).toList();
+      expect(sal, isNotEmpty, reason: 'un estacionado pide retroceso');
+      // la llegada recibe un puesto que hay que liberar
+      final ll = d.aviones.firstWhere((a) => a.esLlegada);
+      expect(mdsdPuestosCarga.contains(ll.puesto) || mdsdPuestosTerminal.contains(ll.puesto), isTrue);
+    });
+
+    test('carga también pide retroceso', () {
+      final m = MotorTorre(const ConfigTorre(dificultad: Dificultad.dificil, semilla: 11));
+      var carga = false;
+      for (var i = 0; i < 4000 && !carga; i++) {
+        m.tick(0.5);
+        for (final a in m.aviones) {
+          if (a.fase == Fase.enFinal && a.distFinal < 5000) a.autAterrizar = true;
+        }
+        carga = m.tiras.any((t) => !t.esLlegada && t.puesto.startsWith('C'));
+      }
+      expect(carga, isTrue);
+    });
+
+    test('expedite pista libre', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: cmp, puesto: 'P15', id: 'CMP242', distancia: 3000)!;
+      m.ejecutar('copa 242 autorizado a aterrizar');
+      hasta(m, () => a.fase == Fase.enPista && a.sPista > 500);
+      expect(m.ejecutar('copa 242 expedite pista libre'), isFalse, reason: 'aún sin instrucción de abandonar');
+      giroF(m, a, 'copa 242');
+      textos(m);
+      expect(m.ejecutar('copa 242 expedite pista libre'), isTrue);
+      expect(textos(m).last, 'Expedito pista libre, Copa 242.');
+      expect(a.expedite, isTrue);
+    });
+
+    test('detrás del tránsito sin distintivo, solo tras notificarlo a la vista', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: cmp, puesto: 'C16', id: 'CMP355')!;
+      m.ejecutar('copa 355 retroceso aprobado');
+      hasta(m, () => s.fase == Fase.listoRodar);
+      m.ejecutar('copa 355 ruede a punto de espera alfa pista 18 vía rampa alfa');
+      expect(textos(m).last, 'Ruedo a punto de espera alfa pista 18 vía rampa, alfa, Copa 355.');
+      hasta(m, () => s.fase == Fase.puntoEspera);
+      final l = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 5 * nm)!;
+      m.ejecutar('jetblue 1164 autorizado a aterrizar');
+      expect(m.ejecutar('detrás del tránsito ruede a posición y mantenga pista 18 detrás'), isFalse);
+      m.ejecutar('copa 355 tiene tránsito final corto a la vista pista 18');
+      textos(m);
+      expect(m.ejecutar('detrás del tránsito ruede a posición y mantenga pista 18 detrás'), isTrue);
+      expect(textos(m).last, 'Ruedo a posición y mantengo detrás, Copa 355.');
+      hasta(m, () => l.fase == Fase.enPista);
+      expect(s.fase, Fase.puntoEspera);
+      expect(hasta(m, () => s.fase == Fase.alineado, 120), isTrue, reason: 'entra cuando el tránsito cruza el umbral');
+    });
+
+    test('en el punto de espera, «ruede a posición y mantenga» mal oído no es rodar al punto de espera', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: cmp, puesto: 'C16', id: 'CMP355')!;
+      m.ejecutar('copa 355 retroceso aprobado');
+      hasta(m, () => s.fase == Fase.listoRodar);
+      m.ejecutar('copa 355 ruede a punto de espera pista 18');
+      hasta(m, () => s.fase == Fase.puntoEspera);
+      textos(m);
+      m.ejecutar('copa 355 ruede a punto de espera alfa pista 18');
+      expect(textos(m).last, 'Ya estamos en punto de espera alfa pista 18, Copa 355.');
+      m.ejecutar('copa 355 ruede posición mantenga pista 18');
+      expect(textos(m).last, 'Ruedo a posición y mantengo pista 18, Copa 355.');
+      expect(hasta(m, () => s.fase == Fase.alineado, 120), isTrue);
+    });
+
+    test('retroceso con una llegada que rodará por detrás: falta', () {
+      final m = motor();
+      final l = m.crearLlegada(aerolinea: jbu, puesto: 'P16', id: 'JBU1164', distancia: 3000)!;
+      m.ejecutar('jetblue 1164 autorizado a aterrizar');
+      giroF(m, l, 'jetblue 1164', 'abandone pista vía delta a posición papa 16');
+      final s = m.crearSalida(aerolinea: dwi, puesto: 'P14', id: 'DWI121')!;
+      final faltas = m.faltas;
+      m.ejecutar('dominican 121 retroceso aprobado');
+      expect(m.faltas, faltas + 1);
+      expect(m.ultimoError, contains('en camino a P-16'));
+      expect(s.fase, Fase.enPuesto);
+      expect(hasta(m, () => l.fase == Fase.estacionado), isTrue);
+      expect(hasta(m, () => s.fase == Fase.listoRodar, 200), isTrue);
+    });
+
+    test('el que llega se queda en el puesto y luego pide salida', () {
+      final m = MotorTorre(const ConfigTorre(semilla: 21));
+      avanzar(m, 6);
+      final a = m.aviones.firstWhere((x) => x.esLlegada);
+      final puesto = a.puesto;
+      a.autAterrizar = true;
+      hasta(m, () => a.fase == Fase.enPista && a.sPista >= a.pista.sOrdenGiro, 600);
+      m.ejecutar('${a.id.substring(3)} giro de 180 en foxtrot abandone pista vía delta a posición ${puesto[0] == 'P' ? 'papa' : (puesto[0] == 'L' ? 'lima' : 'charlie')} ${puesto.substring(1)}');
+      for (var i = 0; i < 4000 && !a.residente && !m.terminado; i++) {
+        m.tick(0.5);
+        for (final b in m.aviones) {
+          if (b.fase == Fase.enFinal && b.distFinal < 5000) b.autAterrizar = true;
+        }
+      }
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+      expect(a.residente, isTrue);
+      expect(m.tira(a.id), isNull);
     });
   });
 }

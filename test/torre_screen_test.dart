@@ -31,7 +31,7 @@ void main() {
         await t.tap(find.byKey(const Key('verTiras')));
         await t.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('LLEGADAS (1)'), findsOneWidget);
+      expect(find.text('LLEGADAS (2)'), findsOneWidget);
       expect(find.text('SALIDAS (0)'), findsOneWidget);
       await t.tap(find.byIcon(Icons.print).first);
       await t.pump(const Duration(milliseconds: 300));

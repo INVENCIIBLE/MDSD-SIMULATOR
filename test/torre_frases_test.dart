@@ -33,7 +33,7 @@ void main() {
     ['u p s tres cero dos ruede a estacionamiento número 12', 'UPS302', [Clave.rodar], null, '?12', <String>[]],
     ['arajet cinco treinta y siete retroceso y encendido aprobado', 'DWI537', [Clave.retroceso, Clave.encendido], null, null, <String>[]],
     ['ara jet 537 retro seso aprobado', 'DWI537', [Clave.retroceso], null, null, <String>[]],
-    ['Arajet 537 push back approved', 'DWI537', [Clave.retroceso], null, null, <String>[]],
+    ['Dominican 537 push back approved', 'DWI537', [Clave.retroceso], null, null, <String>[]],
     ['arajet quinientos treinta y siete ruede a punto de espera pista 18 vía alfa', 'DWI537', [Clave.rodar, Clave.puntoEspera], '18', null, ['A']],
     ['arayet 537 puede al punto de espera de la pista 36 por delta', 'DWI537', [Clave.rodar, Clave.puntoEspera], '36', null, ['D']],
     ['arajet 537 mantenga posición', 'DWI537', [Clave.mantener], null, null, <String>[]],
@@ -118,8 +118,9 @@ void main() {
   });
 
   test('cómo se dicen las cosas', () {
-    expect(indicativoHablado('JBU1164'), 'JetBlue 11 64');
-    expect(indicativoHablado('DWI537'), 'Arajet 5 37');
+    expect(indicativoHablado('JBU1164'), 'JetBlue uno uno seis cuatro');
+    expect(indicativoHablado('DWI537'), 'Dominican cinco tres siete');
+    expect(indicativoEscrito('DWI537'), 'Dominican 537');
     expect(posicionHablada('P13'), 'papa 13');
     expect(pistaHablada('18'), 'uno ocho');
   });
@@ -156,6 +157,30 @@ void main() {
       expect(o.indicativo, 'AAL119');
       expect(o.tiene(Clave.vista), isTrue);
       expect(o.tiene(Clave.transito), isTrue);
+    });
+  });
+
+  group('cuarta tanda', () {
+    const act = ['CMP1582', 'DWI537'];
+    test('número dicho cifra por cifra y Dominican', () {
+      expect(interpretar('copa uno cinco ocho dos autorizado a aterrizar', act).indicativo, 'CMP1582');
+      expect(interpretar('dominican 537 retroceso aprobado', act).indicativo, 'DWI537');
+      expect(interpretar('arajet 537 retroceso aprobado', act).indicativo, 'DWI537');
+    });
+    test('ruede a posición y mantenga, aunque se oiga a medias', () {
+      for (final f in ['copa 1582 ruede a posición y mantenga pista 18', 'copa 1582 ruede a posición mantenga pista 18', 'copa 1582 ruede posición y mantenga']) {
+        final o = interpretar(f, act);
+        expect(o.tiene(Clave.alinear), isTrue, reason: f);
+        expect(o.posicion, isNull, reason: f);
+      }
+    });
+    test('detrás del tránsito sin distintivo y vía rampa alfa', () {
+      final o = interpretar('detrás del tránsito ruede a posición y mantenga pista 18 detrás', act);
+      expect(o.indicativo, isNull);
+      expect(o.tiene(Clave.detras) && o.tiene(Clave.alinear), isTrue);
+      final r = interpretar('dominican 537 ruede a punto de espera alfa pista 18 vía rampa alfa', act);
+      expect(r.tiene(Clave.rampa), isTrue);
+      expect(r.esperaEn, 'A');
     });
   });
 }

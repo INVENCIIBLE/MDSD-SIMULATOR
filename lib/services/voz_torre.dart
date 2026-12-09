@@ -168,16 +168,26 @@ class VozTorre {
   // ------------------------------------------------------- transmisiones
 
   /// Recibe una transmisión del motor: suena y, si es de un piloto, la lee.
-  void recibir(Transmision t) {
+  ///
+  /// Los pilotos hacen fila: nadie habla mientras se oye al controlador, y la
+  /// [respuesta] del avión instruido pasa delante de los que estaban esperando.
+  void recibir(Transmision t, {bool respuesta = false}) {
     if (!activa) return;
     if (t.sonido != Sonido.ninguno) sonar(t.sonido);
     if (t.sistema || t.controlador || t.hablado.isEmpty || !vocesActivas) return;
-    _cola.add(t);
-    while (_cola.length > 4) {
-      _cola.removeAt(0); // se descartan las más viejas
+    if (respuesta) {
+      _cola.insert(_respuestas.clamp(0, _cola.length), t);
+      _respuestas++;
+    } else {
+      _cola.add(t);
+    }
+    while (_cola.length > 8) {
+      _cola.removeAt(_respuestas.clamp(0, _cola.length - 1)); // se descarta la llamada más vieja, nunca una respuesta
     }
     _procesarCola();
   }
+
+  int _respuestas = 0; // cuántas respuestas hay al frente de la fila
 
   bool get _controladorHablando => parcial.isNotEmpty && DateTime.now().difference(_ultimoParcial).inMilliseconds < 1500;
 
@@ -198,7 +208,9 @@ class VozTorre {
         await Future<void>.delayed(const Duration(milliseconds: 650));
       }
       while (_cola.isNotEmpty && !_pausado && !_cerrado && vocesActivas) {
+        if (_controladorHablando) break; // el controlador volvió a hablar: esperan
         final t = _cola.removeAt(0);
+        if (_respuestas > 0) _respuestas--;
         await _prepararVoz(t.quien);
         await _tts.speak(t.hablado).timeout(const Duration(seconds: 14), onTimeout: () => null);
       }
@@ -206,6 +218,7 @@ class VozTorre {
     hablando = false;
     alCambiar?.call();
     _escuchar();
+    if (_cola.isNotEmpty) Timer(const Duration(milliseconds: 500), _procesarCola);
   }
 
   // ------------------------------------------------------------ micrófono
@@ -422,6 +435,7 @@ class VozTorre {
     if (p) {
       _corte?.cancel();
       _cola.clear();
+      _respuestas = 0;
       parcial = '';
       await _cancelarEscucha();
       try {

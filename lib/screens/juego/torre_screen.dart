@@ -107,9 +107,15 @@ class _TorreScreenState extends State<TorreScreen> {
   final TextEditingController _texto = TextEditingController();
   final FocusNode _foco = FocusNode();
   final ScrollController _scroll = ScrollController();
+  final ScrollController _scrollLlegadas = ScrollController(), _scrollSalidas = ScrollController();
   String? seleccionado;
-  final List<String> ordenLlegadas = [];
-  final List<String> ordenSalidas = [];
+  // Tablero de tirillas: casillas (null = vacía).
+  static const int casillasMin = 10;
+  final List<String?> ordenLlegadas = List.filled(casillasMin, null, growable: true);
+  final List<String?> ordenSalidas = List.filled(casillasMin, null, growable: true);
+  final Set<String> tirasMarcadas = {}; // check: ya lo autoricé a aterrizar
+  final Set<String> tirasSacadas = {}; // sacada del tablero: algo pendiente
+  final Map<String, String> horaRodaje = {}, horaDespegue = {};
   bool verTiras = false; // en el teléfono: tiras en lugar del registro
   bool listaAbierta = false; // en el teléfono arranca plegada para no tapar el mapa
   String aviso = '';
@@ -124,7 +130,7 @@ class _TorreScreenState extends State<TorreScreen> {
   Offset _focoIni = Offset.zero;
   final _Etiquetas etiquetas = _Etiquetas();
   String? _arrastra; // distintivo que se está moviendo
-  static const double zoomMin = 0.05, zoomMax = 12;
+  static const double zoomMin = 0.015, zoomMax = 12;
 
   @override
   void initState() {
@@ -166,6 +172,8 @@ class _TorreScreenState extends State<TorreScreen> {
     _textoMic.dispose();
     _foco.dispose();
     _scroll.dispose();
+    _scrollLlegadas.dispose();
+    _scrollSalidas.dispose();
     super.dispose();
   }
 
@@ -237,8 +245,16 @@ class _TorreScreenState extends State<TorreScreen> {
         semilla: semilla,
         horaInicio: ahora.hour * 3600 + ahora.minute * 60 + ahora.second,
       ));
-      ordenLlegadas.clear();
-      ordenSalidas.clear();
+      ordenLlegadas
+        ..clear()
+        ..addAll(List.filled(casillasMin, null));
+      ordenSalidas
+        ..clear()
+        ..addAll(List.filled(casillasMin, null));
+      tirasMarcadas.clear();
+      tirasSacadas.clear();
+      horaRodaje.clear();
+      horaDespegue.clear();
       registro.clear();
       pausa = false;
       velocidad = 1;
@@ -273,14 +289,14 @@ class _TorreScreenState extends State<TorreScreen> {
     if (mounted) setState(() {});
   }
 
-  void _vaciarCola() {
+  void _vaciarCola({bool respuesta = false}) {
     final m = motor;
     if (m == null) return;
     final nuevas = m.tomarTransmisiones();
     if (nuevas.isEmpty) return;
     for (final t in nuevas) {
       registro.add(_Linea(t.quien, t.texto, sistema: t.sistema, controlador: t.controlador));
-      voz.recibir(t);
+      voz.recibir(t, respuesta: respuesta);
     }
     while (registro.length > 200) {
       registro.removeAt(0);
@@ -299,9 +315,10 @@ class _TorreScreenState extends State<TorreScreen> {
     final t = texto.trim();
     if (m == null || t.isEmpty || pausa || m.terminado) return;
     final antes = aprendizaje.total + aprendizaje.noEntendidas.length;
+    _vaciarCola(); // lo que ya estaba pendiente va detrás de la respuesta
     m.ejecutar(t);
     if (aprendizaje.total + aprendizaje.noEntendidas.length != antes) _guardarAprendizaje();
-    _vaciarCola();
+    _vaciarCola(respuesta: true);
     if (mounted) setState(() {});
   }
 
@@ -633,9 +650,9 @@ class _TorreScreenState extends State<TorreScreen> {
           Expanded(
             child: Row(children: [
               Expanded(child: mapa),
-              SizedBox(width: 290, child: _tiras(m, enColumna: true)),
+              SizedBox(width: 340, child: _tiras(m, enColumna: true)),
               SizedBox(
-                width: 340,
+                width: 310,
                 child: Column(children: [
                   Expanded(child: _registro()),
                   _entrada(),
@@ -680,12 +697,37 @@ class _TorreScreenState extends State<TorreScreen> {
   /// Las tiras nuevas entran al final de su panel; las que se van, salen.
   void _sincronizarTiras(MotorTorre m) {
     final vivas = {for (final t in m.tiras) t.id: t};
-    ordenLlegadas.removeWhere((id) => !vivas.containsKey(id));
-    ordenSalidas.removeWhere((id) => !vivas.containsKey(id));
-    for (final t in m.tiras) {
-      if (t.esLlegada && !ordenLlegadas.contains(t.id)) ordenLlegadas.add(t.id);
-      if (!t.esLlegada && t.impresa && !ordenSalidas.contains(t.id)) ordenSalidas.add(t.id);
+    void poner(List<String?> casillas, String id) {
+      if (casillas.contains(id)) return;
+      final i = casillas.indexOf(null);
+      i < 0 ? casillas.add(id) : casillas[i] = id;
     }
+
+    for (final casillas in [ordenLlegadas, ordenSalidas]) {
+      for (var i = 0; i < casillas.length; i++) {
+        if (casillas[i] != null && !vivas.containsKey(casillas[i])) casillas[i] = null;
+      }
+    }
+    for (final t in m.tiras) {
+      if (t.esLlegada) poner(ordenLlegadas, t.id);
+      if (!t.esLlegada && t.impresa) poner(ordenSalidas, t.id);
+    }
+    for (final casillas in [ordenLlegadas, ordenSalidas]) {
+      // Siempre queda al menos una casilla vacía al final para poder mover.
+      while (casillas.length > casillasMin && casillas.last == null && casillas[casillas.length - 2] == null) {
+        casillas.removeLast();
+      }
+      if (casillas.last != null) casillas.add(null);
+    }
+  }
+
+  void _moverTira(List<String?> casillas, String id, int a) {
+    setState(() {
+      final de = casillas.indexOf(id);
+      if (de < 0 || de == a) return;
+      casillas[de] = casillas[a]; // si estaba ocupada, se intercambian
+      casillas[a] = id;
+    });
   }
 
   void _elegir(String id) {
@@ -758,23 +800,70 @@ class _TorreScreenState extends State<TorreScreen> {
             Text(abajo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tenue, fontSize: 10.5, fontFamily: 'monospace')),
           ]),
         );
+    final sacada = tirasSacadas.contains(t.id);
+    Widget hueco(String pista, Map<String, String> donde, String clave) => Expanded(
+          flex: 3,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(
+              height: 17,
+              child: TextFormField(
+                key: ValueKey('${clave}_${t.id}'),
+                initialValue: donde[t.id] ?? '',
+                onChanged: (v) => donde[t.id] = v,
+                maxLength: 4,
+                keyboardType: TextInputType.number,
+                style: TextStyle(color: tinta, fontSize: 12, fontWeight: FontWeight.w700, fontFamily: 'monospace'),
+                decoration: const InputDecoration(
+                  isCollapsed: true,
+                  counterText: '',
+                  hintText: '____',
+                  hintStyle: TextStyle(color: Color(0xFF90A4AE), fontSize: 12),
+                  border: InputBorder.none,
+                  filled: true,
+                  fillColor: Color(0x22FFFFFF),
+                ),
+              ),
+            ),
+            Text(pista, maxLines: 1, style: TextStyle(color: tenue, fontSize: 10.5, fontFamily: 'monospace')),
+          ]),
+        );
     return GestureDetector(
       key: ValueKey('tira_${t.id}'),
       onTap: () => _elegir(t.id),
       onDoubleTap: pendiente ? () => _imprimir(t) : null,
+      // Clic derecho: saca un poco la tirilla del tablero (algo pendiente).
+      onSecondaryTap: pendiente ? null : () => setState(() => sacada ? tirasSacadas.remove(t.id) : tirasSacadas.add(t.id)),
       child: Container(
-        margin: const EdgeInsets.fromLTRB(4, 2, 4, 2),
-        padding: EdgeInsets.fromLTRB(6, 3, pendiente ? 4 : 26, 3),
+        transform: sacada ? Matrix4.translationValues(-14, 0, 0) : null,
+        margin: const EdgeInsets.fromLTRB(2, 2, 2, 2),
+        padding: const EdgeInsets.fromLTRB(6, 3, 4, 3),
         decoration: BoxDecoration(
           color: papel,
           borderRadius: BorderRadius.circular(3),
-          border: Border.all(color: sel ? Colors.white : Colors.black26, width: sel ? 2 : 1),
+          border: Border.all(color: sacada ? const Color(0xFFFF7043) : (sel ? Colors.white : Colors.black26), width: sacada || sel ? 2 : 1),
         ),
         child: Row(children: [
-          celda(t.id, '${t.tipo}/${t.categoria}', flex: 4, fuerte: true),
+          celda(t.id, '${t.tipo}/${t.categoria}', flex: 5, fuerte: true),
           celda(t.origen, t.destino, flex: 3),
           celda(posicionEscrita(t.puesto), 'gate', flex: 3),
-          celda(t.hora.isEmpty ? '----' : t.hora, pendiente ? 'sin imprimir' : (a == null ? 'en plan' : (t.esLlegada ? 'ETA' : 'hora')), flex: 4),
+          celda(t.hora.isEmpty ? '----' : t.hora, pendiente ? 'sin imprimir' : (a == null ? 'en plan' : (t.esLlegada ? 'ETA' : 'hora')), flex: pendiente ? 4 : 3),
+          if (!pendiente && !t.esLlegada) ...[
+            hueco('rodaje', horaRodaje, 'rodaje'),
+            hueco('salida', horaDespegue, 'despegue'),
+          ],
+          if (!pendiente && t.esLlegada)
+            InkWell(
+              key: ValueKey('check_${t.id}'),
+              onTap: () => setState(() => tirasMarcadas.contains(t.id) ? tirasMarcadas.remove(t.id) : tirasMarcadas.add(t.id)),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(
+                  tirasMarcadas.contains(t.id) ? Icons.check_box : Icons.check_box_outline_blank,
+                  size: 20,
+                  color: tirasMarcadas.contains(t.id) ? const Color(0xFF2E7D32) : const Color(0xFF607D8B),
+                ),
+              ),
+            ),
           if (pendiente)
             IconButton(
               key: ValueKey('imprimir_${t.id}'),
@@ -797,23 +886,51 @@ class _TorreScreenState extends State<TorreScreen> {
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
           child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
         );
-    Widget panel(List<String> orden) => ReorderableListView(
-          buildDefaultDragHandles: true,
-          padding: EdgeInsets.zero,
-          onReorder: (de, a) => setState(() {
-            if (a > de) a--;
-            orden.insert(a, orden.removeAt(de));
-          }),
-          children: [
-            for (final id in orden)
-              if (m.tira(id) != null) _tira(m, m.tira(id)!),
-          ],
+    final tactil = defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
+    Widget casilla(List<String?> casillas, int i) {
+      final id = casillas[i];
+      final t = id == null ? null : m.tira(id);
+      Widget? tira;
+      if (t != null) {
+        final w = _tira(m, t);
+        Widget sombra(BuildContext c) => Material(color: Colors.transparent, child: SizedBox(width: 270, child: Opacity(opacity: 0.85, child: _tira(m, t))));
+        tira = tactil
+            ? LongPressDraggable<String>(data: id, delay: const Duration(milliseconds: 250), feedback: sombra(context), childWhenDragging: Opacity(opacity: 0.3, child: w), child: w)
+            : Draggable<String>(data: id, feedback: sombra(context), childWhenDragging: Opacity(opacity: 0.3, child: w), child: w);
+      }
+      return DragTarget<String>(
+        key: ValueKey('casilla_${identityHashCode(casillas)}_$i'),
+        onWillAcceptWithDetails: (d) => casillas.contains(d.data),
+        onAcceptWithDetails: (d) => _moverTira(casillas, d.data, i),
+        builder: (context, entrando, _) => Container(
+          constraints: const BoxConstraints(minHeight: 42),
+          decoration: BoxDecoration(
+            color: entrando.isNotEmpty ? const Color(0x3329B6F6) : null,
+            border: const Border(bottom: BorderSide(color: Colors.white10)),
+          ),
+          child: Row(children: [
+            SizedBox(width: 16, child: Text('${i + 1}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white24, fontSize: 10, fontFamily: 'monospace'))),
+            Expanded(child: tira ?? const SizedBox(height: 42)),
+          ]),
+        ),
+      );
+    }
+
+    Widget panel(List<String?> casillas, ScrollController ctrl) => Scrollbar(
+          controller: ctrl,
+          thumbVisibility: true,
+          child: ListView.builder(
+            controller: ctrl,
+            padding: EdgeInsets.zero,
+            itemCount: casillas.length,
+            itemBuilder: (_, i) => casilla(casillas, i),
+          ),
         );
     final pendientes = m.tiras.where((t) => !t.esLlegada && !t.impresa).toList();
-    final llegadas = Column(children: [cab('LLEGADAS (${ordenLlegadas.length})'), Expanded(child: panel(ordenLlegadas))]);
+    final llegadas = Column(children: [cab('LLEGADAS (${ordenLlegadas.whereType<String>().length})'), Expanded(child: panel(ordenLlegadas, _scrollLlegadas))]);
     final salidas = Column(children: [
-      cab('SALIDAS (${ordenSalidas.length})'),
-      Expanded(flex: 3, child: panel(ordenSalidas)),
+      cab('SALIDAS (${ordenSalidas.whereType<String>().length})'),
+      Expanded(flex: 3, child: panel(ordenSalidas, _scrollSalidas)),
       cab('LISTA DE SALIDAS · doble clic para imprimir'),
       Expanded(flex: 2, child: ListView(padding: EdgeInsets.zero, children: [for (final t in pendientes) _tira(m, t, pendiente: true)])),
     ]);
@@ -1212,17 +1329,17 @@ class _MapaPainter extends CustomPainter {
     }
 
     // Plataforma, puestos y calles.
-    for (final e in g.aristas) {
-      final a = pt(g.nodos[e.a]!), b = pt(g.nodos[e.b]!);
-      if (e.calle == 'PUESTO') {
-        c.drawLine(a, b, linea(const Color(0xFF4A5560), 14, minimo: 1));
-      } else if (e.calle == 'PLAT') {
-        c.drawLine(a, b, linea(const Color(0xFF56616B), 30, minimo: 2.5));
-      }
-    }
+    // Primero las calles y encima la rampa, para que charlie y delta se unan
+    // a la plataforma en vez de quedar montadas sobre ella.
     for (final e in g.aristas) {
       if (e.calle == 'PUESTO' || e.calle == 'PLAT' || e.calle == 'RWY') continue;
       c.drawLine(pt(g.nodos[e.a]!), pt(g.nodos[e.b]!), linea(const Color(0xFF6B7781), 23, minimo: 2.5));
+    }
+    for (final e in g.aristas) {
+      if (e.calle == 'PUESTO') c.drawLine(pt(g.nodos[e.a]!), pt(g.nodos[e.b]!), linea(const Color(0xFF4A5560), 14, minimo: 1));
+    }
+    for (final e in g.aristas) {
+      if (e.calle == 'PLAT') c.drawLine(pt(g.nodos[e.a]!), pt(g.nodos[e.b]!), linea(const Color(0xFF6B7781), 30, minimo: 2.5));
     }
 
     // Pista 18/36.
@@ -1311,7 +1428,7 @@ class _MapaPainter extends CustomPainter {
     for (final p in [...mdsdPuestosCarga, ...mdsdPuestosTerminal]) {
       final o = pt(g.nodos['P_$p']!);
       c.drawCircle(o, max(2, 5 * k), Paint()..color = const Color(0xFF90A4AE));
-      if (k > 0.33 && !ocupados.contains(p)) {
+      if (k > 0.33) {
         _texto(c, p, o + Offset(0, -max(7.0, 12 * k)), color: const Color(0xFFB0BEC5), tam: 8.5, peso: FontWeight.w500);
       }
     }
@@ -1336,8 +1453,9 @@ class _MapaPainter extends CustomPainter {
         fuera = true;
       }
       final sel = a.id == seleccionado;
-      final color = a.esLlegada ? const Color(0xFF4DD0E1) : const Color(0xFFFFCA28);
-      final escala = max(11.0, (a.pesada ? 62 : 44) * k) / 20;
+      // Los estacionados que aún no piden nada van en gris y sin distintivo.
+      final color = a.residente ? const Color(0xFF90A4AE) : (a.esLlegada ? const Color(0xFF4DD0E1) : const Color(0xFFFFCA28));
+      final escala = max(a.residente ? 5.0 : 11.0, (a.pesada ? 62 : 44) * k) / 20;
       if (sel) {
         c.drawCircle(o, 16 * escala / 1.4 + 6, Paint()
           ..color = Colors.white
@@ -1358,7 +1476,7 @@ class _MapaPainter extends CustomPainter {
       c.restore();
       var et = a.etiqueta;
       if (a.fase == Fase.enFinal && fuera) et = '$et  ${(a.distFinal / nm).toStringAsFixed(1)} NM';
-      pendientes.add((a, o, escala, et));
+      if (!a.residente) pendientes.add((a, o, escala, et));
     }
 
     // Distintivos: una línea sale del avión y al final va el distintivo. Los

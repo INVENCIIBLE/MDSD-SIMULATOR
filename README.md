@@ -55,6 +55,14 @@ En la web, `?semilla=7` al final de la dirección repite siempre el mismo tráfi
 
 En el menú, «Configurar y probar el micrófono» abre una pantalla para escoger el micrófono (navegador de computadora), ver su nivel y decir frases del juego para comprobar si se reconocen el avión y la instrucción. El micrófono elegido se guarda y se usa en la partida. Escoger micrófono para el reconocimiento necesita Chrome o Edge 133 o más nuevo de computadora (`SpeechRecognition.start(pista)`); en el teléfono manda el micrófono del sistema. Código en `lib/services/mic/`.
 
+## Cuarta tanda
+
+- **Voz**: mientras se oye al controlador ningún piloto habla; hacen fila y la colación del avión instruido va primero.
+- **Llegadas**: se ven desde 50 NM, vienen de distintos cuadrantes y se establecen en final a 15 NM (ahí llaman). Cuando una toca el umbral, la siguiente está a 15 NM.
+- **Frases**: «expedite pista libre» (ya con instrucción de abandonar); «detrás del tránsito ruede a posición y mantenga [pista 18] detrás» sin distintivo, para el que notificó el tránsito a la vista (colación «ruedo a posición y mantengo detrás»); «ruede a punto de espera alfa pista 18 vía rampa alfa»; los números de vuelo se dicen cifra por cifra; DWI es «Dominican».
+- **Dificultad**: los puestos arrancan ocupados (35 %, 65 % o todos); los estacionados, también los de carga, piden retroceso; el que llega se queda en su puesto y más tarde pide salir. Cuando una llegada va a su puesto, un vecino pide retroceso: aprobarlo con la llegada en camino por detrás es falta. Con el aeropuerto lleno la llegada recibe el puesto de uno que hay que sacar antes.
+- **Tirillas**: tablero de casillas (10 o más, con scroll); se arrastran a cualquier casilla. Check en las llegadas (solo recordatorio), clic derecho saca la tirilla, y la amarilla tiene huecos para hora de rodaje y de salida.
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
