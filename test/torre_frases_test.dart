@@ -89,6 +89,34 @@ void main() {
     expect(o2.calles, ['D']);
   });
 
+  test('ruta libre, punto de espera, cara y giro', () {
+    var o = interpretar('arajet 537 ruede al punto de espera alfa pista 18 vía delta, pista 18, charlie', activos);
+    expect(o.esperaEn, 'A');
+    expect(o.ruta, ['D', 'RWY', 'C']);
+    expect(o.pista, '18');
+    o = interpretar('arajet 537 ruede vía delta, pista 18 abandone en charlie al punto de espera alfa de la pista 18', activos);
+    expect(o.esperaEn, 'A');
+    expect(o.ruta, ['D', 'RWY', 'C']);
+    o = interpretar('arajet 537 ruede a punto de espera pista 36 vía delta', activos);
+    expect(o.esperaEn, isNull);
+    expect(o.ruta, ['D']);
+    o = interpretar('arajet 537 ruede al punto de espera delta', activos);
+    expect(o.esperaEn, 'D');
+    expect(o.ruta, isEmpty);
+    o = interpretar('avianca 121 retroceso y encendido de motores aprobado cara norte', [...activos, 'AVA121']);
+    expect(o.indicativo, 'AVA121');
+    expect(o.cara, 'N');
+    expect(o.tiene(Clave.retroceso), isTrue);
+    o = interpretar('arajet 537 retroceso aprobado nariz al sur', activos);
+    expect(o.cara, 'S');
+    o = interpretar('arajet 537 realice un giro de ciento ochenta en su presente posición', activos);
+    expect(o.tiene(Clave.giro180), isTrue);
+    expect(o.indicativo, 'DWI537');
+    o = interpretar('copa 242 contacte salida 119.3', [...activos, 'CMP242']);
+    expect(o.indicativo, 'CMP242');
+    expect(o.tiene(Clave.contacte), isTrue);
+  });
+
   test('cómo se dicen las cosas', () {
     expect(indicativoHablado('JBU1164'), 'JetBlue 11 64');
     expect(indicativoHablado('DWI537'), 'Arajet 5 37');

@@ -35,7 +35,15 @@ En la web, `?semilla=7` al final de la dirección repite siempre el mismo tráfi
 - «Arajet 537, detrás del tránsito en final, ruede a posición y mantenga detrás»
 - «Arajet 537, pista 18, autorizado a despegar»
 - «Arajet 537, contacte salida 119 decimal 3»
+- «Avianca 121, retroceso y encendido aprobado, cara norte» (o «cara sur»)
+- «Copa 242, ruede al punto de espera alfa pista 18 vía delta, pista 18, charlie»
+- «Copa 242, ruede vía delta, pista 18, abandone en charlie al punto de espera alfa de la pista 18»
+- «Copa 242, realice un giro de 180 en su presente posición» (solo en la rampa entre P-18 y L-6)
 - «mantenga posición», «continúe rodaje», «ida al aire», «prevea abandonar pista en charlie», «backtrack pista 36»
+
+## Tiras de vuelo
+
+Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
 
 ## Estructura
 
@@ -56,7 +64,9 @@ Cartas: AD 2-15 Plano de aeródromo (efectiva 04 SEP 25, AIRAC 6-25) y AD 2-17 P
 - Pista 18/36: 2991 × 45 m. La 17/35 aparece cerrada en la carta y solo se dibuja.
 - Calles hacia la pista desde la plataforma: A (cabecera 18), C (a 752 m del umbral 18) y D (a 1401 m).
 - No hay calle paralela: para despegar por la 36 se entra por D (o C) y se hace backtrack.
-- Puestos: C-1 a C-16 (carga), P-11 a P-18 (terminal norte) y L-1 a L-7 (satélite).
+- Puestos: C-1 a C-16 (carga), P-11 a P-18 (terminal norte) y L-1 a L-7 (satélite). La terminal, el satélite hexagonal y sus puestos siguen el croquis de `herramientas/torre_grafo/croquis.py`.
+- En la 18 el avión se alinea en el umbral. En la 36 entra, rueda hasta la cabecera y gira 180°.
+- Tras el retroceso el avión no gira en U: si quedó con la cara equivocada hay que darle otra ruta (por ejemplo por la pista) o un giro de 180° en rampa.
 
 ### Supuestos por confirmar
 

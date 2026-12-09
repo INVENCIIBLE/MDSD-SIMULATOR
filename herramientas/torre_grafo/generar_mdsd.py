@@ -17,6 +17,12 @@ import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from geo import px2m, m2px, ll2m, THR18, THR36
 from puestos import PUESTOS
+import croquis
+
+# Terminal y satélite: los puestos se colocan según el croquis del usuario.
+PUESTOS = dict(PUESTOS)
+for _k in croquis.PASARELAS:
+    PUESTOS[_k] = croquis.puesto(_k)
 
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 
@@ -87,7 +93,7 @@ CARRIL_TERMINAL = [(1262, 1822), (1262, 1880), (1280, 1960), (1300, 2050),
 FIJOS = {(1262, 1822): 'J_C', (1405, 2212): 'J_D'}
 # Puntos de carril forzados (píxeles) para puestos cuya entrada no es la
 # proyección más corta.
-FORZADOS = {'P18': (1259, 1850), 'P17': (1262, 1880)}
+FORZADOS = {}
 
 
 def proyectar(p, poli):
@@ -146,7 +152,7 @@ def reemplazar(viejo, nuevo):
 CARGA = [f'C{i}' for i in range(16, 0, -1)]
 TERMINAL = ['P18', 'P17', 'P16', 'P15', 'P14', 'P13', 'P11', 'L7', 'L6', 'L5', 'L4', 'L3', 'L2', 'L1']
 carga_nodos = carril('KC', CARRIL_CARGA, CARGA)
-carril('KT', CARRIL_TERMINAL, TERMINAL)
+terminal_nodos = carril('KT', CARRIL_TERMINAL, TERMINAL)
 arista('A_PL', carga_nodos[0], 'PLAT')
 # Quita el rabo del carril de terminal más allá del último puesto.
 while True:
@@ -215,10 +221,21 @@ lineas += ['];', '', '/// Puestos de estacionamiento por zona.',
            'const List<List<Object>> mdsdDecoracion = [']
 for nombre, pts in deco:
     lineas.append(f"  ['{nombre}', [" + ', '.join(f'{f(x)}, {f(y)}' for x, y in pts) + ']],')
-lineas += ['];', '']
+lineas += ['];', '', '/// Edificios del croquis: [nombre, [x, y, ...]] (polígonos cerrados).', 'const List<List<Object>> mdsdEdificios = [']
+for nombre, poli in (('TERMINAL', croquis.TERMINAL), ('SATELITE', croquis.HEXAGONO), ('ANEXO', croquis.ANEXO), ('CONECTOR', croquis.CONECTOR)):
+    lineas.append(f"  ['{nombre}', [" + ', '.join(f'{f(x)}, {f(y)}' for x, y in map(croquis.a_metros, poli)) + ']],')
+lineas += ['];', '', '/// Pasarelas: puesto -> [x0, y0, x1, y1].', 'const Map<String, List<double>> mdsdPasarelas = {']
+for k in croquis.PASARELAS:
+    a, b = croquis.pasarela(k)
+    lineas.append(f"  '{k}': [{f(a[0])}, {f(a[1])}, {f(b[0])}, {f(b[1])}],")
+terminal_nodos = [n for n in terminal_nodos if n in nodos]
+lineas += ['};', '', '/// Nodos del carril de la terminal, de norte a sur.',
+           'const List<String> mdsdCarrilTerminal = [' + ', '.join(f"'{n}'" for n in terminal_nodos) + '];', '']
 with open(os.path.join(RAIZ, 'lib', 'juego', 'torre', 'mdsd_datos.dart'), 'w') as fh:
     fh.write('\n'.join(lineas))
 print(len(nodos), 'nodos,', len(aristas), 'aristas')
+for k in TERMINAL:
+    print(k, 'a', round(math.dist(nodos['P_' + k], nodos['C_' + k])), 'm del carril')
 for k in ('T18', 'R_C', 'R_D', 'T36'):
     print(k, round(math.dist(nodos['T18'], nodos[k])))
 
@@ -233,12 +250,19 @@ if len(sys.argv) > 1:
         fu = ImageFont.load_default()
     COL = {'RWY': (220, 0, 0, 200), 'A': (0, 110, 255, 220), 'C': (0, 160, 60, 220),
            'D': (200, 0, 200, 220), 'PLAT': (255, 130, 0, 220), 'PUESTO': (140, 70, 0, 230)}
+    for poli in (croquis.TERMINAL, croquis.HEXAGONO, croquis.ANEXO, croquis.CONECTOR):
+        d.polygon([m2px(*croquis.a_metros(q)) for q in poli], outline=(0, 200, 255, 255), fill=(0, 200, 255, 60))
+    for k in croquis.PASARELAS:
+        a, b = croquis.pasarela(k)
+        d.line([m2px(*a), m2px(*b)], fill=(0, 200, 255, 255), width=3)
     for a, b, c, p in aristas:
         d.line([m2px(*nodos[a]), m2px(*nodos[b])], fill=COL[c], width=5 if c != 'PUESTO' else 3)
     for k, (x, y) in nodos.items():
         px, py = m2px(x, y)
         if k.startswith('P_'):
             d.ellipse([px - 5, py - 5, px + 5, py + 5], fill=(255, 0, 0, 255))
+            if k[2:] in croquis.CENTROS:
+                d.text((px + 6, py - 16), k[2:], fill=(200, 0, 0, 255), font=fu)
         elif k.endswith('_H'):
             d.ellipse([px - 8, py - 8, px + 8, py + 8], fill=(255, 220, 0, 255), outline=(0, 0, 0, 255))
             d.text((px + 10, py - 22), k, fill=(0, 0, 0, 255), font=fu)

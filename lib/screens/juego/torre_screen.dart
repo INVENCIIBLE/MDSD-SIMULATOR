@@ -46,6 +46,9 @@ class _TorreScreenState extends State<TorreScreen> {
   final FocusNode _foco = FocusNode();
   final ScrollController _scroll = ScrollController();
   String? seleccionado;
+  final List<String> ordenLlegadas = [];
+  final List<String> ordenSalidas = [];
+  bool verTiras = false; // en el teléfono: tiras en lugar del registro
   bool listaAbierta = false; // en el teléfono arranca plegada para no tapar el mapa
   String aviso = '';
   DateTime _tAviso = DateTime.fromMillisecondsSinceEpoch(0);
@@ -94,7 +97,15 @@ class _TorreScreenState extends State<TorreScreen> {
     setState(() {
       // «?semilla=N» en la dirección web repite el mismo tráfico (para pruebas).
       final semilla = int.tryParse(Uri.base.queryParameters['semilla'] ?? '') ?? 0;
-      motor = MotorTorre(ConfigTorre(dificultad: dificultad, pistaEnUso: pista, semilla: semilla));
+      final ahora = DateTime.now();
+      motor = MotorTorre(ConfigTorre(
+        dificultad: dificultad,
+        pistaEnUso: pista,
+        semilla: semilla,
+        horaInicio: ahora.hour * 3600 + ahora.minute * 60 + ahora.second,
+      ));
+      ordenLlegadas.clear();
+      ordenSalidas.clear();
       registro.clear();
       pausa = false;
       velocidad = 1;
@@ -275,9 +286,13 @@ class _TorreScreenState extends State<TorreScreen> {
 
   Widget _juego() {
     final m = motor!;
+    _sincronizarTiras(m);
     return LayoutBuilder(builder: (context, c) {
-      final ancho = c.maxWidth >= 900;
-      final mapa = _mapa(m);
+      final ancho = c.maxWidth >= 1000;
+      final mapa = Stack(children: [
+        Positioned.fill(child: _mapa(m)),
+        Positioned(left: 6, top: 6, width: min(250, c.maxWidth * 0.62), child: _lista(m)),
+      ]);
       if (ancho) {
         return Column(children: [
           _hud(m),
@@ -285,11 +300,11 @@ class _TorreScreenState extends State<TorreScreen> {
           Expanded(
             child: Row(children: [
               Expanded(child: mapa),
+              SizedBox(width: 290, child: _tiras(m, enColumna: true)),
               SizedBox(
-                width: 380,
+                width: 340,
                 child: Column(children: [
-                  Expanded(flex: 4, child: _lista(m, siempreAbierta: true)),
-                  Expanded(flex: 5, child: _registro()),
+                  Expanded(child: _registro()),
                   _entrada(),
                 ]),
               ),
@@ -300,23 +315,185 @@ class _TorreScreenState extends State<TorreScreen> {
       return Column(children: [
         _hud(m),
         _banner(m),
-        Expanded(
-          child: Stack(children: [
-            Positioned.fill(child: mapa),
-            Positioned(left: 6, top: 6, width: min(250, c.maxWidth * 0.62), child: _lista(m)),
+        Expanded(child: mapa),
+        Container(
+          color: const Color(0xFF14242B),
+          child: Row(children: [
+            _pestana('Registro', !verTiras, () => setState(() => verTiras = false)),
+            _pestana('Tiras (${m.tiras.length})', verTiras, () => setState(() => verTiras = true), key: const Key('verTiras')),
           ]),
         ),
-        SizedBox(height: 118, child: _registro()),
+        SizedBox(height: verTiras ? 230 : 118, child: verTiras ? _tiras(m, enColumna: false) : _registro()),
         _entrada(),
       ]);
     });
   }
 
-  Widget _hud(MotorTorre m) {
-    String hora() {
-      final s = m.tiempo.floor();
-      return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+  Widget _pestana(String t, bool activa, VoidCallback f, {Key? key}) => Expanded(
+        child: InkWell(
+          key: key,
+          onTap: f,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: activa ? Colors.lightBlueAccent : Colors.transparent, width: 2))),
+            alignment: Alignment.center,
+            child: Text(t, style: TextStyle(color: activa ? Colors.white : Colors.white54, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ),
+        ),
+      );
+
+  // ------------------------------------------------------------------ tiras
+
+  /// Las tiras nuevas entran al final de su panel; las que se van, salen.
+  void _sincronizarTiras(MotorTorre m) {
+    final vivas = {for (final t in m.tiras) t.id: t};
+    ordenLlegadas.removeWhere((id) => !vivas.containsKey(id));
+    ordenSalidas.removeWhere((id) => !vivas.containsKey(id));
+    for (final t in m.tiras) {
+      if (t.esLlegada && !ordenLlegadas.contains(t.id)) ordenLlegadas.add(t.id);
+      if (!t.esLlegada && t.impresa && !ordenSalidas.contains(t.id)) ordenSalidas.add(t.id);
     }
+  }
+
+  void _elegir(String id) {
+    setState(() {
+      final sel = seleccionado == id;
+      seleccionado = sel ? null : id;
+      if (_texto.text.trim().isEmpty && !sel && motor?.avion(id) != null) {
+        _texto.text = '${indicativoEscrito(id)} ';
+        _texto.selection = TextSelection.collapsed(offset: _texto.text.length);
+      }
+    });
+  }
+
+  Future<void> _imprimir(Tira t) async {
+    final m = motor;
+    if (m == null) return;
+    final sugerida = m.minutosReloj + 30;
+    final ctrl = TextEditingController(
+      text: '${((sugerida ~/ 60) % 24).toString().padLeft(2, '0')}${(sugerida % 60).toString().padLeft(2, '0')}',
+    );
+    String? error;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, poner) {
+        void aceptar() {
+          final e = m.imprimirTira(t.id, ctrl.text);
+          if (e == null) {
+            Navigator.of(ctx).pop();
+          } else {
+            poner(() => error = e);
+          }
+        }
+
+        return AlertDialog(
+          title: Text('Imprimir tira de ${indicativoEscrito(t.id)}'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${t.tipo}/${t.categoria} · ${t.origen} → ${t.destino} · gate ${posicionEscrita(t.puesto)}'),
+            const SizedBox(height: 6),
+            Text('Hora actual ${m.horaTexto}. Ponga la hora de la tira: 30 minutos o más después de la actual.'),
+            TextField(
+              key: const Key('horaTira'),
+              controller: ctrl,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              maxLength: 5,
+              decoration: InputDecoration(labelText: 'Hora (HHMM)', errorText: error, errorMaxLines: 3),
+              onSubmitted: (_) => aceptar(),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
+            FilledButton(key: const Key('imprimir'), onPressed: aceptar, child: const Text('Imprimir')),
+          ],
+        );
+      }),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Widget _tira(MotorTorre m, Tira t, {bool pendiente = false}) {
+    final a = m.avion(t.id);
+    final sel = t.id == seleccionado;
+    final papel = pendiente ? const Color(0xFF546E7A) : (t.esLlegada ? const Color(0xFFB3E5FC) : const Color(0xFFFFF59D));
+    final tinta = pendiente ? Colors.white : const Color(0xFF102027);
+    final tenue = pendiente ? Colors.white70 : const Color(0xFF455A64);
+    Widget celda(String arriba, String abajo, {int flex = 2, bool fuerte = false}) => Expanded(
+          flex: flex,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(arriba, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tinta, fontSize: fuerte ? 13.5 : 12, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace')),
+            Text(abajo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tenue, fontSize: 10.5, fontFamily: 'monospace')),
+          ]),
+        );
+    return GestureDetector(
+      key: ValueKey('tira_${t.id}'),
+      onTap: () => _elegir(t.id),
+      onDoubleTap: pendiente ? () => _imprimir(t) : null,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(4, 2, 4, 2),
+        padding: EdgeInsets.fromLTRB(6, 3, pendiente ? 4 : 26, 3),
+        decoration: BoxDecoration(
+          color: papel,
+          borderRadius: BorderRadius.circular(3),
+          border: Border.all(color: sel ? Colors.white : Colors.black26, width: sel ? 2 : 1),
+        ),
+        child: Row(children: [
+          celda(t.id, '${t.tipo}/${t.categoria}', flex: 4, fuerte: true),
+          celda(t.origen, t.destino, flex: 3),
+          celda(posicionEscrita(t.puesto), 'gate', flex: 3),
+          celda(t.hora.isEmpty ? '----' : t.hora, pendiente ? 'sin imprimir' : (a == null ? 'en plan' : (t.esLlegada ? 'ETA' : 'hora')), flex: 4),
+          if (pendiente)
+            IconButton(
+              key: ValueKey('imprimir_${t.id}'),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              tooltip: 'Imprimir tira',
+              onPressed: () => _imprimir(t),
+              icon: const Icon(Icons.print, size: 17, color: Colors.white),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _tiras(MotorTorre m, {required bool enColumna}) {
+    Widget cab(String t) => Container(
+          width: double.infinity,
+          color: const Color(0xFF1B2F38),
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+          child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+        );
+    Widget panel(List<String> orden) => ReorderableListView(
+          buildDefaultDragHandles: true,
+          padding: EdgeInsets.zero,
+          onReorder: (de, a) => setState(() {
+            if (a > de) a--;
+            orden.insert(a, orden.removeAt(de));
+          }),
+          children: [
+            for (final id in orden)
+              if (m.tira(id) != null) _tira(m, m.tira(id)!),
+          ],
+        );
+    final pendientes = m.tiras.where((t) => !t.esLlegada && !t.impresa).toList();
+    final llegadas = Column(children: [cab('LLEGADAS (${ordenLlegadas.length})'), Expanded(child: panel(ordenLlegadas))]);
+    final salidas = Column(children: [
+      cab('SALIDAS (${ordenSalidas.length})'),
+      Expanded(flex: 3, child: panel(ordenSalidas)),
+      cab('LISTA DE SALIDAS · doble clic para imprimir'),
+      Expanded(flex: 2, child: ListView(padding: EdgeInsets.zero, children: [for (final t in pendientes) _tira(m, t, pendiente: true)])),
+    ]);
+    return Container(
+      decoration: const BoxDecoration(color: Color(0xFF0F1D23), border: Border(left: BorderSide(color: Colors.white12))),
+      child: enColumna
+          ? Column(children: [Expanded(flex: 4, child: llegadas), Expanded(flex: 6, child: salidas)])
+          : Row(children: [Expanded(child: llegadas), const VerticalDivider(width: 1, color: Colors.white24), Expanded(child: salidas)]),
+    );
+  }
+
+  Widget _hud(MotorTorre m) {
+    String hora() => '${m.horaTexto.substring(0, 2)}:${m.horaTexto.substring(2)}';
 
     Widget dato(String t, String v, [Color? color]) => Padding(
           padding: const EdgeInsets.only(right: 12),
@@ -411,13 +588,7 @@ class _TorreScreenState extends State<TorreScreen> {
       n++;
       final sel = a.id == seleccionado;
       return InkWell(
-        onTap: () => setState(() {
-          seleccionado = sel ? null : a.id;
-          if (_texto.text.trim().isEmpty && !sel) {
-            _texto.text = '${indicativoEscrito(a.id)} ';
-            _texto.selection = TextSelection.collapsed(offset: _texto.text.length);
-          }
-        }),
+        onTap: () => _elegir(a.id),
         child: Container(
           color: sel ? const Color(0x5529B6F6) : null,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -762,6 +933,27 @@ class _MapaPainter extends CustomPainter {
     letra('A', 'A_PL', 'A_H', const Offset(0, -14));
     letra('C', 'C_1', 'C_H', const Offset(0, -14));
     letra('D', 'D_1', 'D_H', const Offset(0, -14));
+
+    // Terminal, satélite y pasarelas (croquis).
+    for (final ed in mdsdEdificios) {
+      final v = ed[1] as List<double>;
+      final path = Path();
+      for (var i = 0; i < v.length; i += 2) {
+        final o = pt(P(v[i], v[i + 1]));
+        i == 0 ? path.moveTo(o.dx, o.dy) : path.lineTo(o.dx, o.dy);
+      }
+      path.close();
+      c.drawPath(path, Paint()..color = const Color(0xFF263238));
+      c.drawPath(
+          path,
+          Paint()
+            ..color = const Color(0xFF90A4AE)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2);
+    }
+    mdsdPasarelas.forEach((_, v) {
+      c.drawLine(pt(P(v[0], v[1])), pt(P(v[2], v[3])), linea(const Color(0xFF90A4AE), 4, minimo: 1.5)..strokeCap = StrokeCap.butt);
+    });
 
     // Puestos.
     final ocupados = <String>{};

@@ -98,6 +98,7 @@ enum Clave {
   mantengaFuera,
   backtrack,
   porPista,
+  giro180,
 }
 
 class Orden {
@@ -108,6 +109,9 @@ class Orden {
   final List<String> calles; // letras dictadas, en orden
   final String? pista; // 18 / 36
   final String? posicion; // P13, L4, C12
+  final List<String> ruta; // calles y 'RWY' (pista) en el orden dictado
+  final String? esperaEn; // «punto de espera alfa» -> A
+  final String? cara; // retroceso: 'N' (cara norte) o 'S' (cara sur)
   const Orden({
     required this.texto,
     required this.normalizado,
@@ -116,6 +120,9 @@ class Orden {
     required this.calles,
     required this.pista,
     required this.posicion,
+    this.ruta = const [],
+    this.esperaEn,
+    this.cara,
   });
   bool tiene(Clave c) => claves.contains(c);
 }
@@ -165,13 +172,15 @@ const Map<String, String> _fijo = {
   'bactrack': 'backtrack', 'bactra': 'backtrack', 'backtrak': 'backtrack', 'batrack': 'backtrack', 'bactrac': 'backtrack', 'baktrak': 'backtrack', 'bactrak': 'backtrack',
   'goaround': 'frustrada', 'frustre': 'frustrada', 'frustrar': 'frustrada',
   'numero': 'numero', 'nro': 'numero',
+  'gire': 'giro', 'gira': 'giro', 'girar': 'giro', 'giros': 'giro', 'vire': 'giro', 'viraje': 'giro', 'vuelta': 'giro',
+  'nariz': 'cara', 'morro': 'cara', 'mirando': 'cara', 'apuntando': 'cara', 'frente': 'cara', 'kara': 'cara',
 };
 
 /// Vocabulario de torre para corregir por distancia de Levenshtein.
 const List<String> _vocabulario = [
   'pista', 'autorizado', 'aterrizar', 'despegar', 'retroceso', 'encendido', 'aprobado', 'ruede', 'posicion', 'puesto',
   'mantenga', 'continue', 'aproximacion', 'alinear', 'espera', 'punto', 'contacte', 'salida', 'transito', 'detras',
-  'abandonar', 'prevea', 'torre', 'viento', 'calma', 'nudos', 'decimal', 'cruce', 'backtrack', 'plataforma',
+  'abandonar', 'prevea', 'torre', 'norte', 'presente', 'viento', 'calma', 'nudos', 'decimal', 'cruce', 'backtrack', 'plataforma',
   'charlie', 'delta', 'bravo', 'hotel', 'foxtrot', 'final', 'vista', 'listo', 'frustrada', 'estacionamiento',
   'parqueo', 'puerta', 'corto', 'fuera', 'derecha', 'izquierda', 'calle', 'numero', 'hasta', 'luego', 'desde',
   'antes', 'despues', 'cuando', 'sobre', 'entre', 'buenas', 'tardes', 'noches', 'buenos', 'gracias', 'favor',
@@ -257,6 +266,9 @@ const List<List<String>> _uniones = [
   ['mantenga fuera', 'mantengafuera'], ['mantenga corto', 'mantengafuera'], ['mantenga antes', 'mantengafuera'],
   ['por la pista', 'porpista'], ['por pista', 'porpista'], ['sobre la pista', 'porpista'], ['via pista', 'porpista'], ['via la pista', 'porpista'],
   ['a la vista', 'vista'],
+  ['cara al norte', 'caranorte'], ['cara norte', 'caranorte'], ['cara hacia el norte', 'caranorte'], ['cara a norte', 'caranorte'], ['hacia el norte', 'caranorte'], ['al norte', 'caranorte'],
+  ['cara al sur', 'carasur'], ['cara sur', 'carasur'], ['cara hacia el sur', 'carasur'], ['cara a sur', 'carasur'], ['hacia el sur', 'carasur'], ['al sur', 'carasur'],
+  ['media giro', 'giro 180'], ['ciento ochenta', '180'], ['uno ocho cero', '180'], ['1 8 0', '180'],
 ];
 
 String _numeros(List<String> t) {
@@ -438,7 +450,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
   if (indicativo == null) {
     for (var i = 0; i < t.length && indicativo == null; i++) {
       if (!_esNumero(t[i])) continue;
-      if (i > 0 && (t[i - 1] == 'pista' || _palabrasPosicion.contains(t[i - 1]) || t[i - 1] == 'decimal')) continue;
+      if (i > 0 && (t[i - 1] == 'pista' || _palabrasPosicion.contains(t[i - 1]) || t[i - 1] == 'decimal' || t[i - 1] == 'salida' || t[i - 1] == 'giro' || t[i] == '180')) continue;
       final num = StringBuffer();
       var j = i;
       while (j < t.length && _esNumero(t[j]) && num.length + t[j].length <= 4) {
@@ -476,6 +488,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
   // ---- Pista ----
   String? pista;
   var porPista = false;
+  final pistaIdx = <int>{};
   for (var i = 0; i < t.length; i++) {
     if (t[i] != 'pista' && t[i] != 'porpista') continue;
     if (t[i] == 'porpista') porPista = true;
@@ -489,7 +502,10 @@ Orden interpretar(String texto, Iterable<String> activos) {
     }
     var n = num.toString();
     if (n.length == 1) n = '0$n';
-    if (pistasValidas.contains(n)) pista = n;
+    if (pistasValidas.contains(n)) {
+      pista = n;
+      pistaIdx.add(i);
+    }
   }
 
   // ---- Posición ----
@@ -534,18 +550,60 @@ Orden interpretar(String texto, Iterable<String> activos) {
     }
   }
 
-  // ---- Calles ----
-  final calles = <String>[];
+  // ---- Ruta: calles y pista en el orden dictado ----
+  final ruta = <String>[];
+  String? esperaEn;
+  var vioVia = false;
+  var idxPE = -100;
+  bool relleno(int desde, int hasta) {
+    for (var k = desde; k < hasta; k++) {
+      if (!(const {'de', 'la', 'del', 'a', 'el', 'calle', 'en'}.contains(t[k]) || _fonetico.containsKey(t[k]))) return false;
+    }
+    return true;
+  }
+
+  void agrega(String x) {
+    if (ruta.isEmpty || ruta.last != x) ruta.add(x);
+  }
+
   for (var i = 0; i < t.length; i++) {
+    if (t[i] == 'puntoespera') {
+      idxPE = i;
+      continue;
+    }
+    if (t[i] == 'via' || t[i] == 'por') vioVia = true;
+    if (t[i] == 'porpista') {
+      vioVia = true;
+      agrega('RWY');
+      continue;
+    }
+    if (t[i] == 'pista') {
+      if (!pistaIdx.contains(i)) continue;
+      final cercaPE = i - idxPE <= 4 && relleno(idxPE + 1, i);
+      if (!cercaPE && vioVia) agrega('RWY');
+      continue;
+    }
     if (usados[i]) continue;
     var l = _fonetico[t[i]];
     if (l == null && i > 0 && (t[i - 1] == 'via' || t[i - 1] == 'calle' || t[i - 1] == 'por') && t[i].length == 1 && callesExistentes.contains(t[i].toUpperCase())) {
       l = t[i].toUpperCase();
     }
     if (l == null || !callesExistentes.contains(l)) continue;
-    if (calles.isEmpty || calles.last != l) calles.add(l);
     usados[i] = true;
+    if (esperaEn == null && i - idxPE <= 3 && relleno(idxPE + 1, i)) {
+      esperaEn = l; // «punto de espera alfa»
+      continue;
+    }
+    agrega(l);
   }
+  final calles = <String>[];
+  for (final x in ruta) {
+    if (x != 'RWY' && (calles.isEmpty || calles.last != x)) calles.add(x);
+  }
+  if (ruta.contains('RWY')) porPista = true;
+  String? cara;
+  if (t.contains('caranorte')) cara = 'N';
+  if (t.contains('carasur')) cara = 'S';
 
   // ---- Claves ----
   final claves = <Clave>{};
@@ -572,6 +630,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
   if (hay('mantengafuera')) claves.add(Clave.mantengaFuera);
   if (hay('backtrack')) claves.add(Clave.backtrack);
   if (porPista) claves.add(Clave.porPista);
+  if (hay('giro') && (hay('180') || hay('media'))) claves.add(Clave.giro180);
 
   return Orden(
     texto: texto,
@@ -581,6 +640,9 @@ Orden interpretar(String texto, Iterable<String> activos) {
     calles: calles,
     pista: pista,
     posicion: posicion,
+    ruta: ruta,
+    esperaEn: esperaEn,
+    cara: cara,
   );
 }
 

@@ -26,6 +26,28 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
       expect(find.textContaining('No se identificó el indicativo'), findsWidgets);
       expect(t.takeException(), isNull);
+      // Tiras: la llegada aparece sola; la salida se imprime con hora +30 min.
+      if (tam.width < 1000) {
+        await t.tap(find.byKey(const Key('verTiras')));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('LLEGADAS (1)'), findsOneWidget);
+      expect(find.text('SALIDAS (0)'), findsOneWidget);
+      await t.tap(find.byIcon(Icons.print).first);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('Imprimir tira de'), findsOneWidget);
+      await t.enterText(find.byKey(const Key('horaTira')), '99');
+      await t.tap(find.byKey(const Key('imprimir')));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('Imprimir tira de'), findsOneWidget, reason: 'hora inválida: no imprime');
+      await t.tap(find.text('Cancelar'));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.byIcon(Icons.print).first);
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.byKey(const Key('imprimir')));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('SALIDAS (1)'), findsOneWidget);
+      expect(t.takeException(), isNull);
       await t.tap(find.byKey(const Key('pausa')));
       await t.pump(const Duration(milliseconds: 100));
       expect(find.byTooltip('Reanudar'), findsOneWidget);

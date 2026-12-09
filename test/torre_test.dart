@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/juego/torre/fraseologia.dart';
 import 'package:mdsd_simulator/juego/torre/mdsd_datos.dart';
@@ -167,7 +169,7 @@ void main() {
       hasta(m, () => a.fase == Fase.listoRodar);
       expect(textos(m).last, 'Arajet 537, retroceso completado, listos para rodar.');
       m.ejecutar('arajet 537 ruede a punto de espera pista 18');
-      expect(textos(m).last, 'Ruedo a punto de espera pista 18 vía alfa, Arajet 537.');
+      expect(textos(m).last, 'Ruedo a punto de espera alfa pista 18, Arajet 537.');
       expect(hasta(m, () => a.fase == Fase.puntoEspera), isTrue);
       expect(a.nodoActual, 'A_H');
       avanzar(m, 30);
@@ -347,6 +349,119 @@ void main() {
         }
       }
       expect(m.aviones.length, lessThanOrEqualTo(12));
+    });
+  });
+
+  group('segunda tanda', () {
+    Avion salida(MotorTorre m, String puesto, String orden) {
+      final a = m.crearSalida(aerolinea: dwi, puesto: puesto, id: 'DWI537')!;
+      m.ejecutar(orden);
+      hasta(m, () => a.fase == Fase.listoRodar);
+      textos(m);
+      return a;
+    }
+
+    test('pista 18: se alinea en el umbral', () {
+      final m = motor();
+      final a = salida(m, 'C16', 'arajet 537 retroceso aprobado');
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      hasta(m, () => a.fase == Fase.puntoEspera);
+      m.ejecutar('arajet 537 ruede a posición y mantenga pista 18');
+      hasta(m, () => a.fase == Fase.alineado);
+      expect(a.pos.dist(m.grafo.nodos['T18']!), lessThan(1));
+    });
+    test('retroceso con cara norte o sur', () {
+      var m = motor();
+      var a = salida(m, 'P15', 'arajet 537 retroceso y encendido aprobado cara norte');
+      expect(a.cara, 'N');
+      expect(sin(a.rumbo), greaterThan(0.5));
+      m = motor();
+      a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
+      textos(m);
+      m.ejecutar('arajet 537 retroceso y encendido de motores aprobado cara sur');
+      expect(textos(m).last, 'Retroceso y encendido aprobado, cara sur, Arajet 537.');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      expect(a.cara, 'S');
+      expect(sin(a.rumbo), lessThan(-0.5));
+    });
+    test('cara equivocada: no gira en U; rueda vía delta, pista 18, charlie al punto de espera alfa', () {
+      final m = motor();
+      final a = salida(m, 'P15', 'arajet 537 retroceso aprobado cara sur');
+      m.ejecutar('arajet 537 ruede al punto de espera alfa pista 18 vía delta, pista 18, charlie');
+      expect(textos(m).last, 'Ruedo a punto de espera alfa pista 18 vía delta, pista 18, charlie, Arajet 537.');
+      final r = a.ruta;
+      expect(r.indexOf('D_H'), lessThan(r.indexOf('R_D')));
+      expect(r.indexOf('R_D'), lessThan(r.indexOf('R_C')));
+      expect(r.indexOf('R_C'), lessThan(r.indexOf('C_H')));
+      expect(r.last, 'A_H');
+      var enPista = false;
+      expect(hasta(m, () {
+        if (m.pistaOcupada()) enPista = true;
+        return a.fase == Fase.puntoEspera;
+      }, 1500), isTrue);
+      expect(enPista, isTrue);
+      expect(a.nodoActual, 'A_H');
+      expect(a.autPista, isFalse, reason: 'la autorización caduca al salir de la pista');
+    });
+    test('la misma ruta dicha con «abandone en charlie»', () {
+      final m = motor();
+      final a = salida(m, 'P15', 'arajet 537 retroceso aprobado cara sur');
+      m.ejecutar('arajet 537 ruede vía delta, pista 18, abandone en charlie al punto de espera alfa de la pista 18');
+      expect(a.fase, Fase.rodandoSalida);
+      expect(a.ruta, containsAllInOrder(['D_H', 'R_D', 'R_C', 'C_H', 'A_H']));
+    });
+    test('cara sur sin ruta posible: negativo, y con giro de 180 sí puede', () {
+      final m = motor();
+      final a = salida(m, 'P15', 'arajet 537 retroceso aprobado cara sur');
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      expect(textos(m).last, startsWith('Negativo, incapaz por esa ruta con cara sur'));
+      expect(a.fase, Fase.listoRodar);
+      m.ejecutar('arajet 537 realice un giro de 180 en su presente posición');
+      expect(textos(m).last, 'Giro de 180 en presente posición, Arajet 537.');
+      avanzar(m, 20);
+      expect(a.cara, 'N');
+      expect(sin(a.rumbo), greaterThan(0.5));
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      expect(a.fase, Fase.rodandoSalida);
+      expect(hasta(m, () => a.fase == Fase.puntoEspera), isTrue);
+    });
+    test('giro de 180 fuera de la rampa P-18 a L-6: negativo', () {
+      final m = motor();
+      salida(m, 'L2', 'arajet 537 retroceso aprobado');
+      m.ejecutar('arajet 537 gire 180 grados');
+      expect(textos(m).last, startsWith('Negativo, no hay espacio para girar'));
+      final m2 = motor();
+      salida(m2, 'C10', 'arajet 537 retroceso aprobado');
+      m2.ejecutar('arajet 537 giro de ciento ochenta');
+      expect(textos(m2).last, startsWith('Negativo, no hay espacio para girar'));
+    });
+    test('contacte salida 119.3', () {
+      final m = motor();
+      final a = salida(m, 'C16', 'arajet 537 retroceso aprobado');
+      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
+      m.ejecutar('arajet 537 autorizado a despegar');
+      hasta(m, () => a.fase == Fase.enVuelo);
+      textos(m);
+      expect(m.ejecutar('arajet 537 contacte salida 119.3'), isTrue);
+      expect(textos(m).last, '119 decimal 3, Arajet 537, hasta luego.');
+    });
+    test('tiras: llegadas automáticas, salidas se imprimen con 30 minutos o más', () {
+      final m = MotorTorre(const ConfigTorre(semilla: 5, horaInicio: 23 * 3600 + 50 * 60));
+      avanzar(m, 10);
+      final ll = m.tiras.where((t) => t.esLlegada).toList();
+      final sa = m.tiras.where((t) => !t.esLlegada).toList();
+      expect(ll, hasLength(1));
+      expect(ll.first.impresa, isTrue);
+      expect(ll.first.destino, 'MDSD');
+      expect(ll.first.puesto, isNotEmpty);
+      expect(sa.length, 3);
+      expect(sa.every((t) => !t.impresa && t.origen == 'MDSD'), isTrue);
+      expect(m.horaTexto, '2350');
+      expect(m.imprimirTira(sa.first.id, '0010'), isNotNull, reason: 'solo 20 minutos');
+      expect(m.imprimirTira(sa.first.id, '0020'), isNull, reason: 'cruza la medianoche');
+      expect(sa.first.impresa, isTrue);
+      expect(sa.first.hora, '0020');
+      expect(m.imprimirTira(sa[1].id, '2355'), isNotNull);
     });
   });
 }
