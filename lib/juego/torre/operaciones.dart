@@ -35,7 +35,8 @@ class RespuestaOps {
   final String texto; // lo que se muestra
   final String hablado; // lo que se lee
   final bool deHaiku;
-  const RespuestaOps(this.texto, this.hablado, {this.deHaiku = false});
+  final String? vuelo; // vuelo del que se dio la posición
+  const RespuestaOps(this.texto, this.hablado, {this.deHaiku = false, this.vuelo});
 }
 
 class Operaciones {
@@ -106,14 +107,20 @@ class Operaciones {
   }
 
   Future<RespuestaOps> responder(String texto, MotorTorre m) async {
-    RespuestaOps r;
-    try {
-      r = conHaiku ? await _haiku(texto, m) : respaldo(texto, m);
-      if (conHaiku) ultimoFallo = '';
-    } catch (e) {
-      ultimoFallo = '$e';
-      r = respaldo(texto, m);
+    // Si se entiende qué vuelo es, la respuesta es fija y corta («Torre,
+    // Dominican 754, posición L-5»); Haiku queda para lo demás.
+    var r = respaldo(texto, m);
+    if (r.vuelo == null && conHaiku) {
+      try {
+        r = await _haiku(texto, m);
+        ultimoFallo = '';
+      } catch (e) {
+        ultimoFallo = '$e';
+      }
     }
+    // Desde que Operaciones la da, la posición se ve en la tirilla.
+    final v = r.vuelo ?? _vueloEn(r.texto, m);
+    if (v != null) m.revelarPuesto(v);
     historial
       ..add({'de': 'torre', 'texto': texto})
       ..add({'de': 'operaciones', 'texto': r.texto});
@@ -141,6 +148,12 @@ class Operaciones {
     return RespuestaOps(t, t, deHaiku: true);
   }
 
+  /// Vuelo nombrado (con su número) en un texto, si lo hay.
+  static String? _vueloEn(String texto, MotorTorre m) {
+    final o = interpretar(texto, vuelos(m).map((v) => v.id));
+    return o.indicativo != null && RegExp(r'\d').hasMatch(o.normalizado) ? o.indicativo : null;
+  }
+
   /// Respuestas fijas: saludo, posición de un vuelo, cierre.
   static RespuestaOps respaldo(String texto, MotorTorre m) {
     final todos = vuelos(m);
@@ -150,10 +163,10 @@ class Operaciones {
     // Sin número no hay vuelo: «Torre Américas» no es American.
     if (o.indicativo != null && RegExp(r'\d').hasMatch(o.normalizado)) {
       final v = todos.firstWhere((x) => x.id == o.indicativo);
-      final que = v.tipo == 'llegada' ? ', llegada' : (v.tipo == 'salida' ? ', salida' : '');
       return RespuestaOps(
-        'Torre, Operaciones: ${indicativoEscrito(v.id)}$que, posición ${posicionEscrita(v.posicion)}.',
-        'Torre, Operaciones: ${indicativoHablado(v.id)}$que, posición ${posicionHablada(v.posicion)}.',
+        'Torre, ${indicativoEscrito(v.id)}, posición ${posicionEscrita(v.posicion)}.',
+        'Torre, ${indicativoHablado(v.id)}, posición ${posicionHablada(v.posicion)}.',
+        vuelo: v.id,
       );
     }
     if (hay('gracias') || hay('recibido') || hay('copiado') || hay('enterado')) {

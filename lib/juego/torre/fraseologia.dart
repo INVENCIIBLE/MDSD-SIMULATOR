@@ -1,3 +1,5 @@
+import 'dart:math';
+
 // Intérprete de frases de torre: texto oído -> Orden.
 // Dart puro (sin Flutter) para poder probarlo con tests.
 //
@@ -189,6 +191,8 @@ class Orden {
   final String? cara; // retroceso: 'N' (cara norte) o 'S' (cara sur)
   final String? retroceso; // 'L' (largo) o 'C' (corto)
   final bool soloNumero; // el indicativo salió solo por el número
+  final int trasTransitos; // retroceso condicionado: cuántos tránsitos deben pasar antes (0 = ninguno)
+  final bool recibido; // solo acusó recibo
   final String antesDelNumero; // palabras oídas justo antes del número
   const Orden({
     required this.texto,
@@ -203,6 +207,8 @@ class Orden {
     this.cara,
     this.retroceso,
     this.soloNumero = false,
+    this.trasTransitos = 0,
+    this.recibido = false,
     this.antesDelNumero = '',
   });
   bool tiene(Clave c) => claves.contains(c);
@@ -235,7 +241,7 @@ const Map<String, int> _centenas = {
 /// Errores cortos del micrófono que no se arreglan por distancia.
 const Map<String, String> _fijo = {
   'pisa': 'pista', 'pita': 'pista', 'pizza': 'pista', 'pistas': 'pista', 'lista': 'pista',
-  'rueda': 'ruede', 'ruedas': 'ruede', 'puede': 'ruede', 'ruedo': 'ruede', 'rueden': 'ruede', 'rodar': 'ruede', 'rode': 'ruede', 'rodaje': 'ruede', 'taxi': 'ruede', 'taxee': 'ruede',
+  'rueda': 'ruede', 'ruedas': 'ruede', 'puede': 'ruede', 'ruedo': 'ruede', 'rueden': 'ruede', 'rodar': 'ruede', 'rodando': 'ruede', 'ruedes': 'ruede', 'rode': 'ruede', 'rodaje': 'ruede', 'taxi': 'ruede', 'taxee': 'ruede',
   'aterrice': 'aterrizar', 'aterriza': 'aterrizar', 'aterrizaje': 'aterrizar', 'aterrise': 'aterrizar', 'aterrizo': 'aterrizar', 'land': 'aterrizar', 'aterrizado': 'aterrizar',
   'despegue': 'despegar', 'despega': 'despegar', 'despego': 'despegar', 'despeje': 'despegar', 'takeoff': 'despegar', 'despegues': 'despegar',
   'autorizada': 'autorizado', 'autorizados': 'autorizado', 'autoriza': 'autorizado', 'autorizo': 'autorizado', 'cleared': 'autorizado', 'aprobado': 'aprobado', 'aprobada': 'aprobado',
@@ -246,14 +252,15 @@ const Map<String, String> _fijo = {
   'contacta': 'contacte', 'contacto': 'contacte', 'contactar': 'contacte', 'comunique': 'contacte', 'llame': 'contacte', 'contact': 'contacte',
   'cruza': 'cruce', 'cruzar': 'cruce', 'cruzo': 'cruce', 'cruse': 'cruce', 'cross': 'cruce',
   'atras': 'detras', 'behind': 'detras',
-  'transitos': 'transito', 'trafico': 'transito', 'traffic': 'transito',
+  'transitos': 'transito', 'trafico': 'transito', 'traficos': 'transito', 'traffic': 'transito', 'trasito': 'transito', 'trancito': 'transito',
+  'segunda': 'segundo', 'ultimo': 'segundo', 'primer': 'primero', 'primera': 'primero', 'recibida': 'recibido', 'copiado': 'recibido', 'enterado': 'recibido', 'roger': 'recibido',
   'pushback': 'retroceso', 'remolque': 'retroceso', 'empuje': 'retroceso', 'retrocede': 'retroceso', 'retroceda': 'retroceso',
   'encendidos': 'encendido', 'arranque': 'encendido', 'startup': 'encendido', 'puesta': 'encendido',
   'via': 'via', 'bia': 'via', 'vía': 'via',
   'bactrack': 'backtrack', 'bactra': 'backtrack', 'backtrak': 'backtrack', 'batrack': 'backtrack', 'bactrac': 'backtrack', 'baktrak': 'backtrack', 'bactrak': 'backtrack',
   'goaround': 'frustrada', 'frustre': 'frustrada', 'frustrar': 'frustrada',
   'numero': 'numero', 'nro': 'numero',
-  'expedito': 'expedite', 'expedita': 'expedite', 'expedit': 'expedite', 'agilice': 'expedite', 'agilizar': 'expedite', 'apresure': 'expedite', 'rapido': 'expedite', 'espedite': 'expedite', 'expidite': 'expedite',
+  'expedito': 'expedite', 'expedita': 'expedite', 'expedit': 'expedite', 'agilice': 'expedite', 'agilizar': 'expedite', 'apresure': 'expedite', 'rapido': 'expedite', 'espedite': 'expedite', 'expidite': 'expedite', 'expedid': 'expedite', 'expedir': 'expedite', 'expeditar': 'expedite', 'spedite': 'expedite',
   'larga': 'largo', 'corta': 'corto', 'efectue': 'efectue', 'efecture': 'efectue',
   'gire': 'giro', 'gira': 'giro', 'girar': 'giro', 'giros': 'giro', 'vire': 'giro', 'viraje': 'giro', 'vuelta': 'giro',
   'nariz': 'cara', 'morro': 'cara', 'mirando': 'cara', 'apuntando': 'cara', 'frente': 'cara', 'kara': 'cara',
@@ -267,7 +274,7 @@ const List<String> _vocabulario = [
   'charlie', 'delta', 'bravo', 'hotel', 'foxtrot', 'final', 'vista', 'listo', 'frustrada', 'estacionamiento',
   'parqueo', 'puerta', 'corto', 'fuera', 'derecha', 'izquierda', 'calle', 'numero', 'hasta', 'luego', 'desde',
   'antes', 'despues', 'cuando', 'sobre', 'entre', 'buenas', 'tardes', 'noches', 'buenos', 'gracias', 'favor',
-  'grados', 'altimetro', 'rumbo', 'aire', 'inmediato', 'ahora', 'tiene', 'tenga', 'directo', 'entrada',
+  'grados', 'altimetro', 'recibido', 'segundo', 'primero', 'proximo', 'proximos', 'tendra', 'motores', 'tipoavion', 'rumbo', 'aire', 'inmediato', 'ahora', 'tiene', 'tenga', 'directo', 'entrada',
   // aerolíneas de una palabra (5+ letras)
   'arajet', 'jetblue', 'american', 'united', 'spirit', 'avianca', 'frontier', 'iberia', 'europa', 'amerijet', 'fedex', 'republica',
 ];
@@ -283,6 +290,7 @@ final Set<String> _conocidas = {
   ..._fonetico.keys,
   ..._letraPosicion.keys,
   ..._palabrasPosicion,
+  'rodando', 'pase', 'pasen', 'libre', 'tercero', 'tercer',
   'mil', 'y', 'a', 'la', 'el', 'de', 'del', 'por', 'en', 'al', 'via', 'con', 'para', 'los', 'las', 'su', 'que',
   for (final a in aerolineas) ...a.alias.expand((x) => x.split(' ')),
 };
@@ -447,6 +455,8 @@ String normalizar(String texto) {
     sb.write(_tildes[c] ?? c);
   }
   s = sb.toString();
+  // Tipos de avión («B738», «Airbus 320»): no son números de vuelo.
+  s = s.replaceAll(RegExp(r'\b(boeing|airbus|embraer|b|a|e)[ -]?(7[0-9]{2}|3[0-9]{2}|38m|20n|21n|19[05]|17[05]|75l)( ?max)?\b'), ' tipoavion ');
   // "119.3" y "119,3" son frecuencias: se quedan como palabras sueltas.
   s = s.replaceAll(RegExp(r'[^a-z0-9 ]'), ' ');
   s = s.replaceAllMapped(RegExp(r'([a-z])(\d)'), (m) => '${m[1]} ${m[2]}');
@@ -479,6 +489,16 @@ class _Hallazgo {
 Orden interpretar(String texto, Iterable<String> activos) {
   final norm = normalizar(texto);
   final t = norm.isEmpty ? <String>[] : norm.split(' ');
+  // El viento («viento 180 grados 10 nudos») no es parte de la instrucción.
+  for (var i = 0; i < t.length; i++) {
+    if (t[i] != 'viento') continue;
+    var j = i + 1;
+    while (j < t.length && (_esNumero(t[j]) || const {'grados', 'nudos', 'con', 'de', 'a', 'en', 'calma', 'rafagas', 'los', 'del'}.contains(t[j]))) {
+      j++;
+    }
+    t.removeRange(i, j);
+    i--;
+  }
   final usados = List<bool>.filled(t.length, false);
 
   // ---- Indicativo ----
@@ -553,10 +573,10 @@ Orden interpretar(String texto, Iterable<String> activos) {
   for (final h in hallazgos) {
     if (h.numero.isEmpty) continue;
     final cand = '${h.aerolinea.codigo}${h.numero}';
-    if (lista.contains(cand)) {
+    // Si se nombra más de un avión, el destinatario es el primero dicho.
+    if (lista.contains(cand) && (usado == null || h.ini < usado.ini)) {
       indicativo = cand;
       usado = h;
-      break;
     }
   }
   // 2) aerolínea + número que empieza igual (el micro juntó cifras de más o de menos)
@@ -776,6 +796,17 @@ Orden interpretar(String texto, Iterable<String> activos) {
   if (hay('giro') && (hay('180') || hay('media'))) claves.add(Clave.giro180);
   if (hay('expedite')) claves.add(Clave.expedite);
 
+  // Retroceso condicionado: «luego del tránsito… retroceso aprobado».
+  var tras = 0;
+  if (claves.contains(Clave.retroceso) && (hay('transito') || hay('detras')) && (hay('luego') || hay('despues') || hay('detras') || hay('cuando') || hay('pase') || hay('pasen'))) {
+    tras = 1;
+    for (var i = 0; i < t.length; i++) {
+      if (t[i] == 'segundo') tras = max(tras, 2);
+      if (t[i] == 'tercero' || t[i] == 'tercer') tras = max(tras, 3);
+      if ((t[i] == '2' || t[i] == '3') && i + 1 < t.length && t[i + 1] == 'transito') tras = max(tras, int.parse(t[i]));
+    }
+  }
+
   return Orden(
     texto: texto,
     normalizado: norm,
@@ -789,6 +820,8 @@ Orden interpretar(String texto, Iterable<String> activos) {
     cara: cara,
     retroceso: retro,
     soloNumero: soloNumero,
+    trasTransitos: tras,
+    recibido: hay('recibido'),
     antesDelNumero: antesDelNumero,
   );
 }

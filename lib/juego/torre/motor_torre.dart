@@ -288,6 +288,10 @@ class Avion {
   bool expedite = false;
   String? largoRetroceso; // 'L' o 'C'
   String? transitoVista; // tránsito en final que dijo tener a la vista
+  int retrocesoTras = 0; // retroceso condicionado: tránsitos que deben pasar antes
+  final Set<String> estorbosVistos = {}; // tránsitos que ha tenido por detrás mientras espera
+  double tSinEstorbo = 0; // s seguidos sin nadie por detrás mientras espera
+  bool fueraRampa = false; // al librar sigue hasta antes de la rampa y mantiene
 
   // Vuelo
   double tFase = 0;
@@ -345,6 +349,7 @@ class Tira {
   final String origen, destino; // OACI
   final String puesto; // gate
   bool impresa;
+  bool puestoVisible; // llegadas: oculto hasta pedirlo a Operaciones
   String hora; // HHMM: ETA en llegadas, hora puesta al imprimir en salidas
   Tira({
     required this.id,
@@ -356,6 +361,7 @@ class Tira {
     required this.puesto,
     required this.impresa,
     required this.hora,
+    this.puestoVisible = true,
   });
   String get categoria => pesada ? 'H' : 'M';
 }
@@ -403,12 +409,14 @@ class ConfigTorre {
   final int semilla;
   final bool traficoAutomatico;
   final int horaInicio; // segundos desde medianoche (UTC) al empezar el turno
+  final bool posicionesOcultas; // la posición de las llegadas se pide a Operaciones
   const ConfigTorre({
     this.dificultad = Dificultad.facil,
     this.pistaEnUso = '18',
     this.semilla = 0,
     this.traficoAutomatico = true,
     this.horaInicio = 12 * 3600,
+    this.posicionesOcultas = true,
   });
 }
 
@@ -487,6 +495,15 @@ class MotorTorre {
     return null;
   }
 
+  /// ¿Ya se sabe a qué posición va? Las salidas siempre; las llegadas cuando
+  /// Operaciones la dio (o el controlador la dijo bien).
+  bool puestoConocido(Avion a) => !a.esLlegada || (tira(a.id)?.puestoVisible ?? true);
+
+  /// Operaciones dio la posición de ese vuelo: ya se ve en su tirilla.
+  void revelarPuesto(String id) => tira(id)?.puestoVisible = true;
+
+  String _puestoTxt(Avion a) => puestoConocido(a) ? posicionEscrita(a.puesto) : 'su posición';
+
   Tira _crearTira(Aerolinea al, String id, String puesto, bool llegada, {double enSegundos = 0}) {
     final otros = destinosPorAerolinea[al.codigo] ?? const ['KMIA'];
     final otro = otros[_rnd.nextInt(otros.length)];
@@ -499,6 +516,7 @@ class MotorTorre {
       destino: llegada ? 'MDSD' : otro,
       puesto: puesto,
       impresa: llegada,
+      puestoVisible: !llegada || !config.posicionesOcultas,
       hora: llegada ? _hhmm(minutosReloj + (enSegundos / 60).round()) : '',
     );
     tiras.add(t);
@@ -740,11 +758,14 @@ class MotorTorre {
   }
 
   _Plan _planear(Avion r, double t) {
-    final pl = _Plan(_crearTira(r.aerolinea, _idNuevo(r.aerolinea), r.puesto, false), r.aerolinea, t, r);
+    final pl = _Plan(_crearTira(r.aerolinea, _idSalida(r), r.puesto, false), r.aerolinea, t, r);
     _plan.add(pl);
     _plan.sort((a, b) => a.tSalida.compareTo(b.tSalida));
     return pl;
   }
+
+  /// Para pruebas: planea ya la salida de un estacionado y devuelve su tira.
+  Tira planearSalida(Avion r) => _planear(r, tiempo).tira;
 
   /// El estacionado pide retroceso: pasa a ser una salida.
   Avion? _sacar(_Plan pl) {
@@ -772,6 +793,18 @@ class MotorTorre {
     _conflictos.add((tiempo + 5 + _rnd.nextInt(8), cerca.first));
   }
 
+  /// El que llegó sale con el número siguiente (llegó 212, sale 213).
+  String _idSalida(Avion r) {
+    final n = r.esLlegada ? int.tryParse(r.id.substring(3)) : null;
+    if (n != null) {
+      final s = '${n + 1}';
+      final usados = [...aviones.where((a) => a != r).map((a) => a.id), ...tiras.map((t) => t.id)];
+      final choca = usados.any((x) => x.substring(3) == s || x.substring(3).startsWith(s) || s.startsWith(x.substring(3)));
+      if (s.length <= 4 && !s.contains('18') && !s.contains('36') && !choca) return '${r.aerolinea.codigo}$s';
+    }
+    return _idNuevo(r.aerolinea);
+  }
+
   String _idNuevo(Aerolinea al) {
     while (true) {
       final n = _rnd.nextBool() ? 100 + _rnd.nextInt(900) : 1000 + _rnd.nextInt(2000);
@@ -795,8 +828,8 @@ class MotorTorre {
     a.llamo = true;
     _piloto(
       a,
-      '$nombreTorre, ${_ind(a)}, en final ${_pistaTxt(a.pista)}, posición asignada ${posicionEscrita(a.puesto)}.',
-      '$nombreTorre, ${_indH(a)}, en final ${_pistaH(a.pista)}, posición asignada ${posicionHablada(a.puesto)}.',
+      '$nombreTorre, ${_ind(a)}, en final ${_pistaTxt(a.pista)}.',
+      '$nombreTorre, ${_indH(a)}, en final ${_pistaH(a.pista)}.',
     );
   }
 
@@ -1028,7 +1061,7 @@ class MotorTorre {
       case Fase.enPista:
         if (a.giro > 0) {
           // Giro de 180° al final de la pista.
-          a.giro -= dt;
+          a.giro -= dt * (a.expedite ? 1.5 : 1);
           a.rumbo = a.rumboGiro + pi * (1 - max(0, a.giro) / 12);
           a.vel = 0;
           if (a.giro <= 0) {
@@ -1111,6 +1144,8 @@ class MotorTorre {
           _provocarConflicto(a);
           if (a.tieneRodaje) {
             _iniciarRodajeLlegada(a);
+          } else if (a.fueraRampa && _irFueraRampa(a)) {
+            // sigue por la calle hasta antes de la rampa
           } else {
             a.vel = 0;
             _fase(a, Fase.pistaLibre);
@@ -1127,6 +1162,13 @@ class MotorTorre {
       case Fase.rodandoLlegada:
         if (_avanzar(a, dt)) {
           a.vel = 0;
+          if (!a.ruta.last.startsWith('P_')) {
+            // Llegó al punto de mantener fuera de rampa.
+            a.fueraRampa = false;
+            _fase(a, Fase.pistaLibre);
+            break;
+          }
+          tiras.removeWhere((t) => t.id == a.id); // su tirilla azul ya no hace falta
           _fase(a, Fase.estacionado);
           puntos += aj.premio;
           _sistema('${_ind(a)} estacionado en ${posicionEscrita(a.puesto)}. +${aj.premio} puntos.', sonido: Sonido.completado);
@@ -1144,9 +1186,23 @@ class MotorTorre {
         break;
 
       case Fase.enPuesto:
-        if (a.retrocesoPendiente && _conflictoRetroceso(a, _rutaRetroceso(a)) == null) {
-          a.retrocesoPendiente = false;
-          _iniciarRetroceso(a);
+        if (a.retrocesoPendiente) {
+          final est = _estorbosRetroceso(a, _rutaRetroceso(a));
+          var listo = est.isEmpty;
+          if (a.retrocesoTras > 0) {
+            // Retroceso condicionado: espera a que pasen por detrás los
+            // tránsitos que dijo el controlador (uno, dos…).
+            final ids = est.map((b) => b.id).toSet();
+            a.estorbosVistos.addAll(ids);
+            a.tSinEstorbo = est.isEmpty ? a.tSinEstorbo + dt : 0;
+            final pasados = a.estorbosVistos.where((x) => !ids.contains(x)).length;
+            listo = est.isEmpty && (pasados >= a.retrocesoTras || a.tSinEstorbo > 90);
+          }
+          if (listo) {
+            a.retrocesoPendiente = false;
+            a.retrocesoTras = 0;
+            _iniciarRetroceso(a);
+          }
         }
         break;
 
@@ -1342,7 +1398,13 @@ class MotorTorre {
     final vec = _vecinosCarril(nodo);
     if (vec.isEmpty) return r;
     String adelante;
-    if (a.caraPedida != null && vec.length > 1) {
+    final iSat = mdsdCarrilTerminal.indexOf('J_D'), iNodo = mdsdCarrilTerminal.indexOf(nodo);
+    if (iNodo > iSat && vec.length > 1) {
+      // Satélite (L-1 a L-4): el carril no tiene salida por el fondo, así que
+      // la nariz queda siempre hacia delta, que es por donde se rueda.
+      vec.sort((x, y) => mdsdCarrilTerminal.indexOf(x).compareTo(mdsdCarrilTerminal.indexOf(y)));
+      adelante = vec.first;
+    } else if (a.caraPedida != null && vec.length > 1) {
       vec.sort((x, y) => grafo.nodos[y]!.y.compareTo(grafo.nodos[x]!.y)); // de norte a sur
       adelante = a.caraPedida == 'N' ? vec.first : vec.last;
     } else {
@@ -1396,6 +1458,16 @@ class MotorTorre {
   /// Tránsito que estorba el retroceso de [a] por [ruta]: otro avión que va a
   /// pasar por detrás (en movimiento) o que está parado en ese tramo.
   Avion? _conflictoRetroceso(Avion a, List<String> ruta) {
+    final e = _estorbosRetroceso(a, ruta);
+    return e.isEmpty ? null : e.first;
+  }
+
+  List<Avion> _estorbosRetroceso(Avion a, List<String> ruta) {
+    final res = <Avion>[];
+    void pon(Avion b) {
+      if (!res.contains(b)) res.add(b);
+    }
+
     final mio = _puntosRuta(ruta, 1);
     double cerca(Iterable<P> otros) {
       var m = double.infinity;
@@ -1411,11 +1483,14 @@ class MotorTorre {
     for (final b in aviones) {
       if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
       if (b.fase == Fase.enPista || b.fase == Fase.despegando || b.fase == Fase.alineado) continue;
-      if (cerca([b.pos]) < 45) return b;
+      if (cerca([b.pos]) < 45) {
+        pon(b);
+        continue;
+      }
       if (b.fase == Fase.retrocediendo) {
-        if (cerca(_puntosRuta(b.ruta, min(b.iRuta + 1, b.ruta.length - 1))) < 40) return b;
+        if (cerca(_puntosRuta(b.ruta, min(b.iRuta + 1, b.ruta.length - 1))) < 40) pon(b);
       } else if (_seMueve(b) && cerca(_caminoDelante(b, 170)) < 35) {
-        return b;
+        pon(b);
       }
     }
     // Una llegada que todavía viene, pero cuyo rodaje pasa por detrás.
@@ -1429,9 +1504,9 @@ class MotorTorre {
         final sal = b.salida ?? b.pista.salida(b.giroVia ?? b.pista.salidaDefecto);
         if (sal != null) r = grafo.ruta(sal.rutaLibrar.last, 'P_${b.puesto}');
       }
-      if (r != null && r.any(nodos.contains)) return b;
+      if (r != null && r.any(nodos.contains)) pon(b);
     }
-    return null;
+    return res;
   }
 
   bool _seMueve(Avion b) =>
@@ -1756,7 +1831,12 @@ class MotorTorre {
     if ((o.tiene(Clave.mantener) || o.tiene(Clave.mantengaFuera)) && !o.tiene(Clave.rodar)) return Accion.mantener;
     if (o.tiene(Clave.rodar)) return Accion.rodar;
     if (o.tiene(Clave.puntoEspera) && !enAire) return Accion.rodar;
-    if (o.tiene(Clave.continuar)) return Accion.continuarRodaje;
+    if (o.tiene(Clave.continuar)) {
+      // «Continúe rodando vía delta a posición papa 16» es una instrucción de
+      // rodaje, aunque el avión esté detenido tras abandonar la pista.
+      if (o.calles.isNotEmpty || o.posicion != null || f == Fase.pistaLibre) return Accion.rodar;
+      return Accion.continuarRodaje;
+    }
     if (o.tiene(Clave.autorizado)) {
       if (f == Fase.enFinal) return Accion.aterrizar;
       if (f == Fase.alineado) return Accion.despegar;
@@ -1803,7 +1883,7 @@ class MotorTorre {
       case Accion.contacte:
         return (f == Fase.enVuelo || (f == Fase.despegando && a.vel > 50)) ? null : '$ind aún no está en el aire.';
       case Accion.expedite:
-        return a.giroVia != null || f == Fase.librando ? null : '$ind todavía no tiene instrucciones para abandonar la pista.';
+        return a.giroVia != null || a.salida != null || f == Fase.librando ? null : '$ind todavía no tiene instrucciones para abandonar la pista.';
       case Accion.transitoVista:
         return (f == Fase.enPuesto || _enTierraFuera.contains(f)) && !a.esLlegada ? null : '$ind no es una salida en tierra.';
       case Accion.giro180:
@@ -1891,10 +1971,18 @@ class MotorTorre {
     _ultimaOrden = o;
     final a = _destinatario(o);
     if (a == null) {
+      if (o.recibido && o.claves.isEmpty) {
+        _negada = true; // «recibido» suelto: costumbre del controlador, no es un error
+        return true;
+      }
       _alerta('No se identificó el indicativo. Diga la aerolínea y el número de vuelo.');
       return false;
     }
     final acc = deducir(a, o);
+    if (acc == Accion.ninguna && o.recibido) {
+      _negada = true; // «Avianca 119, recibido»: acusa recibo y nada más
+      return true;
+    }
     final no = _noVale(acc, a);
     if (no != null) {
       _alerta(acc == Accion.ninguna ? '$no Falta la instrucción (aterrizar, rodar, retroceso, despegar…).' : no);
@@ -1925,6 +2013,7 @@ class MotorTorre {
           return true;
         }
         a.autAterrizar = true;
+        if (_pideFueraRampa(o)) a.fueraRampa = true;
         var extra = '', extraH = '';
         if (o.tiene(Clave.abandonar) && o.calles.isNotEmpty) {
           if (_pedirSalida(a, o.calles.last)) {
@@ -1949,7 +2038,8 @@ class MotorTorre {
           return false;
         }
         if (_pedirSalida(a, o.calles.last)) {
-          _colacion(a, 'Abandonaremos pista por ${calleHablada(o.calles.last)}');
+          if (_pideFueraRampa(o)) a.fueraRampa = true;
+          _colacion(a, 'Abandonaremos pista por ${calleHablada(o.calles.last)}${a.fueraRampa ? ', mantendremos fuera de rampa' : ''}');
           if (a.fase == Fase.enPista) _elegirSalida(a);
         } else {
           _colacion(a, 'Negativo, incapaz por ${calleHablada(o.calles.last)}');
@@ -1963,6 +2053,20 @@ class MotorTorre {
           a.caraPedida = o.pista == '18' ? 'N' : 'S';
         }
         a.largoRetroceso = o.retroceso;
+        if (o.trasTransitos > 0) {
+          // «Luego del tránsito (o del segundo tránsito) por detrás, retroceso
+          // y encendido aprobado»: espera a que pasen y retrocede solo.
+          a.retrocesoTras = o.trasTransitos;
+          a.estorbosVistos.clear();
+          a.tSinEstorbo = 0;
+          a.retrocesoPendiente = true;
+          a.mantener = false;
+          final cuando = o.trasTransitos == 1 ? 'Luego del tránsito' : (o.trasTransitos == 2 ? 'Luego del segundo tránsito' : 'Luego del tercer tránsito');
+          final pt = o.pista == null ? '' : ', ${_pistaTxt(a.pista)}', ph = o.pista == null ? '' : ', ${_pistaH(a.pista)}';
+          _colacion(a, '$cuando, retroceso y encendido aprobado$pt', '$cuando, retroceso y encendido aprobado$ph');
+          break;
+        }
+        a.retrocesoTras = 0;
         final estorbo = _conflictoRetroceso(a, _rutaRetroceso(a));
         if (estorbo != null) {
           a.retrocesoPendiente = true;
@@ -1994,6 +2098,22 @@ class MotorTorre {
         return _ordenRodar(a, o);
 
       case Accion.mantener:
+        if (a.esLlegada && _pideFueraRampa(o)) {
+          a.tieneRodaje = false;
+          a.fueraRampa = true;
+          _colacion(a, 'Mantengo fuera de rampa');
+          if (a.fase == Fase.pistaLibre) {
+            _irFueraRampa(a);
+          } else if (a.fase == Fase.rodandoLlegada) {
+            final i = a.ruta.indexWhere((n) => n.endsWith('_1'), a.iRuta + (a.dTramo > 0 ? 1 : 0));
+            if (i >= 0) {
+              a.ruta = a.ruta.sublist(0, i + 1);
+            } else {
+              a.mantener = true;
+            }
+          }
+          break;
+        }
         if (o.tiene(Clave.mantengaFuera) || (o.pista != null && !o.tiene(Clave.alinear) && a.fase != Fase.alineado)) {
           a.autPista = false;
           a.autDespegar = false;
@@ -2080,7 +2200,7 @@ class MotorTorre {
 
       case Accion.expedite:
         a.expedite = true;
-        _colacion(a, 'Expedito pista libre');
+        _colacion(a, 'Expedite, pista libre');
         break;
 
       case Accion.contacte:
@@ -2108,14 +2228,13 @@ class MotorTorre {
   /// [a posición X | mantenga fuera de rampa | expedite]».
   bool _ordenGiroPista(Avion a, Orden o) {
     final p = a.pista;
-    if (o.posicion != null && !_mismaPosicion(o.posicion!, a.puesto)) {
-      _colacion(
-        a,
-        'Negativo, tenemos asignada la posición ${posicionEscrita(a.puesto)}, confirme',
-        'Negativo, tenemos asignada la posición ${posicionHablada(a.puesto)}, confirme',
-      );
+    // Ya tiene la instrucción del giro: «expedite, pista libre» solo lo apura.
+    if (a.giroVia != null && o.calles.isEmpty && o.posicion == null && !o.tiene(Clave.giro180) && !o.tiene(Clave.rodar) && !_pideFueraRampa(o)) {
+      a.expedite = true;
+      _colacion(a, 'Expedite, pista libre');
       return true;
     }
+    if (_otraPosicion(a, o)) return true;
     var via = p.salidaDefecto;
     for (final c in o.calles) {
       if (p.salida(c) != null) via = c;
@@ -2123,7 +2242,10 @@ class MotorTorre {
     a.giroVia = via;
     a.expedite = o.tiene(Clave.expedite);
     final fuera = o.tiene(Clave.mantengaFuera) || (o.tiene(Clave.mantener) && !o.tiene(Clave.rodar) && o.posicion == null);
-    a.tieneRodaje = !fuera && (o.posicion != null || o.tiene(Clave.rodar));
+    if (o.posicion != null) revelarPuesto(a.id); // la dijo bien
+    a.fueraRampa = fuera;
+    // Sin posición conocida no hay rodaje hasta la rampa: al librar la pedirá.
+    a.tieneRodaje = !fuera && (o.posicion != null || o.tiene(Clave.rodar)) && puestoConocido(a);
     a.callesRodaje = [];
     if (a.tieneRodaje) _provocarConflicto(a);
     final f = calleHablada(p.giroEn!.substring(2));
@@ -2139,6 +2261,39 @@ class MotorTorre {
       colaH += ', expedito';
     }
     _colacion(a, 'Giro de 180 en $f, abandono pista vía ${calleHablada(via)}$cola', 'Giro de ciento ochenta en $f, abandono pista vía ${calleHablada(via)}$colaH');
+    return true;
+  }
+
+  bool _pideFueraRampa(Orden o) => o.tiene(Clave.mantengaFuera) || (o.tiene(Clave.rampa) && o.tiene(Clave.mantener));
+
+  /// Tras librar, sigue por la calle hasta el último punto antes de la rampa
+  /// (D_1 en delta, C_1 en charlie) y ahí mantiene.
+  bool _irFueraRampa(Avion a) {
+    final nodo = a.nodoActual;
+    if (!nodo.endsWith('_H')) return false;
+    final meta = '${nodo.substring(0, nodo.length - 2)}_1';
+    if (grafo.arista(nodo, meta) == null) return false;
+    a.ruta = [nodo, meta];
+    a.iRuta = 0;
+    a.dTramo = 0;
+    a.mantener = false;
+    _fase(a, Fase.rodandoLlegada);
+    return true;
+  }
+
+  /// El controlador dijo una posición que no es la del avión.
+  bool _otraPosicion(Avion a, Orden o) {
+    if (o.posicion == null || _mismaPosicion(o.posicion!, a.puesto)) return false;
+    _negada = true;
+    if (puestoConocido(a)) {
+      _colacion(
+        a,
+        'Negativo, tenemos asignada la posición ${posicionEscrita(a.puesto)}, confirme',
+        'Negativo, tenemos asignada la posición ${posicionHablada(a.puesto)}, confirme',
+      );
+    } else {
+      _alerta('Esa no es la posición de ${_ind(a)}. Pídasela a Operaciones.');
+    }
     return true;
   }
 
@@ -2169,14 +2324,15 @@ class MotorTorre {
     }
 
     if (a.esLlegada) {
-      if (o.posicion != null && !_mismaPosicion(o.posicion!, a.puesto)) {
-        _colacion(
-          a,
-          'Negativo, tenemos asignada la posición ${posicionEscrita(a.puesto)}, confirme',
-          'Negativo, tenemos asignada la posición ${posicionHablada(a.puesto)}, confirme',
-        );
+      if (_otraPosicion(a, o)) return true;
+      if (o.posicion != null) revelarPuesto(a.id); // la dijo bien
+      if (!puestoConocido(a)) {
+        // El piloto no sabe su puesto: se lo tiene que dar la torre.
+        _negada = true;
+        _colacion(a, 'Confirme posición de estacionamiento');
         return true;
       }
+      a.fueraRampa = false;
       a.callesRodaje = dictadas;
       a.mantener = false;
       _colacion(
@@ -2278,9 +2434,9 @@ class MotorTorre {
       case Fase.librando:
         return 'Librando por ${calle()}';
       case Fase.pistaLibre:
-        return 'Pista libre en ${a.salida?.calle ?? ''}, espera rodaje';
+        return a.nodoActual.endsWith('_1') ? 'Fuera de rampa en ${a.salida?.calle ?? ''}, espera rodaje' : 'Pista libre en ${a.salida?.calle ?? ''}, espera rodaje';
       case Fase.rodandoLlegada:
-        return 'Rodando por ${calle()} a ${posicionEscrita(a.puesto)}$det';
+        return a.ruta.isNotEmpty && !a.ruta.last.startsWith('P_') ? 'Rodando por ${calle()}, mantendrá fuera de rampa$det' : 'Rodando por ${calle()} a ${_puestoTxt(a)}$det';
       case Fase.estacionado:
         return 'Estacionado en ${posicionEscrita(a.puesto)}';
       case Fase.enPuesto:

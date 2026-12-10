@@ -9,8 +9,8 @@ import 'package:mdsd_simulator/juego/torre/mdsd_datos.dart';
 import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
 import 'package:mdsd_simulator/juego/torre/operaciones.dart';
 
-MotorTorre motor({String pista = '18'}) =>
-    MotorTorre(ConfigTorre(pistaEnUso: pista, semilla: 7, traficoAutomatico: false));
+MotorTorre motor({String pista = '18', bool ocultas = false}) =>
+    MotorTorre(ConfigTorre(pistaEnUso: pista, semilla: 7, traficoAutomatico: false, posicionesOcultas: ocultas));
 
 void avanzar(MotorTorre m, double s) {
   for (var t = 0.0; t < s; t += 0.5) {
@@ -513,7 +513,7 @@ void main() {
       m.ejecutar('charlie mike papa 242 bienvenido efectúe giro de 180 en foxtrot abandone pista vía charlie y mantenga fuera de rampa');
       expect(textos(m).last, 'Giro de 180 en foxtrot, abandono pista vía charlie, mantengo fuera de rampa, Copa 242.');
       expect(hasta(m, () => a.fase == Fase.pistaLibre), isTrue);
-      expect(a.nodoActual, 'C_H');
+      expect(a.nodoActual, 'C_1', reason: 'mantiene en charlie justo antes de la rampa');
     });
 
     test('expedite: rueda más rápido por la pista', () {
@@ -663,7 +663,7 @@ void main() {
       giroF(m, a, 'copa 242');
       textos(m);
       expect(m.ejecutar('copa 242 expedite pista libre'), isTrue);
-      expect(textos(m).last, 'Expedito pista libre, Copa 242.');
+      expect(textos(m).last, 'Expedite, pista libre, Copa 242.');
       expect(a.expedite, isTrue);
     });
 
@@ -737,6 +737,169 @@ void main() {
     });
   });
 
+  group('quinta tanda', () {
+    final cmp = aerolineaPorCodigo('CMP')!;
+    final ava = aerolineaPorCodigo('AVA')!;
+    final ups = aerolineaPorCodigo('UPS')!;
+
+    test('frases de retroceso condicionado', () {
+      const act = ['CMP2424', 'JBU212', 'CMP242'];
+      var o = interpretar('cmp 2424 transito b738 de copa proximo a rodar detras, luego de transito retroceso y encendido de motores aprobado pista 18', act);
+      expect(o.indicativo, 'CMP2424');
+      expect(o.trasTransitos, 1);
+      expect(o.pista, '18');
+      o = interpretar('cmp 2424 tendra dos transitos proximos a rodar detras luego del segundo de jet blue retroceso aprobado pista 18', act);
+      expect(o.indicativo, 'CMP2424');
+      expect(o.trasTransitos, 2);
+      o = interpretar('copa 2424 cuando pase el tránsito Airbus 320 por detrás de su posición retroceso y encendido aprobado', act);
+      expect(o.indicativo, 'CMP2424');
+      expect(o.trasTransitos, 1);
+      o = interpretar('copa 2424 retroceso y encendido aprobado pista 18', act);
+      expect(o.trasTransitos, 0);
+    });
+
+    test('retroceso luego del tránsito: espera a que pase por detrás y sale solo, sin falta', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: cmp, puesto: 'P16', id: 'CMP2424')!;
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU212', distancia: 3000)!;
+      m.ejecutar('jetblue 212 autorizado a aterrizar');
+      giroF(m, a, 'jetblue 212', 'abandone pista vía charlie');
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      textos(m);
+      expect(m.ejecutar('copa 2424 tránsito A320 de JetBlue próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 18'), isTrue);
+      expect(textos(m).last, 'Luego del tránsito, retroceso y encendido aprobado, pista 18, Copa 2424.');
+      avanzar(m, 20);
+      expect(s.fase, Fase.enPuesto, reason: 'espera al tránsito');
+      m.ejecutar('jetblue 212 continúe rodando vía charlie a posición papa 13');
+      expect(a.fase, Fase.rodandoLlegada);
+      expect(hasta(m, () => s.fase == Fase.retrocediendo, 400), isTrue);
+      expect(a.pos.dist(s.pos), greaterThan(40));
+      expect(m.faltas, 0);
+    });
+
+    test('retroceso luego del segundo tránsito', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: cmp, puesto: 'P16', id: 'CMP2424')!;
+      final d1 = m.crearSalida(aerolinea: dwi, puesto: 'P18', id: 'DWI537')!;
+      final d2 = m.crearSalida(aerolinea: ava, puesto: 'P17', id: 'AVA119')!;
+      expect(m.ejecutar('copa 2424 tendrá dos tránsitos próximos a rodar detrás, luego del segundo retroceso aprobado pista 18'), isTrue);
+      expect(textos(m).last, contains('Luego del segundo tránsito'));
+      // El primero retrocede hacia el sur (cara norte) y pasa por detrás de P-16.
+      m.ejecutar('dominican 537 retroceso aprobado cara sur');
+      hasta(m, () => d1.fase == Fase.listoRodar);
+      m.ejecutar('dominican 537 ruede a punto de espera delta pista 36');
+      hasta(m, () => d1.fase == Fase.puntoEspera, 600);
+      expect(s.fase, Fase.enPuesto, reason: 'solo ha pasado uno');
+      m.ejecutar('avianca 119 retroceso aprobado cara sur');
+      hasta(m, () => d2.fase == Fase.listoRodar);
+      m.ejecutar('avianca 119 ruede a punto de espera delta pista 36');
+      expect(hasta(m, () => s.fase == Fase.retrocediendo, 700), isTrue);
+    });
+
+    test('«recibido» y el viento no estorban', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: ava, puesto: 'P15', id: 'AVA119')!;
+      textos(m);
+      expect(m.ejecutar('avianca 119 recibido'), isTrue);
+      expect(textos(m).where((t) => !t.startsWith('avianca')), isEmpty, reason: 'ni error ni respuesta');
+      expect(m.faltas, 0);
+      expect(m.ejecutar('avianca 119 recibido, retroceso y encendido aprobado'), isTrue);
+      expect(a.fase, Fase.retrocediendo);
+      final o = interpretar('ups486 pista 18 autorizado a despegar viento 180 grados 10 nudos', ['UPS486', 'AVA180']);
+      expect(o.indicativo, 'UPS486');
+      expect(o.tiene(Clave.despegar), isTrue);
+      expect(o.tiene(Clave.giro180), isFalse);
+      final u = m.crearSalida(aerolinea: ups, puesto: 'C5', id: 'UPS486')!;
+      u.fase = Fase.alineado;
+      expect(m.ejecutar('ups 486 viento 180 10 nudos pista 18 autorizado a despegar'), isTrue);
+      expect(u.fase, Fase.despegando);
+    });
+
+    test('detenido tras abandonar: «continúe rodando vía delta a posición papa 16»', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: cmp, puesto: 'P16', id: 'CMP242', distancia: 3000)!;
+      m.ejecutar('copa 242 autorizado a aterrizar');
+      giroF(m, a, 'copa 242');
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      textos(m);
+      expect(m.ejecutar('cmp 242 continue rodando via delta a posicion papa 16'), isTrue);
+      expect(textos(m).last, 'Ruedo a posición P-16 vía delta, Copa 242.');
+      expect(a.fase, Fase.rodandoLlegada);
+    });
+
+    test('mantenga fuera de rampa: para en delta antes de la rampa y luego rueda', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: cmp, puesto: 'P16', id: 'CMP242', distancia: 3000)!;
+      m.ejecutar('copa 242 autorizado a aterrizar');
+      giroF(m, a, 'copa 242', 'abandone pista vía delta y mantenga fuera de rampa');
+      expect(hasta(m, () => a.fase == Fase.pistaLibre), isTrue);
+      expect(a.nodoActual, 'D_1');
+      expect(m.descripcionFase(a), contains('Fuera de rampa'));
+      expect(m.ejecutar('copa 242 ruede a posición papa 16'), isTrue);
+      expect(hasta(m, () => a.fase == Fase.estacionado, 600), isTrue);
+    });
+
+    test('expedite tras la instrucción del giro: solo colaciona eso, aunque no se oiga «expedite»', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: cmp, puesto: 'P15', id: 'CMP242', distancia: 3000)!;
+      m.ejecutar('copa 242 autorizado a aterrizar');
+      giroF(m, a, 'copa 242');
+      textos(m);
+      expect(m.ejecutar('copa 242 pista libre'), isTrue);
+      expect(textos(m).last, 'Expedite, pista libre, Copa 242.');
+      expect(a.expedite, isTrue);
+    });
+
+    test('posición oculta: llamada sin posición, se pide a Operaciones y entonces se ve', () async {
+      final m = motor(ocultas: true);
+      final a = m.crearLlegada(aerolinea: dwi, puesto: 'L5', id: 'DWI754')!;
+      expect(textos(m).last, 'Las Américas Torre, Dominican 754, en final pista 18.');
+      expect(m.tira('DWI754')!.puestoVisible, isFalse);
+      m.ejecutar('dominican 754 autorizado a aterrizar');
+      giroF(m, a, 'dominican 754');
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      textos(m);
+      expect(m.ejecutar('dominican 754 ruede a posición'), isTrue);
+      expect(textos(m).last, 'Confirme posición de estacionamiento, Dominican 754.');
+      expect(a.fase, Fase.pistaLibre);
+      expect(m.ejecutar('dominican 754 ruede a posición papa 13'), isTrue);
+      expect(m.ultimoError, contains('Pídasela a Operaciones'));
+      expect(a.fase, Fase.pistaLibre);
+      final r = await Operaciones().responder('posición dominican 754', m);
+      expect(r.texto, 'Torre, Dominican 754, posición L-5.');
+      expect(m.tira('DWI754')!.puestoVisible, isTrue);
+      expect(m.ejecutar('dominican 754 ruede a posición'), isTrue);
+      expect(a.fase, Fase.rodandoLlegada);
+    });
+
+    test('al estacionar se va la tirilla azul y sale con el número siguiente', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P15', id: 'JBU212', distancia: 3000)!;
+      expect(m.tira('JBU212'), isNotNull);
+      m.ejecutar('jetblue 212 autorizado a aterrizar');
+      giroF(m, a, 'jetblue 212', 'abandone pista vía delta a posición papa 15');
+      expect(hasta(m, () => a.fase == Fase.estacionado, 900), isTrue);
+      expect(m.tira('JBU212'), isNull, reason: 'la tirilla azul desaparece al estacionar');
+      expect(hasta(m, () => a.residente, 100), isTrue);
+      expect(m.planearSalida(a).id, 'JBU213');
+    });
+
+    test('retroceso desde el satélite (L-1 a L-4): queda de cara para rodar a alfa', () {
+      for (final p in ['L1', 'L2', 'L3', 'L4', 'L5']) {
+        for (final frase in ['retroceso aprobado', 'retroceso aprobado pista 18', 'retroceso aprobado cara norte']) {
+          final m = motor();
+          final a = m.crearSalida(aerolinea: dwi, puesto: p, id: 'DWI537')!;
+          m.ejecutar('dominican 537 $frase');
+          expect(hasta(m, () => a.fase == Fase.listoRodar, 300), isTrue, reason: '$p $frase');
+          textos(m);
+          m.ejecutar('dominican 537 ruede a punto de espera alfa pista 18');
+          expect(textos(m).last, startsWith('Ruedo a punto de espera alfa'), reason: '$p $frase');
+          expect(hasta(m, () => a.fase == Fase.puntoEspera, 900), isTrue, reason: '$p $frase');
+        }
+      }
+    });
+  });
+
   group('intérprete de voz con Haiku', () {
     final cmp = aerolineaPorCodigo('CMP')!;
     test('sin servidor no hay intérprete', () async {
@@ -791,7 +954,7 @@ void main() {
       var r = await ops.responder('adelante operaciones torre américas', m);
       expect(r.texto, 'Torre Américas, Operaciones, adelante.');
       r = await ops.responder('posición American 1114', m);
-      expect(r.texto, 'Torre, Operaciones: American 1114, llegada, posición P-15.');
+      expect(r.texto, 'Torre, American 1114, posición P-15.');
       expect(r.hablado, contains('American uno uno uno cuatro'));
       expect(r.hablado, contains('papa 15'));
       r = await ops.responder('posición del uno uno uno cuatro', m);

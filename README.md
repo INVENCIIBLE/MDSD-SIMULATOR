@@ -71,6 +71,16 @@ Botón **OPS** junto al campo de texto: se mantiene pulsado para transmitir a Op
 
 Cuando el analizador local no reconoce el avión o la instrucción de una frase (el micrófono oyó mal), y hay servidor de Operaciones configurado, la transcripción se manda a la ruta `/interpretar` del mismo Worker con los aviones activos, las calles, las posiciones y la pista. Claude Haiku devuelve la frase canónica, que se ejecuta si el analizador ya la entiende; en el registro queda «Se oyó … Interpretado: …». Si Haiku no está seguro, o no hay servidor, todo sigue como antes. La pantalla del micrófono muestra lo oído y lo interpretado. Código: `Operaciones.interpretarVoz` y `MotorTorre.entiende`.
 
+## Quinta tanda
+
+- **Radio de torre**: se habla manteniendo la barra espaciadora (o el botón TWR) y la instrucción sale al soltar; ya no hay micrófono abierto ni corte automático. Si el cursor está en el campo de texto, el espacio escribe (tocar el mapa lo suelta).
+- **Retroceso condicionado**: «Copa 2424, tránsito B738 próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 18» o «…luego del segundo tránsito…». El avión espera a que pasen por detrás uno o dos tránsitos y retrocede solo, sin falta (`Orden.trasTransitos`, `Avion.retrocesoTras`). Si en 90 s no pasa nadie, retrocede.
+- **Posición oculta**: la llegada ya no dice su posición y la tirilla muestra «—» hasta que se le pide a Operaciones («Torre, Dominican 754, posición L-5»). Sin posición conocida el piloto contesta «Confirme posición de estacionamiento» (`ConfigTorre.posicionesOcultas`).
+- **Mantenga fuera de rampa**: tras librar sigue hasta D_1 o C_1 (justo antes de la rampa) y espera ahí.
+- «Expedite, pista libre» tras la instrucción del giro solo apura y se colaciona así. «Recibido» y el viento («viento 180 grados 10 nudos») no estorban. «Continúe rodando vía delta a posición papa 16» vale con el avión detenido.
+- Al estacionar desaparece la tirilla azul; el mismo avión sale después con el número siguiente (212 → 213).
+- Retroceso en el satélite (L-1 a L-4): la nariz queda siempre hacia delta, que es la única salida.
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
