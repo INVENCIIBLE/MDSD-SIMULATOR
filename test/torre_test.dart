@@ -740,7 +740,7 @@ void main() {
   group('intérprete de voz con Haiku', () {
     final cmp = aerolineaPorCodigo('CMP')!;
     test('sin servidor no hay intérprete', () async {
-      final ops = Operaciones();
+      final ops = Operaciones(servidor: '');
       expect(await ops.interpretarVoz('tropa dos cuatro dos', aviones: const []), isNull);
     });
     test('la frase mal oída se manda con el contexto y vuelve corregida', () async {
@@ -786,7 +786,7 @@ void main() {
     test('saludo, posición de un vuelo, vuelo desconocido y cierre', () async {
       final m = motor();
       m.crearLlegada(aerolinea: aal, puesto: 'P15', id: 'AAL1114');
-      final ops = Operaciones();
+      final ops = Operaciones(servidor: '');
       expect(ops.conHaiku, isFalse);
       var r = await ops.responder('adelante operaciones torre américas', m);
       expect(r.texto, 'Torre Américas, Operaciones, adelante.');
