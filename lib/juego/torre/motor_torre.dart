@@ -1833,6 +1833,15 @@ class MotorTorre {
     return null;
   }
 
+  /// true si la frase trae un avión y una instrucción reconocibles (aunque
+  /// luego no valga en la fase del avión). Si no, vale la pena pedir ayuda
+  /// al intérprete.
+  bool entiende(String texto) {
+    final o = interpretar(texto, activos);
+    final a = _destinatario(o);
+    return a != null && deducir(a, o) != Accion.ninguna;
+  }
+
   /// Pausa (s) tras la cual una frase ya completa se ejecuta sola, o null si
   /// todavía no es una orden válida.
   double? pausaParaCortar(String texto) {

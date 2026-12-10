@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mdsd_simulator/juego/torre/fraseologia.dart';
 import 'package:mdsd_simulator/juego/torre/mdsd_datos.dart';
 import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
@@ -731,6 +734,50 @@ void main() {
       expect(m.terminado, isFalse, reason: m.motivoFin);
       expect(a.residente, isTrue);
       expect(m.tira(a.id), isNull);
+    });
+  });
+
+  group('intérprete de voz con Haiku', () {
+    final cmp = aerolineaPorCodigo('CMP')!;
+    test('sin servidor no hay intérprete', () async {
+      final ops = Operaciones();
+      expect(await ops.interpretarVoz('tropa dos cuatro dos', aviones: const []), isNull);
+    });
+    test('la frase mal oída se manda con el contexto y vuelve corregida', () async {
+      final m = motor();
+      m.crearLlegada(aerolinea: cmp, puesto: 'P15', id: 'CMP242');
+      const oido = 'tropa 242 lista 18 autorizado a terrizar';
+      Map<String, dynamic>? enviado;
+      Uri? destino;
+      final ops = Operaciones(
+        servidor: 'https://ops.example.workers.dev/',
+        cliente: MockClient((req) async {
+          destino = req.url;
+          enviado = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response.bytes(utf8.encode(jsonEncode({'texto': 'Copa 242, pista 18, autorizado a aterrizar'})), 200);
+        }),
+      );
+      final r = await ops.interpretarVoz(oido, aviones: Operaciones.avionesPara(m), pista: m.enUso.nombre);
+      expect(destino.toString(), 'https://ops.example.workers.dev/interpretar');
+      expect(enviado!['oido'], oido);
+      expect((enviado!['aviones'] as List).single['nombre'], 'Copa 242');
+      expect(enviado!['posiciones'], contains('papa 15'));
+      expect(r, 'Copa 242, pista 18, autorizado a aterrizar');
+      expect(m.entiende(r!), isTrue);
+      expect(m.ejecutar(r), isTrue);
+    });
+    test('si el servidor falla o no está seguro, queda la frase original', () async {
+      var ops = Operaciones(servidor: 'https://x.workers.dev', cliente: MockClient((_) async => http.Response('{"error":"sin_clave"}', 503)));
+      expect(await ops.interpretarVoz('algo raro', aviones: const []), isNull);
+      ops = Operaciones(servidor: 'https://x.workers.dev', cliente: MockClient((_) async => http.Response('{"texto":""}', 200)));
+      expect(await ops.interpretarVoz('algo raro', aviones: const []), isNull);
+    });
+    test('entiende() distingue la frase clara de la dudosa', () {
+      final m = motor();
+      m.crearLlegada(aerolinea: cmp, puesto: 'P15', id: 'CMP242');
+      expect(m.entiende('Copa 242 pista 18 autorizado a aterrizar'), isTrue);
+      expect(m.entiende('autorizado a aterrizar'), isFalse);
+      expect(m.entiende('Copa 242 buenas tardes'), isFalse);
     });
   });
 

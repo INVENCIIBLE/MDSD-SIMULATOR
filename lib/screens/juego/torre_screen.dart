@@ -97,6 +97,8 @@ class _TorreScreenState extends State<TorreScreen> {
   // Prueba de micrófono
   bool enMic = false;
   String oidoMic = '';
+  String interpretadoMic = ''; // lo que arregló Haiku en la prueba
+  bool interpretando = false;
   Orden? ordenMic;
   final Set<int> logradasMic = {};
   final TextEditingController _textoMic = TextEditingController();
@@ -195,6 +197,7 @@ class _TorreScreenState extends State<TorreScreen> {
     setState(() {
       enMic = true;
       oidoMic = '';
+      interpretadoMic = '';
       ordenMic = null;
       aviso = '';
     });
@@ -228,12 +231,31 @@ class _TorreScreenState extends State<TorreScreen> {
     final t = texto.trim();
     if (t.isEmpty || !mounted) return;
     final o = interpretar(t, _avionesPrueba);
-    setState(() {
-      oidoMic = t;
+    void anotar(Orden o) {
       ordenMic = o;
       for (var i = 0; i < _frasesPrueba.length; i++) {
         if (o.indicativo == _frasesPrueba[i].indicativo && o.tiene(_frasesPrueba[i].clave)) logradasMic.add(i);
       }
+    }
+
+    final dudosa = o.indicativo == null || o.claves.isEmpty;
+    setState(() {
+      oidoMic = t;
+      interpretadoMic = '';
+      interpretando = dudosa && ops.conHaiku;
+      anotar(o);
+    });
+    if (!interpretando) return;
+    // El analizador local no la entendió: se le pide ayuda a Haiku.
+    ops.interpretarVoz(t, aviones: [for (final id in _avionesPrueba) {'id': id, 'nombre': indicativoEscrito(id)}]).then((r) {
+      if (!mounted || oidoMic != t) return;
+      setState(() {
+        interpretando = false;
+        if (r != null) {
+          interpretadoMic = r;
+          anotar(interpretar(r, _avionesPrueba));
+        }
+      });
     });
   }
 
@@ -373,6 +395,33 @@ class _TorreScreenState extends State<TorreScreen> {
       _enviarOps(t); // «adelante Operaciones…» también por el micrófono de torre
       return;
     }
+    if (ops.conHaiku && !m.entiende(t)) {
+      _interpretarYEjecutar(m, t);
+      return;
+    }
+    _ejecutarTorre(m, t);
+  }
+
+  /// El analizador local no entendió la frase: Haiku intenta arreglar lo que
+  /// el reconocedor oyó mal. Si no puede, la frase sigue como se oyó.
+  Future<void> _interpretarYEjecutar(MotorTorre m, String oido) async {
+    setState(() => interpretando = true);
+    final r = await ops.interpretarVoz(oido, aviones: Operaciones.avionesPara(m), pista: m.enUso.nombre);
+    if (!mounted) return;
+    setState(() => interpretando = false);
+    if (motor != m || m.terminado) return;
+    if (r != null && m.entiende(r)) {
+      registro.add(_Linea('SISTEMA', 'Se oyó «$oido». Interpretado: «$r».', sistema: true));
+      aprendizaje.anotarCorreccion(normalizar(oido), normalizar(r));
+      aprendizaje.anotarNoEntendida(oido);
+      _ejecutarTorre(m, r);
+      _guardarAprendizaje();
+    } else {
+      _ejecutarTorre(m, oido);
+    }
+  }
+
+  void _ejecutarTorre(MotorTorre m, String t) {
     final antes = aprendizaje.total + aprendizaje.noEntendidas.length;
     _vaciarCola(); // lo que ya estaba pendiente va detrás de la respuesta
     m.ejecutar(t);
@@ -482,10 +531,10 @@ class _TorreScreenState extends State<TorreScreen> {
               label: const Text('Configurar y probar el micrófono'),
             ),
             const SizedBox(height: 16),
-            const _Titulo('Radio de Operaciones'),
+            const _Titulo('Radio de Operaciones e intérprete de voz'),
             Text(
               ops.conHaiku
-                  ? 'Operaciones contesta con Claude Haiku por su servidor.'
+                  ? 'Operaciones contesta con Claude Haiku por su servidor, y Haiku también arregla las frases de torre que el micrófono oye mal.'
                   : 'Sin servidor: Operaciones contesta en modo de respaldo, con respuestas fijas (da la posición de cada vuelo).',
               style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
@@ -665,6 +714,11 @@ class _TorreScreenState extends State<TorreScreen> {
                 if (o != null) ...[
                   const Divider(color: Colors.white24, height: 18),
                   Text('Se oyó: «$oidoMic»', style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                  if (interpretando) const Text('Haiku está interpretando…', style: TextStyle(color: Color(0xFF4FC3F7), fontSize: 14)),
+                  if (interpretadoMic.isNotEmpty)
+                    Text('Haiku interpretó: «$interpretadoMic»', key: const Key('interpretadoMic'), style: const TextStyle(color: Color(0xFF4FC3F7), fontSize: 14, fontWeight: FontWeight.w600)),
+                  if (!ops.conHaiku && (!avionOk || instr.isEmpty))
+                    const Text('Con el servidor de Operaciones configurado, Haiku intenta arreglar las frases mal oídas.', style: TextStyle(color: Colors.white38, fontSize: 12)),
                   fila(avionOk, avionOk ? 'Avión: ${indicativoEscrito(o.indicativo!)}' : 'No se reconoció el avión'),
                   fila(instr.isNotEmpty, instr.isNotEmpty ? 'Instrucción: ${instr.join(', ')}' : 'No se reconoció la instrucción'),
                   if (o.pista != null) fila(true, 'Pista ${o.pista}'),
@@ -1069,7 +1123,9 @@ class _TorreScreenState extends State<TorreScreen> {
           ),
           Expanded(
             child: Text(
-              voz.hablando
+              interpretando
+                  ? 'Interpretando lo que se oyó…'
+                  : voz.hablando
                   ? 'Piloto hablando…'
                   : (voz.parcial.isNotEmpty ? voz.parcial : (voz.micActivo ? (voz.escuchando ? 'Escuchando…' : '') : 'Micrófono apagado')),
               maxLines: 1,

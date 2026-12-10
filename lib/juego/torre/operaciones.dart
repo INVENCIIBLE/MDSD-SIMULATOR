@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'fraseologia.dart';
+import 'mdsd_datos.dart';
 import 'motor_torre.dart';
 
 /// Dirección del servidor de Operaciones para todos los que abran la página.
@@ -41,7 +42,52 @@ class Operaciones {
   String servidor;
   final List<Map<String, String>> historial = [];
   String ultimoFallo = '';
-  Operaciones({this.servidor = servidorOperacionesPorDefecto});
+  final http.Client? cliente; // para pruebas
+  Operaciones({this.servidor = servidorOperacionesPorDefecto, this.cliente});
+
+  Future<http.Response> _post(String ruta, Map<String, dynamic> cuerpo, Duration limite) {
+    final base = servidor.trim().replaceAll(RegExp(r'/+$'), '');
+    final enviar = cliente?.post ?? http.post;
+    return enviar(Uri.parse('$base$ruta'), headers: const {'content-type': 'application/json'}, body: jsonEncode(cuerpo)).timeout(limite);
+  }
+
+  // ------------------------------------------------ intérprete de voz
+
+  /// Aviones a los que se les puede hablar ahora, con su estado.
+  static List<Map<String, String>> avionesPara(MotorTorre m) => [
+        for (final id in m.activos)
+          {'id': id, 'nombre': indicativoEscrito(id), 'estado': m.descripcionFase(m.avion(id)!)},
+      ];
+
+  /// Le pide a Haiku la frase que el controlador quiso decir cuando el
+  /// reconocedor de voz la escribió mal. Devuelve null si no hay servidor,
+  /// si falla o si Haiku no está seguro.
+  Future<String?> interpretarVoz(String oido, {required List<Map<String, String>> aviones, String pista = '18'}) async {
+    if (!conHaiku || oido.trim().isEmpty) return null;
+    try {
+      final resp = await _post(
+        '/interpretar',
+        {
+          'oido': oido.trim(),
+          'aviones': aviones,
+          'pista': pista,
+          'calles': const ['alfa', 'charlie', 'delta', 'foxtrot', 'rampa'],
+          'posiciones': [for (final p in [...mdsdPuestosTerminal, ...mdsdPuestosCarga]) posicionHablada(p)],
+        },
+        const Duration(seconds: 6),
+      );
+      if (resp.statusCode != 200) {
+        ultimoFallo = 'intérprete ${resp.statusCode}';
+        return null;
+      }
+      final t = '${(jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>)['texto'] ?? ''}'.trim();
+      ultimoFallo = '';
+      return t.isEmpty || normalizar(t) == normalizar(oido) ? null : t;
+    } catch (e) {
+      ultimoFallo = '$e';
+      return null;
+    }
+  }
 
   bool get conHaiku => servidor.trim().startsWith('https://') || servidor.trim().startsWith('http://localhost');
 
@@ -78,19 +124,17 @@ class Operaciones {
   }
 
   Future<RespuestaOps> _haiku(String texto, MotorTorre m) async {
-    final resp = await http
-        .post(
-          Uri.parse(servidor.trim()),
-          headers: const {'content-type': 'application/json'},
-          body: jsonEncode({
-            'mensaje': texto,
-            'historial': historial,
-            'vuelos': [for (final v in vuelos(m)) v.aJson()],
-            'hora': m.horaTexto,
-            'pista': m.enUso.nombre,
-          }),
-        )
-        .timeout(const Duration(seconds: 10));
+    final resp = await _post(
+      '',
+      {
+        'mensaje': texto,
+        'historial': historial,
+        'vuelos': [for (final v in vuelos(m)) v.aJson()],
+        'hora': m.horaTexto,
+        'pista': m.enUso.nombre,
+      },
+      const Duration(seconds: 10),
+    );
     final j = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     final t = '${j['texto'] ?? ''}'.trim();
     if (resp.statusCode != 200 || t.isEmpty) throw 'servidor ${resp.statusCode} ${j['error'] ?? ''}';

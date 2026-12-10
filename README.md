@@ -67,6 +67,10 @@ En el menú, «Configurar y probar el micrófono» abre una pantalla para escoge
 
 Botón **OPS** junto al campo de texto: se mantiene pulsado para transmitir a Operaciones («Adelante Operaciones, Torre Américas», «Posición American 1114») y Operaciones contesta con voz. El botón **A TWR / A OPS** decide a quién va lo que se escribe. Con un servidor configurado contesta Claude Haiku; sin servidor hay un modo de respaldo con respuestas fijas. El servidor y los pasos para la clave están en `servidor/operaciones/LEEME.md`. Código: `lib/juego/torre/operaciones.dart`.
 
+## Intérprete de voz con Haiku
+
+Cuando el analizador local no reconoce el avión o la instrucción de una frase (el micrófono oyó mal), y hay servidor de Operaciones configurado, la transcripción se manda a la ruta `/interpretar` del mismo Worker con los aviones activos, las calles, las posiciones y la pista. Claude Haiku devuelve la frase canónica, que se ejecuta si el analizador ya la entiende; en el registro queda «Se oyó … Interpretado: …». Si Haiku no está seguro, o no hay servidor, todo sigue como antes. La pantalla del micrófono muestra lo oído y lo interpretado. Código: `Operaciones.interpretarVoz` y `MotorTorre.entiende`.
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.

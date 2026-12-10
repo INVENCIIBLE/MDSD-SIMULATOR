@@ -5,6 +5,13 @@ Un Cloudflare Worker que recibe lo que dijo el controlador y la lista de vuelos 
 - `src/worker.ts`: el código (usa el SDK oficial `@anthropic-ai/sdk`).
 - `dist/worker.js`: el mismo código ya empaquetado en un solo archivo, listo para pegar en el editor de Cloudflare. Se regenera con `npm install && npm run build`.
 
+## Rutas
+
+- `POST /`: radio de Operaciones (contesta por voz la posición de un vuelo).
+- `POST /interpretar`: intérprete de voz. Recibe lo que el reconocedor oyó mal, con los aviones activos, calles y posiciones, y devuelve la instrucción corregida (o vacío si no está seguro).
+
+Si el Worker se desplegó antes de que existiera `/interpretar`, hay que volver a pegar `dist/worker.js` y desplegar.
+
 ## Ponerlo a andar
 
 1. **Clave de Anthropic.** En https://platform.claude.com cree una cuenta, cargue saldo, póngale un límite de gasto mensual y cree una clave en «API keys». Cópiela; solo se muestra una vez. No la pegue en el chat ni en el repositorio.
@@ -16,7 +23,7 @@ Un Cloudflare Worker que recibe lo que dijo el controlador y la lista de vuelos 
 ## Protecciones
 
 - Solo acepta llamadas desde `https://invenciible.github.io` (variable opcional `ORIGENES`, separadas por coma) y desde `localhost`.
-- 20 mensajes por minuto por dirección; mensajes de hasta 300 caracteres; respuestas de hasta 200 tokens.
+- 40 mensajes por minuto por dirección; mensajes de hasta 300 caracteres; respuestas de hasta 200 tokens.
 - Sin clave contesta `sin_clave` y el simulador usa el modo de respaldo.
 
 ## Costo
