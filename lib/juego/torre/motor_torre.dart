@@ -257,7 +257,7 @@ class Avion {
   // Aproximación y pista
   double distFinal = 0; // distancia por recorrer hasta el umbral
   double radial = 0; // de qué cuadrante viene antes de establecerse (rad)
-  RamaRnav? rama; // pista 18 con la RNAV encendida: rama por la que entra
+  String? rama; // rama RNAV por la que entra (HAGED, SUSUS…), según la pista
   bool llamo = false; // ya llamó en final
   bool residente = false; // estacionado, ocupa el puesto hasta que le toque salir
   double tListo = 0; // desde cuándo puede pedir retroceso
@@ -489,9 +489,26 @@ class MotorTorre {
   /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
   bool barraDelta = false;
 
-  /// Aproximación RNAV (GNSS) pista 18: lo que se dibuja y por dónde entran
-  /// las llegadas. Todo encendido por defecto.
-  late final AproximacionRnav rnav = AproximacionRnav(grafo.nodos['T18']!);
+  /// Aproximaciones RNAV (GNSS) pistas 18 y 36: lo que se dibuja y por dónde
+  /// entran las llegadas. Todo encendido por defecto.
+  late final AproximacionRnav rnav = AproximacionRnav(cartaRnav18, grafo.nodos['T18']!);
+  late final AproximacionRnav rnav36 = AproximacionRnav(cartaRnav36, grafo.nodos['T36']!);
+
+  /// RNAV de la pista [p] (o null si no tiene).
+  AproximacionRnav? rnavDe(Pista p) => switch (p.nombre) {
+        '18' => rnav,
+        '36' => rnav36,
+        _ => null,
+      };
+
+  /// RNAV de la pista en uso.
+  AproximacionRnav? get rnavEnUso => rnavDe(enUso);
+
+  /// RNAV de la pista [p] si [rama] es una de sus ramas.
+  AproximacionRnav? _rnavRama(Pista p, String? rama) {
+    final r = rnavDe(p);
+    return rama != null && r != null && r.ramas.contains(rama) ? r : null;
+  }
   bool _ingles = false; // la orden en curso se dijo en inglés
 
   double _etaLlegada = 5 + distEntrada / 68; // cuándo toca el umbral la próxima llegada
@@ -876,15 +893,17 @@ class MotorTorre {
     }
   }
 
-  /// Rama RNAV al azar (solo con la 18 en uso). Las llegadas siempre siguen
-  /// la RNAV; el menú solo decide qué se dibuja.
-  RamaRnav? _ramaAlAzar(Pista p) {
-    if (p.nombre != '18') return null;
-    return RamaRnav.values[_rnd.nextInt(RamaRnav.values.length)];
+  /// Rama RNAV al azar de la pista [p]. Las llegadas siempre siguen la RNAV;
+  /// el menú solo decide qué se dibuja.
+  String? _ramaAlAzar(Pista p) {
+    final r = rnavDe(p);
+    if (r == null) return null;
+    return r.ramas[_rnd.nextInt(r.ramas.length)];
   }
 
-  P _posAprox(Pista p, double d, double radial, [RamaRnav? rama]) {
-    if (rama != null && p.nombre == '18') return rnav.posicion(rama, d);
+  P _posAprox(Pista p, double d, double radial, [String? rama]) {
+    final r = _rnavRama(p, rama);
+    if (r != null) return r.posicion(rama!, d);
     if (d <= distEntrada) return p.punto(-d);
     final base = p.punto(-distEntrada);
     final ang = atan2(-p.dir.y, -p.dir.x) + radial;
@@ -916,7 +935,7 @@ class MotorTorre {
       orden: _orden++,
       fase: Fase.enFinal,
       pos: _posAprox(enUso, d, radial, rama),
-      rumbo: rama != null ? rnav.rumbo(rama, d) : enUso.angulo,
+      rumbo: rama != null ? rnavDe(enUso)!.rumbo(rama, d) : enUso.angulo,
       puesto: p,
       pista: enUso,
     )
@@ -1175,10 +1194,11 @@ class MotorTorre {
         if (!a.llamo) _llamarEnFinal(a);
         a.vel = p.velAproximacion;
         a.distFinal -= a.vel * dt;
-        if (a.rama != null && p.nombre == '18' && a.distFinal > 0) {
-          // Sigue la RNAV: rama, SD150, SD182 y umbral.
-          a.pos = rnav.posicion(a.rama!, a.distFinal);
-          a.rumbo = rnav.rumbo(a.rama!, a.distFinal);
+        final rn = _rnavRama(p, a.rama);
+        if (rn != null && a.distFinal > 0) {
+          // Sigue la RNAV: rama, punto intermedio, punto de final y umbral.
+          a.pos = rn.posicion(a.rama!, a.distFinal);
+          a.rumbo = rn.rumbo(a.rama!, a.distFinal);
         } else {
           a.pos = p.punto(-a.distFinal);
           a.rumbo = p.angulo;
@@ -1221,7 +1241,7 @@ class MotorTorre {
           a.revisado900 = false;
           a.salidaPedida = null;
           a.pos = _posAprox(p, a.distFinal, 0, a.rama);
-          if (a.rama != null && p.nombre == '18') a.rumbo = rnav.rumbo(a.rama!, a.distFinal);
+          if (_rnavRama(p, a.rama) != null) a.rumbo = _rnavRama(p, a.rama)!.rumbo(a.rama!, a.distFinal);
           _piloto(
             a,
             '$nombreTorre, ${_ind(a)}, de nuevo en final ${_pistaTxt(p)}.',
