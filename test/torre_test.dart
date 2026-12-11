@@ -777,6 +777,42 @@ void main() {
       expect(m.faltas, 0);
     });
 
+    test('retroceso luego del tránsito que entra a la posición vecina: espera a que estacione, sin choque', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: cmp, puesto: 'P16', id: 'CMP2424')!;
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P17', id: 'JBU212', distancia: 3000)!;
+      m.ejecutar('jetblue 212 autorizado a aterrizar');
+      giroF(m, a, 'jetblue 212', 'abandone pista vía charlie');
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      textos(m);
+      expect(m.ejecutar('copa 2424 tránsito A320 de JetBlue próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 18'), isTrue);
+      m.ejecutar('jetblue 212 continúe rodando vía charlie a posición papa 17');
+      expect(a.fase, Fase.rodandoLlegada);
+      // Mientras el tránsito rueda (también al meterse en P-17) no retrocede.
+      hasta(m, () => s.fase != Fase.enPuesto || a.fase == Fase.estacionado || m.terminado, 600);
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+      expect(a.fase, Fase.estacionado);
+      expect(hasta(m, () => s.fase == Fase.listoRodar || m.terminado, 400), isTrue);
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+      expect(m.faltas, 0);
+    });
+
+    test('un retroceso en marcha se detiene si un avión rodando le queda detrás', () {
+      final m = motor();
+      final s = m.crearSalida(aerolinea: cmp, puesto: 'P16', id: 'CMP2424')!;
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P17', id: 'JBU212', distancia: 3000)!;
+      m.ejecutar('jetblue 212 autorizado a aterrizar');
+      giroF(m, a, 'jetblue 212', 'abandone pista vía charlie');
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      m.ejecutar('jetblue 212 continúe rodando vía charlie a posición papa 17');
+      // Retroceso aprobado sin condición con el tránsito ya encima: falta,
+      // pero el piloto no se echa encima del otro.
+      hasta(m, () => a.pos.dist(m.grafo.nodos['C_P17']!) < 80 || a.fase == Fase.estacionado, 600);
+      m.ejecutar('copa 2424 retroceso aprobado');
+      expect(hasta(m, () => s.fase == Fase.listoRodar || m.terminado, 600), isTrue);
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+    });
+
     test('retroceso luego del segundo tránsito', () {
       final m = motor();
       final s = m.crearSalida(aerolinea: cmp, puesto: 'P16', id: 'CMP2424')!;
