@@ -1,51 +1,58 @@
-// Clase con instructor: conexión directa entre dos navegadores (WebRTC con
-// PeerJS, MIT, en peerjs.min.js). Un canal de datos para el juego y voz
-// siempre abierta entre instructor y estudiante.
+// Clase con instructor: conexión directa entre navegadores (WebRTC con
+// PeerJS, MIT, en peerjs.min.js).
 //
-// La voz va en dos llamadas de un solo sentido: cada lado llama al otro con
-// su micrófono y contesta la llamada del otro sin micrófono. Así, si un lado
-// no consigue el micrófono al principio, la voz del otro sigue llegando y el
-// micrófono se puede reintentar sin cortar nada.
+// Datos: en estrella. El instructor abre la sala; el estudiante y los
+// invitados se conectan a él. El instructor reparte: lo que manda el
+// estudiante (foto del turno, frecuencia) les llega también a los invitados;
+// las órdenes del instructor van solo al estudiante; los cursores, a todos.
+//
+// Voz: entre todos. Cada uno llama a cada uno de los demás con su micrófono
+// y contesta las llamadas de los otros solo para escuchar (llamadas de un
+// solo sentido). Si un micrófono falla, se reintenta sin cortar nada.
 //
 // La señalización la hace el servidor público gratuito de PeerJS
-// (0.peerjs.com) y, si las dos redes no se ven directamente, la voz y los
-// datos pasan por los servidores TURN públicos de PeerJS.
+// (0.peerjs.com) y, si las redes no se ven directamente, la voz y los datos
+// pasan por los servidores TURN públicos de PeerJS.
 //
 // Dart lo usa desde lib/services/sala/sala_web.dart.
 (function () {
   'use strict';
   var PREFIJO = 'mdsd-sim-';
+  var SOLO_ESTUDIANTE = { orden: 1, config: 1 };
+  var DEL_ESTUDIANTE = { foto: 1, radio: 1, resultado: 1 };
 
   var s = {
-    rol: null, // 'instructor' | 'estudiante'
+    rol: null, // 'instructor' | 'estudiante' | 'invitado'
+    nombre: '',
     codigo: '',
     peer: null,
-    conn: null,
-    salida: null, // llamada con mi voz hacia el otro
-    entrada: null, // llamada con la voz del otro
-    mic: null, // MediaStream local
+    conns: {}, // id -> { conn, rol, nombre }   (los demás: solo el instructor)
+    gente: {}, // id -> { id, rol, nombre }      (todos menos yo)
+    salidas: {}, // id -> llamada con mi voz hacia esa persona
+    entradas: {}, // id -> { llamada, audio, remota, medidor }
+    otros: {}, // id -> último vozdiag de esa persona
+    mic: null,
     micId: null,
     micEstado: 'sin pedir', // sin pedir | pidiendo | listo | error
     micError: '',
-    pidiendo: null, // promesa de getUserMedia en curso
+    pidiendo: null,
     silenciado: false,
-    audio: null, // <audio> con la voz del otro
-    remota: null,
     errorSonido: '',
     cerrado: true,
     reintento: null,
     unido: false,
     alMensaje: null, // function(texto)
     alEstado: null, // function(estado, detalle)
-    // diagnóstico
-    diag: {},
-    otro: null, // lo que el otro lado reporta de sí mismo
-    tOtro: 0,
+    stats: {}, // id -> { salida, entrada }
     ctx: null,
     medidorMic: null,
-    medidorRemoto: null,
+    nivelMic: 0,
     reloj: null,
   };
+
+  function miId() {
+    return s.peer ? s.peer.id : '';
+  }
 
   function estado(e, d) {
     s.estadoActual = e;
@@ -57,15 +64,40 @@
     }
   }
 
+  function aDart(obj) {
+    if (!s.alMensaje) return;
+    try {
+      s.alMensaje(typeof obj === 'string' ? obj : JSON.stringify(obj));
+    } catch (e) {
+      console.warn('sala alMensaje', e);
+    }
+  }
+
+  function estudiante() {
+    for (var id in s.conns) if (s.conns[id].rol === 'estudiante') return s.conns[id];
+    return null;
+  }
+
+  function conectado() {
+    if (s.rol === 'instructor') {
+      var e = estudiante();
+      return !!(e && e.conn.open);
+    }
+    for (var id in s.conns) if (s.conns[id].conn.open) return true;
+    return false;
+  }
+
   function detalleVoz() {
     var partes = [];
     if (s.micEstado === 'error') partes.push('sin micrófono');
-    if (s.entrada && s.remota) partes.push('voz');
+    for (var id in s.entradas) if (s.entradas[id].remota) { partes.push('voz'); break; }
     return partes.join(', ');
   }
 
-  function avisarVoz() {
-    if (s.conn && s.conn.open) estado('conectado', detalleVoz());
+  function avisarEstado() {
+    if (s.cerrado) return;
+    if (s.rol === 'instructor') estado(conectado() ? 'conectado' : 'esperando', detalleVoz());
+    else if (conectado()) estado('conectado', detalleVoz());
   }
 
   // ------------------------------------------------------------ micrófono
@@ -153,23 +185,9 @@
 
   // ------------------------------------------------------------- sonido
 
-  function oir(remota) {
-    s.remota = remota;
-    if (!s.audio) {
-      s.audio = document.createElement('audio');
-      s.audio.autoplay = true;
-      s.audio.setAttribute('playsinline', '');
-      s.audio.style.display = 'none';
-      document.body.appendChild(s.audio);
-    }
-    s.audio.srcObject = remota;
-    s.medidorRemoto = medidor(remota);
-    sonar();
-  }
-
-  function sonar() {
-    if (!s.audio) return Promise.resolve(false);
-    var p = s.audio.play();
+  function sonar(en) {
+    if (!en || !en.audio) return Promise.resolve(false);
+    var p = en.audio.play();
     if (!p || !p.then) return Promise.resolve(true);
     return p.then(
       function () {
@@ -181,59 +199,72 @@
         s.errorSonido = 'El navegador bloqueó el sonido hasta que se toque la página.';
         document.addEventListener('pointerdown', function u() {
           document.removeEventListener('pointerdown', u);
-          sonar();
+          sonar(en);
         });
         return false;
       }
     );
   }
 
-  // ------------------------------------------------------------ llamadas
-
-  function otroId() {
-    if (s.rol === 'estudiante') return PREFIJO + s.codigo;
-    return s.conn ? s.conn.peer : null;
+  function sonarTodo() {
+    for (var id in s.entradas) sonar(s.entradas[id]);
   }
 
-  /// Mi voz hacia el otro.
-  function llamar() {
-    if (s.cerrado || !s.peer) return;
-    if (!otroId()) return;
+  // ------------------------------------------------------------ llamadas
+
+  /// Mi voz hacia una persona.
+  function llamar(id) {
+    if (s.cerrado || !s.peer || !id || id === miId()) return;
     pedirMic()
       .then(function (m) {
-        var destino = otroId();
-        if (s.cerrado || !s.peer || !destino) return;
-        if (s.salida) {
-          try { s.salida.close(); } catch (e) {}
+        if (s.cerrado || !s.peer || !s.gente[id]) return;
+        var vieja = s.salidas[id];
+        if (vieja) {
+          try { vieja.close(); } catch (e) {}
         }
-        var c = s.peer.call(destino, m, { metadata: { tipo: 'voz', de: s.rol } });
+        var c = s.peer.call(id, m, { metadata: { tipo: 'voz', de: s.rol } });
         if (!c) return;
-        s.salida = c;
+        s.salidas[id] = c;
         c.on('close', function () {
-          if (s.salida === c) s.salida = null;
+          if (s.salidas[id] === c) delete s.salidas[id];
         });
         c.on('error', function (e) {
           console.warn('sala voz salida', e);
         });
-        avisarVoz();
+        avisarEstado();
       })
       .catch(function () {
-        avisarVoz();
+        avisarEstado();
       });
   }
 
-  /// La voz del otro: se contesta sin micrófono (solo escuchar).
+  /// La voz de otra persona: se contesta sin micrófono (solo escuchar).
   function contestar(c) {
-    if (s.entrada && s.entrada !== c) {
-      try { s.entrada.close(); } catch (e) {}
+    var id = c.peer;
+    var vieja = s.entradas[id];
+    if (vieja && vieja.llamada !== c) {
+      try { vieja.llamada.close(); } catch (e) {}
     }
-    s.entrada = c;
+    var en = vieja && vieja.audio ? vieja : { audio: null };
+    en.llamada = c;
+    en.remota = null;
+    s.entradas[id] = en;
     c.on('stream', function (remota) {
-      oir(remota);
-      avisarVoz();
+      en.remota = remota;
+      if (!en.audio) {
+        en.audio = document.createElement('audio');
+        en.audio.autoplay = true;
+        en.audio.setAttribute('playsinline', '');
+        en.audio.style.display = 'none';
+        document.body.appendChild(en.audio);
+      }
+      en.audio.srcObject = remota;
+      en.medidor = medidor(remota);
+      sonar(en);
+      avisarEstado();
     });
     c.on('close', function () {
-      if (s.entrada === c) s.entrada = null;
+      if (s.entradas[id] && s.entradas[id].llamada === c) quitarEntrada(id);
     });
     c.on('error', function (e) {
       console.warn('sala voz entrada', e);
@@ -241,46 +272,174 @@
     c.answer();
   }
 
+  function quitarEntrada(id) {
+    var en = s.entradas[id];
+    if (!en) return;
+    try { if (en.llamada) en.llamada.close(); } catch (e) {}
+    if (en.audio) {
+      en.audio.srcObject = null;
+      en.audio.remove();
+    }
+    delete s.entradas[id];
+  }
+
+  function quitarPersona(id) {
+    var c = s.salidas[id];
+    if (c) {
+      try { c.close(); } catch (e) {}
+      delete s.salidas[id];
+    }
+    quitarEntrada(id);
+    delete s.otros[id];
+    delete s.stats[id];
+  }
+
+  /// Nueva lista de la sala: llamo a los nuevos y suelto a los que se fueron.
+  function ponerGente(lista) {
+    var nueva = {};
+    lista.forEach(function (p) {
+      if (p.id && p.id !== miId()) nueva[p.id] = p;
+    });
+    for (var id in s.gente) if (!nueva[id]) quitarPersona(id);
+    var antes = s.gente;
+    s.gente = nueva;
+    for (var id2 in nueva) if (!antes[id2] || !s.salidas[id2]) llamar(id2);
+    aDart({ t: 'gente', yo: miId(), lista: lista });
+  }
+
   // ------------------------------------------------------------- datos
 
-  function usarConexion(c) {
-    if (s.conn && s.conn !== c) {
-      try { s.conn.close(); } catch (e) {}
+  /// Lista de la sala (la arma el instructor y se la manda a todos).
+  function listaSala() {
+    var l = [{ id: miId(), rol: 'instructor', nombre: s.nombre }];
+    for (var id in s.conns) {
+      var c = s.conns[id];
+      if (c.conn.open) l.push({ id: id, rol: c.rol, nombre: c.nombre });
     }
-    s.conn = c;
+    return l;
+  }
+
+  function repartirGente() {
+    var l = listaSala();
+    var texto = JSON.stringify({ t: 'gente', lista: l });
+    for (var id in s.conns) mandar(s.conns[id].conn, texto);
+    ponerGente(l);
+  }
+
+  function mandar(conn, texto) {
+    if (!conn || !conn.open) return false;
+    try {
+      conn.send(texto);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// El instructor reparte un mensaje a todos menos a quien lo mandó.
+  function repartir(texto, excepto, soloInvitados) {
+    for (var id in s.conns) {
+      if (id === excepto) continue;
+      if (soloInvitados && s.conns[id].rol !== 'invitado') continue;
+      mandar(s.conns[id].conn, texto);
+    }
+  }
+
+  function recibir(c, texto) {
+    var j;
+    try {
+      j = JSON.parse(texto);
+    } catch (e) {
+      return;
+    }
+    var t = j && j.t;
+    if (t === 'vozdiag') {
+      j.de = c.peer === undefined ? j.de : s.rol === 'instructor' ? c.peer : j.de;
+      if (j.de && j.de !== miId()) s.otros[j.de] = { datos: j, t: Date.now() };
+      if (s.rol === 'instructor') repartir(JSON.stringify(j), c.peer);
+      return;
+    }
+    if (t === 'gente' && s.rol !== 'instructor') {
+      ponerGente(j.lista || []);
+      return;
+    }
+    if (t === 'cursor') {
+      if (s.rol === 'instructor') {
+        var quien = s.conns[c.peer];
+        j.de = c.peer;
+        j.nombre = quien ? quien.nombre : '';
+        j.rol = quien ? quien.rol : '';
+        repartir(JSON.stringify(j), c.peer);
+      }
+      aDart(j);
+      return;
+    }
+    if (s.rol === 'instructor') {
+      var de = s.conns[c.peer];
+      if (!de || de.rol !== 'estudiante') return; // los invitados solo mandan cursores
+      if (DEL_ESTUDIANTE[t]) repartir(texto, c.peer, true);
+    }
+    aDart(texto);
+  }
+
+  function usarConexion(c, rol, nombre) {
+    var id = c.peer;
+    if (s.rol === 'instructor') {
+      // Un estudiante nuevo reemplaza al anterior (por ejemplo, al reconectar).
+      if (rol === 'estudiante') {
+        for (var otro in s.conns) {
+          if (otro !== id && s.conns[otro].rol === 'estudiante') {
+            try { s.conns[otro].conn.close(); } catch (e) {}
+          }
+        }
+      }
+      var viejo = s.conns[id];
+      if (viejo && viejo.conn !== c) {
+        try { viejo.conn.close(); } catch (e) {}
+      }
+    } else {
+      for (var k in s.conns) {
+        if (s.conns[k].conn !== c) {
+          try { s.conns[k].conn.close(); } catch (e) {}
+        }
+      }
+      s.conns = {};
+    }
+    s.conns[id] = { conn: c, rol: rol, nombre: nombre };
     c.on('open', function () {
       s.unido = true;
-      avisarVoz();
-      llamar(); // cada lado manda su voz
+      if (s.rol === 'instructor') repartirGente();
+      avisarEstado();
     });
     c.on('data', function (d) {
-      if (s.conn !== c) return;
-      var t = typeof d === 'string' ? d : JSON.stringify(d);
-      if (t.indexOf('{"t":"vozdiag"') === 0) {
-        try {
-          s.otro = JSON.parse(t);
-          s.tOtro = Date.now();
-        } catch (e) {}
-        return;
-      }
-      if (s.alMensaje) s.alMensaje(t);
+      if (!s.conns[id] || s.conns[id].conn !== c) return;
+      recibir(c, typeof d === 'string' ? d : JSON.stringify(d));
     });
     c.on('close', function () {
-      if (s.conn !== c) return;
-      s.conn = null;
-      s.otro = null;
-      if (s.salida) { try { s.salida.close(); } catch (e) {} s.salida = null; }
+      if (!s.conns[id] || s.conns[id].conn !== c) return;
+      delete s.conns[id];
       if (s.cerrado) return;
-      if (s.rol === 'estudiante') {
+      if (s.rol === 'instructor') {
+        quitarPersona(id);
+        repartirGente();
+        if (rol === 'estudiante') estado('esperando', 'El estudiante se desconectó.');
+        aDart({ t: 'cursor', de: id, x: null, y: null });
+      } else {
+        for (var p in s.gente) quitarPersona(p);
+        s.gente = {};
         estado('reconectando', 'Se perdió la conexión con el instructor.');
         reintentar();
-      } else {
-        estado('esperando', 'El estudiante se desconectó.');
       }
     });
     c.on('error', function (e) {
       console.warn('sala datos', e);
     });
+  }
+
+  function conectarAlInstructor() {
+    var c = s.peer.connect(PREFIJO + s.codigo, { reliable: true, serialization: 'json', metadata: { rol: s.rol, nombre: s.nombre } });
+    usarConexion(c, 'instructor', '');
+    return c;
   }
 
   function reintentar() {
@@ -289,7 +448,7 @@
       s.reintento = null;
       if (s.cerrado || !s.peer) return;
       if (s.peer.disconnected) s.peer.reconnect();
-      usarConexion(s.peer.connect(PREFIJO + s.codigo, { reliable: true, serialization: 'json' }));
+      conectarAlInstructor();
     }, 3000);
   }
 
@@ -298,39 +457,43 @@
   function statsDe(llamada, tipo) {
     var pc = llamada && llamada.peerConnection;
     if (!pc || !pc.getStats) return Promise.resolve(null);
-    return pc.getStats().then(function (r) {
-      var o = { ice: pc.iceConnectionState, bytes: 0, ruta: '' };
-      var pares = {};
-      var elegido = null;
-      r.forEach(function (x) {
-        if (x.type === tipo && (x.kind === 'audio' || x.mediaType === 'audio')) o.bytes += tipo === 'outbound-rtp' ? x.bytesSent || 0 : x.bytesReceived || 0;
-        if (x.type === 'transport' && x.selectedCandidatePairId) elegido = x.selectedCandidatePairId;
-        if (x.type === 'candidate-pair') pares[x.id] = x;
-      });
-      var par = elegido ? pares[elegido] : null;
-      if (!par) {
-        for (var k in pares) if (pares[k].nominated && pares[k].state === 'succeeded') par = pares[k];
-      }
-      if (par) {
+    return pc
+      .getStats()
+      .then(function (r) {
+        var o = { ice: pc.iceConnectionState, bytes: 0, ruta: '' };
+        var pares = {};
+        var elegido = null;
         r.forEach(function (x) {
-          if (x.id === par.localCandidateId || x.id === par.remoteCandidateId) {
-            if (x.candidateType === 'relay') o.ruta = 'relay';
-            else if (!o.ruta) o.ruta = 'directa';
-          }
+          if (x.type === tipo && (x.kind === 'audio' || x.mediaType === 'audio')) o.bytes += tipo === 'outbound-rtp' ? x.bytesSent || 0 : x.bytesReceived || 0;
+          if (x.type === 'transport' && x.selectedCandidatePairId) elegido = x.selectedCandidatePairId;
+          if (x.type === 'candidate-pair') pares[x.id] = x;
         });
-      }
-      return o;
-    }).catch(function () {
-      return null;
-    });
+        var par = elegido ? pares[elegido] : null;
+        if (!par) {
+          for (var k in pares) if (pares[k].nominated && pares[k].state === 'succeeded') par = pares[k];
+        }
+        if (par) {
+          r.forEach(function (x) {
+            if (x.id === par.localCandidateId || x.id === par.remoteCandidateId) {
+              if (x.candidateType === 'relay') o.ruta = 'relay';
+              else if (!o.ruta) o.ruta = 'directa';
+            }
+          });
+        }
+        return o;
+      })
+      .catch(function () {
+        return null;
+      });
   }
 
   function medir() {
-    var d = s.diag;
-    d.nivelMic = s.medidorMic ? s.medidorMic() : 0;
-    d.nivelOtro = s.medidorRemoto ? s.medidorRemoto() : 0;
-    // El nivel más alto del último segundo (para el otro lado).
-    d.picoOtro = Math.max((d.picoOtro || 0) * 0.85, d.nivelOtro);
+    s.nivelMic = s.medidorMic ? s.medidorMic() : 0;
+    for (var id in s.entradas) {
+      var en = s.entradas[id];
+      en.nivel = en.medidor ? en.medidor() : 0;
+      en.pico = Math.max((en.pico || 0) * 0.85, en.nivel);
+    }
   }
 
   var tStats = 0;
@@ -339,32 +502,37 @@
     medir();
     if (Date.now() - tStats < 1000) return;
     tStats = Date.now();
-    Promise.all([statsDe(s.salida, 'outbound-rtp'), statsDe(s.entrada, 'inbound-rtp')]).then(function (r) {
-      var d = s.diag;
-      var antesS = d.salida, antesE = d.entrada;
-      d.salida = r[0];
-      d.entrada = r[1];
-      // ¿siguen creciendo los bytes? (hay voz pasando)
-      if (d.salida) d.salida.fluye = !!(antesS && d.salida.bytes > antesS.bytes);
-      if (d.entrada) d.entrada.fluye = !!(antesE && d.entrada.bytes > antesE.bytes);
-      // Le cuento al otro cómo me llega su voz (para su diagnóstico).
-      if (s.conn && s.conn.open) {
-        try {
-          s.conn.send(
-            JSON.stringify({
-              t: 'vozdiag',
-              micEstado: s.micEstado,
-              micError: s.micError,
-              silenciado: s.silenciado,
-              enviando: !!(d.salida && d.salida.fluye),
-              recibiendo: !!(d.entrada && d.entrada.fluye),
-              nivelQueMeLlega: Math.round((d.picoOtro || 0) * 100) / 100,
-              sonando: !!(s.audio && !s.audio.paused && s.remota),
-              errorSonido: s.errorSonido,
-            })
-          );
-        } catch (e) {}
-      }
+    var ids = Object.keys(s.gente);
+    Promise.all(
+      ids.map(function (id) {
+        return Promise.all([statsDe(s.salidas[id], 'outbound-rtp'), statsDe(s.entradas[id] && s.entradas[id].llamada, 'inbound-rtp')]);
+      })
+    ).then(function (res) {
+      var recibo = {};
+      ids.forEach(function (id, i) {
+        var antes = s.stats[id] || {};
+        var ahora = { salida: res[i][0], entrada: res[i][1] };
+        if (ahora.salida) ahora.salida.fluye = !!(antes.salida && ahora.salida.bytes > antes.salida.bytes);
+        if (ahora.entrada) ahora.entrada.fluye = !!(antes.entrada && ahora.entrada.bytes > antes.entrada.bytes);
+        s.stats[id] = ahora;
+        var en = s.entradas[id];
+        recibo[id] = {
+          recibiendo: !!(ahora.entrada && ahora.entrada.fluye),
+          sonando: !!(en && en.audio && !en.audio.paused && en.remota),
+          nivel: Math.round(((en && en.pico) || 0) * 100) / 100,
+        };
+      });
+      // Le cuento a la sala cómo me llega la voz de cada uno (para sus diagnósticos).
+      var texto = JSON.stringify({
+        t: 'vozdiag',
+        de: miId(),
+        micEstado: s.micEstado,
+        micError: s.micError,
+        silenciado: s.silenciado,
+        errorSonido: s.errorSonido,
+        recibo: recibo,
+      });
+      for (var c in s.conns) mandar(s.conns[c].conn, texto);
     });
   }
 
@@ -401,7 +569,7 @@
       alAbrir();
     });
     p.on('disconnected', function () {
-      // Perdió el servidor de señalización; la conexión directa puede seguir.
+      // Perdió el servidor de señalización; las conexiones directas pueden seguir.
       if (!s.cerrado && !p.destroyed) setTimeout(function () { if (!s.cerrado && !p.destroyed) p.reconnect(); }, 2000);
     });
     p.on('call', contestar);
@@ -412,7 +580,7 @@
         return;
       }
       if (tipo === 'peer-unavailable') {
-        if (s.rol === 'estudiante' && s.unido) {
+        if (s.rol !== 'instructor' && s.unido && !conectado()) {
           estado('reconectando', 'No se encuentra la sala ' + s.codigo + '. ¿El instructor la cerró?');
           reintentar();
         }
@@ -422,14 +590,17 @@
     });
   }
 
-  function empezar(rol, codigo, micId) {
+  function empezar(rol, codigo, micId, nombre) {
     s.rol = rol;
     s.codigo = codigo;
     s.micId = micId || null;
+    s.nombre = String(nombre || '').slice(0, 24) || (rol === 'instructor' ? 'Instructor' : rol === 'estudiante' ? 'Estudiante' : 'Invitado');
     s.cerrado = false;
     s.unido = false;
-    s.diag = {};
-    s.otro = null;
+    s.conns = {};
+    s.gente = {};
+    s.otros = {};
+    s.stats = {};
     arrancarReloj();
     estado('conectando', '');
   }
@@ -441,9 +612,9 @@
 
     /// Instructor: abre la sala con ese código. Resuelve 'ok' o rechaza con
     /// 'ocupado' (código en uso) u otro motivo.
-    crear: function (codigo, micId) {
+    crear: function (codigo, micId, nombre) {
       this.cerrar();
-      empezar('instructor', codigo, micId);
+      empezar('instructor', codigo, micId, nombre);
       return new Promise(function (ok, mal) {
         var p;
         try {
@@ -467,15 +638,17 @@
           }
         );
         p.on('connection', function (c) {
-          usarConexion(c);
+          var md = c.metadata || {};
+          var rol = md.rol === 'invitado' ? 'invitado' : 'estudiante';
+          usarConexion(c, rol, String(md.nombre || '').slice(0, 24) || (rol === 'invitado' ? 'Invitado' : 'Estudiante'));
         });
       });
     },
 
-    /// Estudiante: entra a la sala del instructor.
-    unir: function (codigo, micId) {
+    /// Estudiante o invitado: entra a la sala del instructor.
+    unir: function (codigo, micId, nombre, rol) {
       this.cerrar();
-      empezar('estudiante', codigo, micId);
+      empezar(rol === 'invitado' ? 'invitado' : 'estudiante', codigo, micId, nombre);
       return new Promise(function (ok, mal) {
         var p;
         try {
@@ -490,8 +663,7 @@
           p,
           function () {
             pedirMic().catch(function () {});
-            var c = p.connect(PREFIJO + codigo, { reliable: true, serialization: 'json' });
-            usarConexion(c);
+            var c = conectarAlInstructor();
             c.on('open', function () {
               if (!listo) { listo = true; ok('ok'); }
             });
@@ -517,14 +689,30 @@
       });
     },
 
+    /// Manda un mensaje. El instructor lo reparte: órdenes y configuración
+    /// solo al estudiante; lo demás a todos.
     enviar: function (texto) {
-      if (!s.conn || !s.conn.open) return false;
-      try {
-        s.conn.send(texto);
-        return true;
-      } catch (e) {
-        return false;
+      var t = '';
+      try { t = JSON.parse(texto).t; } catch (e) {}
+      if (s.rol !== 'instructor') {
+        var ok = false;
+        for (var id in s.conns) ok = mandar(s.conns[id].conn, texto) || ok;
+        return ok;
       }
+      if (t === 'cursor') {
+        var j = JSON.parse(texto);
+        j.de = miId();
+        j.nombre = s.nombre;
+        j.rol = 'instructor';
+        texto = JSON.stringify(j);
+      }
+      if (SOLO_ESTUDIANTE[t]) {
+        var e = estudiante();
+        return e ? mandar(e.conn, texto) : false;
+      }
+      var alguno = false;
+      for (var k in s.conns) alguno = mandar(s.conns[k].conn, texto) || alguno;
+      return alguno;
     },
 
     /// Apaga o prende el micrófono del chat de voz.
@@ -533,52 +721,74 @@
       if (s.mic) s.mic.getAudioTracks().forEach(function (t) { t.enabled = !s.silenciado; });
     },
 
-    /// Volumen de la voz del otro (0 a 1).
+    /// Volumen de la voz de los demás (0 a 1).
     volumen: function (v) {
-      if (s.audio) s.audio.volume = Math.max(0, Math.min(1, v));
+      for (var id in s.entradas) if (s.entradas[id].audio) s.entradas[id].audio.volume = Math.max(0, Math.min(1, v));
     },
 
-    /// Vuelve a pedir el micrófono y a mandar mi voz; también reactiva el sonido.
+    /// Vuelve a pedir el micrófono y a mandar mi voz a todos; también reactiva el sonido.
     reintentarVoz: function () {
       contexto();
-      sonar();
-      if (s.salida) { try { s.salida.close(); } catch (e) {} s.salida = null; }
+      sonarTodo();
+      for (var id in s.salidas) {
+        try { s.salidas[id].close(); } catch (e) {}
+      }
+      s.salidas = {};
       if (s.mic) s.mic.getTracks().forEach(function (t) { t.stop(); });
       s.mic = null;
       s.medidorMic = null;
-      if (s.conn && s.conn.open) llamar();
-      else pedirMic().catch(function () {});
+      var hay = false;
+      for (var p in s.gente) {
+        hay = true;
+        llamar(p);
+      }
+      if (!hay) pedirMic().catch(function () {});
     },
 
-    /// Intenta que suene la voz del otro (tras un clic del usuario).
+    /// Intenta que suene la voz de los demás (tras un clic del usuario).
     activarSonido: function () {
       contexto();
-      return sonar();
+      sonarTodo();
     },
 
     /// Estado de la voz para el panel de diagnóstico (texto JSON).
     diagnostico: function () {
       contexto();
       medir();
-      var d = s.diag;
       var track = s.mic ? s.mic.getAudioTracks()[0] : null;
-      var otro = s.otro && Date.now() - s.tOtro < 5000 ? s.otro : null;
+      var yo = miId();
+      var gente = [];
+      for (var id in s.gente) {
+        var p = s.gente[id];
+        var st = s.stats[id] || {};
+        var en = s.entradas[id];
+        var o = s.otros[id] && Date.now() - s.otros[id].t < 5000 ? s.otros[id].datos : null;
+        var meOye = o && o.recibo ? o.recibo[yo] : null;
+        gente.push({
+          id: id,
+          nombre: p.nombre,
+          rol: p.rol,
+          salida: st.salida || null,
+          entrada: st.entrada || null,
+          nivel: en ? en.nivel || 0 : 0,
+          sonando: !!(en && en.audio && !en.audio.paused && en.remota),
+          meOye: meOye || null,
+          suMic: o ? o.micEstado : null,
+          suSilencio: o ? !!o.silenciado : false,
+        });
+      }
       return JSON.stringify({
         rol: s.rol,
         estado: s.estadoActual || 'cerrado',
-        datos: !!(s.conn && s.conn.open),
+        datos: conectado() || (s.rol === 'instructor' && Object.keys(s.conns).length > 0),
         micEstado: s.micEstado,
         micError: s.micError,
         micNombre: track ? track.label : '',
         micViva: !!(track && track.readyState === 'live'),
         silenciado: s.silenciado,
-        nivelMic: d.nivelMic || 0,
-        salida: d.salida || null,
-        entrada: d.entrada || null,
-        nivelOtro: d.nivelOtro || 0,
-        sonando: !!(s.audio && !s.audio.paused && s.remota),
+        nivelMic: s.nivelMic || 0,
         errorSonido: s.errorSonido,
-        otro: otro,
+        gente: gente,
       });
     },
 
@@ -586,14 +796,18 @@
       s.cerrado = true;
       if (s.reintento) { clearTimeout(s.reintento); s.reintento = null; }
       if (s.reloj) { clearInterval(s.reloj); s.reloj = null; }
-      try { if (s.salida) s.salida.close(); } catch (e) {}
-      try { if (s.entrada) s.entrada.close(); } catch (e) {}
-      try { if (s.conn) s.conn.close(); } catch (e) {}
-      try { if (s.peer) s.peer.destroy(); } catch (e) {}
+      for (var id in s.gente) quitarPersona(id);
+      for (var e in s.entradas) quitarEntrada(e);
+      for (var c in s.conns) {
+        try { s.conns[c].conn.close(); } catch (err) {}
+      }
+      try { if (s.peer) s.peer.destroy(); } catch (err) {}
       if (s.mic) s.mic.getTracks().forEach(function (t) { t.stop(); });
-      if (s.audio) { s.audio.srcObject = null; }
-      s.salida = s.entrada = s.conn = s.peer = s.mic = s.remota = null;
-      s.medidorMic = s.medidorRemoto = null;
+      s.conns = {};
+      s.gente = {};
+      s.salidas = {};
+      s.peer = s.mic = null;
+      s.medidorMic = null;
       s.micEstado = 'sin pedir';
       s.micError = '';
       if (s.rol) estado('cerrado', '');

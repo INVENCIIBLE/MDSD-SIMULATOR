@@ -1,16 +1,22 @@
 // Panel del instructor de la clase: abre la sala, ve el turno del estudiante
 // en su mapa y lo maneja (llegadas, salidas, puestos, posiciones ocupadas).
+// La misma pantalla sirve al invitado: ve el mapa y la frecuencia, habla con
+// todos y no maneja nada.
 
 part of 'torre_screen.dart';
 
 class InstructorScreen extends StatefulWidget {
   final String? micId;
+  final String nombre;
+
+  /// Si no es null, se entra como invitado a esa sala (solo mirar y hablar).
+  final String? invitadoCodigo;
 
   /// Para pruebas: sala ya abierta con este código, sin red.
   final String? codigoPrueba;
   final void Function(String texto)? enviarPrueba;
   final Stream<String>? entradaPrueba;
-  const InstructorScreen({super.key, this.micId, this.codigoPrueba, this.enviarPrueba, this.entradaPrueba});
+  const InstructorScreen({super.key, this.micId, this.nombre = '', this.invitadoCodigo, this.codigoPrueba, this.enviarPrueba, this.entradaPrueba});
 
   @override
   State<InstructorScreen> createState() => _InstructorScreenState();
@@ -26,6 +32,9 @@ class _InstructorScreenState extends State<InstructorScreen> {
   bool silenciado = false;
   bool oirPilotos = true;
   late final VozTorre voz;
+  bool get invitado => widget.invitadoCodigo != null;
+  final _Cursores cursores = _Cursores();
+  List<Map<String, dynamic>> gente = []; // quiénes están en la sala
 
   // Turno del estudiante
   FotoClase? foto;
@@ -56,6 +65,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
         if (mounted) setState(() {});
       };
     voz.iniciar();
+    if (invitado) _unirInvitado();
     if (widget.codigoPrueba != null) {
       codigo = widget.codigoPrueba;
       estado = 'conectado';
@@ -93,7 +103,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
     String c = '';
     for (var i = 0; i < 4; i++) {
       c = codigoSalaNuevo();
-      error = await salaCrear(c, micId: widget.micId);
+      error = await salaCrear(c, micId: widget.micId, nombre: widget.nombre.isEmpty ? 'Instructor' : widget.nombre);
       if (error != 'ocupado') break;
     }
     if (!mounted) return;
@@ -104,6 +114,15 @@ class _InstructorScreenState extends State<InstructorScreen> {
     });
   }
 
+  Future<void> _unirInvitado() async {
+    codigo = widget.invitadoCodigo;
+    estado = 'conectando';
+    salaEscuchar(alEstado: _alEstado, alMensaje: _alMensaje);
+    final error = await salaUnir(widget.invitadoCodigo!, micId: widget.micId, nombre: widget.nombre, rol: 'invitado');
+    if (!mounted) return;
+    if (error != null) setState(() => aviso = error);
+  }
+
   void _alEstado(String e, String d) {
     if (!mounted) return;
     final antes = estado;
@@ -111,7 +130,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
       estado = e;
       detalle = d;
     });
-    if (e == 'conectado' && antes != 'conectado') _mandarConfig();
+    if (!invitado && e == 'conectado' && antes != 'conectado') _mandarConfig();
   }
 
   void _mandarConfig() => _enviar(jsonEncode({'t': 'config', 'pista': pista}));
@@ -132,7 +151,16 @@ class _InstructorScreenState extends State<InstructorScreen> {
     }
     switch (j['t']) {
       case 'hola':
-        _mandarConfig();
+        if (!invitado) _mandarConfig();
+      case 'cursor':
+        setState(() => cursores.recibir(j));
+      case 'cursores':
+        setState(() => cursores.visibles = j['v'] != false);
+      case 'gente':
+        final nueva = [for (final p in (j['lista'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)];
+        // A quien entra le llega si los cursores están prendidos.
+        if (!invitado && nueva.length != gente.length) _enviar(jsonEncode({'t': 'cursores', 'v': cursores.visibles}));
+        setState(() => gente = nueva);
       case 'foto':
         final f = FotoClase.deJson(j);
         if (espejo == null || espejo!.enUso.nombre != f.pista) {
@@ -241,7 +269,9 @@ class _InstructorScreenState extends State<InstructorScreen> {
             SelectableText(codigo ?? '', style: const TextStyle(color: Colors.white, fontSize: 54, fontWeight: FontWeight.w800, letterSpacing: 10)),
             const SizedBox(height: 8),
             Text(
-              estado == 'conectado' ? 'Estudiante conectado. Empezando su turno…' : 'Esperando al estudiante. Debe escribir este código en «Clase con instructor».',
+              invitado
+                  ? (estado == 'conectado' ? 'Conectado. Esperando el turno del estudiante…' : 'Entrando a la sala…')
+                  : (estado == 'conectado' ? 'Estudiante conectado. Empezando su turno…' : 'Esperando al estudiante. Debe escribir este código en «Clase con instructor».'),
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white70, fontSize: 14),
             ),
@@ -268,7 +298,9 @@ class _InstructorScreenState extends State<InstructorScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(color: ok ? const Color(0xFF1B5E20) : const Color(0xFF8D6E00), borderRadius: BorderRadius.circular(10)),
           child: Text(
-            'Sala $codigo · ${ok ? (detalle == 'voz' ? 'estudiante conectado, voz activa' : 'estudiante conectado${detalle.isNotEmpty ? ' ($detalle)' : ''}') : (estado == 'esperando' ? 'esperando estudiante' : estado)}',
+            invitado
+                ? 'Invitado en sala $codigo · ${ok ? 'conectado' : estado}${gente.length > 1 ? ' · ${gente.length} personas' : ''}'
+                : 'Sala $codigo${gente.length > 2 ? ' (${gente.length} personas)' : ''} · ${ok ? (detalle == 'voz' ? 'estudiante conectado, voz activa' : 'estudiante conectado${detalle.isNotEmpty ? ' ($detalle)' : ''}') : (estado == 'esperando' ? 'esperando estudiante' : estado)}',
             style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
           ),
         ),
@@ -278,15 +310,27 @@ class _InstructorScreenState extends State<InstructorScreen> {
           dato('Pista', f.pista),
           dato('Viento', '${f.vientoDir.toString().padLeft(3, '0')}°/${f.vientoVel} kt'),
           dato('Hora', '${f.hora.substring(0, 2)}:${f.hora.substring(2)}'),
-          IconButton(
-            key: const Key('pausaInstructor'),
-            visualDensity: VisualDensity.compact,
-            tooltip: f.pausa ? 'Reanudar el turno' : 'Pausar el turno',
-            onPressed: () => _orden('pausa', {'v': !f.pausa}),
-            icon: Icon(f.pausa ? Icons.play_arrow : Icons.pause, color: Colors.white),
-          ),
+          if (!invitado)
+            IconButton(
+              key: const Key('pausaInstructor'),
+              visualDensity: VisualDensity.compact,
+              tooltip: f.pausa ? 'Reanudar el turno' : 'Pausar el turno',
+              onPressed: () => _orden('pausa', {'v': !f.pausa}),
+              icon: Icon(f.pausa ? Icons.play_arrow : Icons.pause, color: Colors.white),
+            ),
         ],
         _botonDiagnostico(context),
+        if (!invitado)
+          IconButton(
+            key: const Key('cursoresInstructor'),
+            visualDensity: VisualDensity.compact,
+            tooltip: cursores.visibles ? 'Apagar los cursores de todos' : 'Mostrar los cursores de todos',
+            onPressed: () {
+              setState(() => cursores.visibles = !cursores.visibles);
+              _enviar(jsonEncode({'t': 'cursores', 'v': cursores.visibles}));
+            },
+            icon: Icon(cursores.visibles ? Icons.near_me : Icons.near_me_disabled, color: cursores.visibles ? Colors.white : Colors.white54),
+          ),
         IconButton(
           visualDensity: VisualDensity.compact,
           tooltip: silenciado ? 'Activar mi micrófono' : 'Silenciar mi micrófono',
@@ -304,7 +348,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
         ),
         IconButton(
           visualDensity: VisualDensity.compact,
-          tooltip: 'Cerrar la sala',
+          tooltip: invitado ? 'Salir de la sala' : 'Cerrar la sala',
           onPressed: () => Navigator.of(context).pop(),
           icon: const Icon(Icons.logout, color: Colors.white),
         ),
@@ -313,6 +357,31 @@ class _InstructorScreenState extends State<InstructorScreen> {
   }
 
   // ---------------------------------------------------------------- panel
+
+  Widget _seccionGente() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _Titulo('En la sala (${gente.length})'),
+      if (gente.isEmpty) const Text('Solo usted por ahora.', style: TextStyle(color: Colors.white38, fontSize: 13)),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final p in gente)
+          Chip(
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(
+              p['rol'] == 'instructor' ? Icons.school : (p['rol'] == 'estudiante' ? Icons.headset_mic : Icons.visibility),
+              size: 16,
+              color: _colorRol('${p['rol']}'),
+            ),
+            label: Text('${p['nombre']}', style: const TextStyle(fontSize: 12.5)),
+          ),
+      ]),
+      if (!invitado)
+        const Padding(
+          padding: EdgeInsets.only(top: 4),
+          child: Text('Para invitar a alguien más: que escriba el código y pulse «Entrar como invitado». Ve el mapa y habla con todos.',
+              style: TextStyle(color: Colors.white38, fontSize: 12)),
+        ),
+    ]);
+  }
 
   Widget _panel() {
     final f = foto;
@@ -329,7 +398,11 @@ class _InstructorScreenState extends State<InstructorScreen> {
               InkWell(onTap: () => setState(() => aviso = ''), child: const Icon(Icons.close, size: 16, color: Colors.white54)),
             ]),
           ),
-        if (f == null)
+        _seccionGente(),
+        const SizedBox(height: 14),
+        if (invitado)
+          _seccionRadio()
+        else if (f == null)
           const Text('Cuando el estudiante entre, aquí maneja el ejercicio.', style: TextStyle(color: Colors.white54))
         else ...[
           _seccionLlegada(f),
@@ -673,6 +746,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
             ),
           ),
         ),
+        _capaCursores(cursores: cursores, tam: tam, k: base * zoom, giro: giro + giroBase, centro: centro, enviar: _enviar),
         Positioned(
           right: 6,
           bottom: 4,

@@ -87,7 +87,10 @@ Cuando el analizador local no reconoce el avión o la instrucción de una frase 
 - El turno corre en el navegador del estudiante. Cada medio segundo le manda al instructor una foto (aviones, tiras, puntos) y todas las líneas de la frecuencia; el instructor las ve en su mapa y, si quiere, oye a los pilotos.
 - Desde su panel el instructor: pone llegadas en final (aerolínea, distancia, puesto o «sin puesto»), asigna o cambia el puesto de cada llegada, decide qué avión estacionado llama para salir, llena o vacía posiciones (una a una o todas), pausa y reinicia el turno.
 - Llegada sin puesto: Operaciones contesta «aún no tiene posición asignada» hasta que el instructor se lo dé.
-- Chat de voz siempre abierto entre los dos (WebRTC). Solo con ESPACIO pulsado el estudiante le habla a las aeronaves; el instructor lo oye siempre. Usen audífonos.
+- Chat de voz siempre abierto entre todos los de la sala (WebRTC). Solo con ESPACIO pulsado el estudiante le habla a las aeronaves; el instructor lo oye siempre. Usen audífonos.
+- Invitados: con el mismo código y «Entrar como invitado» entra cualquier cantidad de personas más. Ven el mapa y la frecuencia como el instructor, hablan y oyen a todos, pero no dan órdenes. Cada uno pone su nombre en el menú.
+- Cursores: cada uno ve el puntero de los demás sobre el mapa, con su nombre (ámbar el instructor, celeste el estudiante, rosado los invitados). El instructor los apaga o prende para todos con el botón de la flecha.
+- La sala es una estrella: todos se conectan al instructor y él reparte los datos; la voz va directa entre cada par. Con muchas personas la voz pesa más (cada uno manda su micrófono a todos).
 - Conexión: `web/sala.js` con PeerJS (`web/peerjs.min.js`, MIT). Señalización por el servidor público gratuito de PeerJS y, si las redes no se ven, sus servidores TURN públicos. No usa el Worker. Para probar en local: `?peerhost=127.0.0.1:9000` con un servidor `peer` propio.
 - Código: `lib/juego/torre/clase.dart` (foto y órdenes), `lib/screens/juego/instructor_screen.dart` (panel), `lib/services/sala/` (puente con JS).
 
