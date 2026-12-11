@@ -53,6 +53,23 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!-- Quita el service worker viejo de Flutter (guardaba versiones anteriores). -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        if (!rs.length) return;
+        Promise.all(rs.map(function (r) { return r.unregister(); }))
+          .then(function () { return window.caches ? caches.keys() : []; })
+          .then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
+          .then(function () {
+            if (!sessionStorage.getItem('swLimpio')) {
+              sessionStorage.setItem('swLimpio', '1');
+              location.reload();
+            }
+          });
+      });
+    }
+  </script>
   <!-- Clase con instructor: conexión directa entre navegadores (PeerJS, MIT). -->
   <script src="peerjs.min.js"></script>
   <script src="sala.js"></script>
