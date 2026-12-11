@@ -208,6 +208,7 @@ class Orden {
   final String? sigueDesde; // «siga tránsito retrocedido desde P-16» -> P16
   final int? numeroSalida; // «como número 2 para la salida»
   final bool ingles; // la frase se dijo en inglés: la colación también
+  final int? altitud; // ida al aire: «3000 pies» / «two thousand feet»
   const Orden({
     required this.texto,
     required this.normalizado,
@@ -227,6 +228,7 @@ class Orden {
     this.sigueDesde,
     this.numeroSalida,
     this.ingles = false,
+    this.altitud,
   });
   bool tiene(Clave c) => claves.contains(c);
 }
@@ -289,6 +291,11 @@ const Map<String, String> _fijo = {
   'klir': 'autorizado', 'clir': 'autorizado', 'cliar': 'autorizado', 'klier': 'autorizado', 'clier': 'autorizado', 'cleard': 'autorizado', 'clearer': 'autorizado', 'clearance': 'autorizado', 'number': 'numero', 'welcome': 'bienvenido', 'position': 'posicion', 'approved': 'aprobado', 'clear': 'autorizado',
   'departure': 'salida', 'wait': 'mantenga', 'hold': 'mantenga', 'the': 'la', 'to': 'a', 'and': 'y', 'of': 'de', 'for': 'para', 'from': 'desde', 'with': 'con',
   'larga': 'largo', 'corta': 'corto', 'efectue': 'efectue', 'efecture': 'efectue',
+  // Backtrack, expedite e ida al aire (pista 36, vía delta)
+  'backtaxi': 'backtrack', 'backtracking': 'backtrack', 'backtaxiing': 'backtrack', 'backtaxing': 'backtrack', 'bactaxi': 'backtrack',
+  'ramp': 'rampa', 'thousand': 'mil', 'tousand': 'mil', 'feet': 'pies', 'pie': 'pies', 'heading': 'rumbo',
+  'expediting': 'expedite', 'expedited': 'expedite', 'expediate': 'expedite', 'expedait': 'expedite', 'ekspedite': 'expedite', 'agilizando': 'expedite', 'agilize': 'expedite',
+  'lainap': 'alinear',
   'gire': 'giro', 'gira': 'giro', 'girar': 'giro', 'giros': 'giro', 'vire': 'giro', 'viraje': 'giro', 'vuelta': 'giro',
   'nariz': 'cara', 'morro': 'cara', 'mirando': 'cara', 'apuntando': 'cara', 'frente': 'cara', 'kara': 'cara',
 };
@@ -369,6 +376,14 @@ String _corregir(String p) {
 
 /// Frases de varias palabras que se unen en una sola.
 const List<List<String>> _uniones = [
+  // Backtrack por la pista (antes de que «por la pista» y «retroceso» se unan solos).
+  ['back taxi', 'backtrack'], ['back taxiing', 'backtrack'], ['back taxing', 'backtrack'], ['back tracking', 'backtrack'], ['bak taxi', 'backtrack'], ['bac taxi', 'backtrack'], ['back taxis', 'backtrack'], ['back texi', 'backtrack'],
+  ['retroceda por la pista', 'backtrack porpista'], ['retroceso por la pista', 'backtrack porpista'], ['retroceso en la pista', 'backtrack porpista'], ['regrese por la pista', 'backtrack porpista'],
+  ['rodaje en sentido contrario', 'backtrack'], ['ruede en sentido contrario', 'backtrack'], ['en sentido contrario', 'backtrack'],
+  ['taxi into position and hold', 'alinear y mantenga'], ['taxi into position', 'alinear'], ['position and hold', 'alinear y mantenga'],
+  ['lain up', 'alinear'], ['line app', 'alinear'], ['lain ap and wait', 'alinear y mantenga'], ['line up an wait', 'alinear y mantenga'], ['line of and wait', 'alinear y mantenga'],
+  ['rumbo de pista', 'rumbopista'], ['rumbo de la pista', 'rumbopista'], ['runway heading', 'rumbopista'], ['ronwey heading', 'rumbopista'], ['runway hading', 'rumbopista'],
+  ['go round', 'frustrada'], ['go arround', 'frustrada'], ['goes around', 'frustrada'], ['go aroun', 'frustrada'],
   ['push back from', 'retrocedido desde'], ['pushed back from', 'retrocedido desde'], ['pushed back', 'retrocedido'],
   ['retro seso', 'retroceso'], ['retro ceso', 'retroceso'], ['retro ceso', 'retroceso'], ['retro seco', 'retroceso'],
   ['push back', 'retroceso'], ['pus bac', 'retroceso'], ['pusbac', 'retroceso'], ['puch back', 'retroceso'],
@@ -390,6 +405,8 @@ const List<List<String>> _uniones = [
   ['punto de espera', 'puntoespera'], ['punto espera', 'puntoespera'], ['puntos de espera', 'puntoespera'],
   ['corta final', 'final'],
   ['mantenga fuera', 'mantengafuera'], ['mantenga corto', 'mantengafuera'], ['mantenga antes', 'mantengafuera'],
+  ['ruede on la pista', 'ruede porpista'], ['ruede down la pista', 'ruede porpista'], ['ruede along la pista', 'ruede porpista'], ['ruede en la pista', 'ruede porpista'], ['ruede sobre la pista', 'ruede porpista'],
+  ['rodaje via pista', 'ruede porpista'], ['ruede via pista', 'ruede porpista'],
   ['por la pista', 'porpista'], ['por pista', 'porpista'], ['sobre la pista', 'porpista'], ['via pista', 'porpista'], ['via la pista', 'porpista'],
   ['a la vista', 'vista'], ['in sight', 'vista'],
   ['cara al norte', 'caranorte'], ['cara norte', 'caranorte'], ['cara hacia el norte', 'caranorte'], ['cara a norte', 'caranorte'], ['hacia el norte', 'caranorte'], ['al norte', 'caranorte'],
@@ -628,7 +645,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
   if (indicativo == null) {
     for (var i = 0; i < t.length && indicativo == null; i++) {
       if (!_esNumero(t[i])) continue;
-      if (i > 0 && (t[i - 1] == 'pista' || _palabrasPosicion.contains(t[i - 1]) || t[i - 1] == 'decimal' || t[i - 1] == 'salida' || t[i - 1] == 'giro' || t[i] == '180')) continue;
+      if (i > 0 && (t[i - 1] == 'pista' || _palabrasPosicion.contains(t[i - 1]) || t[i - 1] == 'decimal' || t[i - 1] == 'salida' || t[i - 1] == 'giro' || t[i - 1] == 'contacte' || t[i - 1] == 'frecuencia' || (i + 1 < t.length && t[i + 1] == 'pies') || t[i] == '180')) continue;
       final num = StringBuffer();
       var j = i;
       while (j < t.length && _esNumero(t[j]) && num.length + t[j].length <= 4) {
@@ -758,6 +775,20 @@ Orden interpretar(String texto, Iterable<String> activos) {
     break;
   }
 
+  // Altitud de la ida al aire: «3000 pies», «two thousand feet», «mantenga 2000».
+  int? altitud;
+  for (var i = 0; i < t.length; i++) {
+    if (!_esNumero(t[i]) || usados[i]) continue;
+    final v = int.parse(t[i]);
+    if (v < 1000 || v > 9000 || v % 100 != 0) continue;
+    final pies = i + 1 < t.length && t[i + 1] == 'pies';
+    if (pies || t.contains('frustrada')) {
+      altitud = v;
+      usados[i] = true;
+      break;
+    }
+  }
+
   // ---- Ruta: calles y pista en el orden dictado ----
   final ruta = <String>[];
   String? esperaEn;
@@ -882,6 +913,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
     sigueDesde: sigueDesde,
     numeroSalida: numeroSalida,
     ingles: esIngles(texto),
+    altitud: altitud,
   );
 }
 
@@ -889,7 +921,7 @@ const Set<String> _palabrasIngles = {
   'runway', 'taxi', 'cleared', 'vacate', 'welcome', 'follow', 'holding', 'approved', 'line', 'up', 'takeoff', 'traffic', 'behind', 'hold', 'wait',
   'ahead', 'number', 'position', 'land', 'contact', 'departure', 'push', 'back', 'start', 'short', 'approach', 'go', 'around', 'sight', 'in',
   'turn', 'at', 'present', 'ramp', 'give', 'way', 'then', 'to', 'and', 'the', 'for', 'of', 'from', 'after', 'second', 'facing', 'north', 'south',
-  'long', 'wind', 'knots', 'confirm', 'affirm', 'negative', 'you', 'your', 'do', 'have', 'on', 'via', 'continue', 'pushed', 'point', 'good', 'day', 'roger', 'copied',
+  'long', 'wind', 'knots', 'due', 'heading', 'feet', 'thousand', 'miles', 'climb', 'maintain', 'confirm', 'affirm', 'negative', 'you', 'your', 'do', 'have', 'on', 'via', 'continue', 'pushed', 'point', 'good', 'day', 'roger', 'copied',
   'ranway', 'ronwey', 'runwey', 'ronway', 'ranwey', 'klir', 'clir', 'clear', 'teikof', 'teikoff', 'takeof', 'tekoff', 'off', 'degrees', 'degress',
 };
 const Set<String> _palabrasEspanol = {
@@ -919,6 +951,7 @@ String? idiomaDe(String texto) {
 
 const Set<String> _marcasIngles = {
   'runway', 'taxi', 'cleared', 'vacate', 'welcome', 'follow', 'holding', 'approved', 'line', 'takeoff', 'traffic', 'behind', 'hold', 'wait', 'ahead', 'number', 'position', 'land',
+  'heading', 'feet', 'thousand', 'around', 'due', 'maintain',
 };
 
 /// ¿La frase se dijo en inglés? («line up and wait runway 36 via delta»).
