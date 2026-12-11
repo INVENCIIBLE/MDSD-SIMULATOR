@@ -81,6 +81,16 @@ Cuando el analizador local no reconoce el avión o la instrucción de una frase 
 - Al estacionar desaparece la tirilla azul; el mismo avión sale después con el número siguiente (212 → 213).
 - Retroceso en el satélite (L-1 a L-4): la nariz queda siempre hacia delta, que es la única salida.
 
+## Clase con instructor
+
+- Menú → «Clase con instructor». El instructor pulsa «Soy el instructor», elige la pista y abre la sala: sale un código de 5 letras. El estudiante lo escribe y pulsa «Entrar como estudiante»; su turno empieza vacío (sin tráfico automático).
+- El turno corre en el navegador del estudiante. Cada medio segundo le manda al instructor una foto (aviones, tiras, puntos) y todas las líneas de la frecuencia; el instructor las ve en su mapa y, si quiere, oye a los pilotos.
+- Desde su panel el instructor: pone llegadas en final (aerolínea, distancia, puesto o «sin puesto»), asigna o cambia el puesto de cada llegada, decide qué avión estacionado llama para salir, llena o vacía posiciones (una a una o todas), pausa y reinicia el turno.
+- Llegada sin puesto: Operaciones contesta «aún no tiene posición asignada» hasta que el instructor se lo dé.
+- Chat de voz siempre abierto entre los dos (WebRTC). Solo con ESPACIO pulsado el estudiante le habla a las aeronaves; el instructor lo oye siempre. Usen audífonos.
+- Conexión: `web/sala.js` con PeerJS (`web/peerjs.min.js`, MIT). Señalización por el servidor público gratuito de PeerJS y, si las redes no se ven, sus servidores TURN públicos. No usa el Worker. Para probar en local: `?peerhost=127.0.0.1:9000` con un servidor `peer` propio.
+- Código: `lib/juego/torre/clase.dart` (foto y órdenes), `lib/screens/juego/instructor_screen.dart` (panel), `lib/services/sala/` (puente con JS).
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.

@@ -1,0 +1,13 @@
+// Sin navegador no hay conexión directa.
+
+import 'sala_tipos.dart';
+
+bool get salaDisponible => false;
+
+Future<String?> salaCrear(String codigo, {String? micId}) async => 'Solo funciona en el navegador.';
+Future<String?> salaUnir(String codigo, {String? micId}) async => 'Solo funciona en el navegador.';
+bool salaEnviar(String texto) => false;
+void salaSilenciar(bool si) {}
+void salaVolumen(double v) {}
+void salaCerrar() {}
+void salaEscuchar({AlEstadoSala? alEstado, AlMensajeSala? alMensaje}) {}

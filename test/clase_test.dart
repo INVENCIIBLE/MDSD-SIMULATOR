@@ -1,0 +1,175 @@
+// Clase con instructor: órdenes del instructor en el motor, foto del turno y
+// panel del instructor conectado a un motor de prueba.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mdsd_simulator/juego/torre/clase.dart';
+import 'package:mdsd_simulator/juego/torre/fraseologia.dart';
+import 'package:mdsd_simulator/juego/torre/mdsd_datos.dart';
+import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
+import 'package:mdsd_simulator/juego/torre/operaciones.dart';
+import 'package:mdsd_simulator/screens/juego/torre_screen.dart';
+
+MotorTorre turnoClase() => MotorTorre(const ConfigTorre(pistaEnUso: '18', semilla: 3, traficoAutomatico: false));
+
+void main() {
+  test('el turno de clase empieza vacío', () {
+    final m = turnoClase();
+    expect(m.aviones, isEmpty);
+    m.tick(120);
+    expect(m.aviones, isEmpty);
+  });
+
+  test('llegada sin puesto: Operaciones dice que aún no tiene, y luego la da', () {
+    final m = turnoClase();
+    final r = aplicarOrden(m, ordenInstructor('llegada', {'aerolinea': 'DWI', 'millas': 8, 'puesto': ''}));
+    expect(r, contains('sin puesto'));
+    final a = m.aviones.single;
+    expect(a.esLlegada, isTrue);
+    expect(a.puesto, isEmpty);
+    expect(a.distFinal, closeTo(8 * nm, 1));
+    // Llama en final enseguida (está dentro de 15 NM).
+    expect(m.tomarTransmisiones().any((t) => t.quien == a.id && t.texto.contains('en final')), isTrue);
+    final nombre = indicativoEscrito(a.id);
+    final sin = Operaciones.respaldo('posición $nombre', m);
+    expect(sin.texto, contains('aún no tiene posición asignada'));
+    m.revelarPuesto(a.id);
+    expect(m.puestoConocido(a), isFalse);
+    // Decir una posición antes de que exista no rompe nada.
+    for (var i = 0; i < 2000 && !(a.fase == Fase.enPista && a.sPista >= a.pista.sOrdenGiro); i++) {
+      if (i == 4) m.ejecutar('$nombre, pista 18, autorizado a aterrizar');
+      m.tick(0.5);
+    }
+    m.ejecutar('$nombre, efectúe giro de 180 en foxtrot, abandone pista vía delta, a posición papa 13');
+    expect(m.ultimoError, contains('aún no tiene posición'));
+    // El instructor la asigna.
+    expect(aplicarOrden(m, ordenInstructor('puesto', {'id': a.id, 'puesto': 'P13'})), contains('P-13'));
+    expect(a.puesto, 'P13');
+    final con = Operaciones.respaldo('posición $nombre', m);
+    expect(con.texto, contains('posición P-13'));
+  });
+
+  test('ocupar, vaciar, llenar y pedir salida', () {
+    final m = turnoClase();
+    expect(aplicarOrden(m, ordenInstructor('ocupar', {'puesto': 'P15'})), isNull);
+    expect(m.puestoOcupado('P15'), isTrue);
+    expect(aplicarOrden(m, ordenInstructor('ocupar', {'puesto': 'P15'})), contains('no está libre'));
+    aplicarOrden(m, ordenInstructor('vaciar', {'puesto': 'P15'}));
+    m.tick(0.25);
+    expect(m.puestoOcupado('P15'), isFalse);
+    aplicarOrden(m, ordenInstructor('llenarTodo', {'grupo': 'terminal'}));
+    for (final p in mdsdPuestosTerminal) {
+      expect(m.puestoOcupado(p), isTrue, reason: p);
+    }
+    expect(m.puestoOcupado('C1'), isFalse);
+    // Una llegada con puesto al azar no encuentra lugar en la terminal llena.
+    expect(m.ponerEnFinal(aerolinea: aerolineaPorCodigo('JBU'), puesto: 'P13'), isNull);
+    final quieto = m.aviones.firstWhere((a) => a.puesto == 'L4');
+    final r = aplicarOrden(m, ordenInstructor('salida', {'id': quieto.id}));
+    expect(r, contains('pide retroceso en L-4'));
+    m.tick(0.25);
+    final sale = m.aviones.firstWhere((a) => a.puesto == 'L4' && !a.fuera);
+    expect(sale.fase, Fase.enPuesto);
+    expect(m.tomarTransmisiones().any((t) => t.texto.contains('listos para retroceso')), isTrue);
+    aplicarOrden(m, ordenInstructor('vaciarTodo'));
+    m.tick(0.25);
+    // Queda solo el que pidió salida.
+    expect(m.aviones.where((a) => !a.fuera).map((a) => a.puesto), ['L4']);
+  });
+
+  test('la foto llega igual al motor espejo del instructor', () {
+    final m = turnoClase();
+    aplicarOrden(m, ordenInstructor('llenarTodo', {'grupo': 'carga'}));
+    aplicarOrden(m, ordenInstructor('llegada', {'aerolinea': 'AAL', 'millas': 25, 'puesto': null}));
+    m.tick(5);
+    final texto = jsonEncode(FotoClase.de(m, pausa: true).aJson());
+    final f = FotoClase.deJson(jsonDecode(texto) as Map<String, dynamic>);
+    expect(f.pausa, isTrue);
+    expect(f.aviones.length, m.aviones.length);
+    final espejo = MotorTorre(const ConfigTorre(traficoAutomatico: false));
+    f.aplicar(espejo);
+    expect(espejo.aviones.map((a) => a.id), m.aviones.map((a) => a.id));
+    final lleg = espejo.aviones.firstWhere((a) => a.esLlegada);
+    expect(lleg.fase, Fase.enFinal);
+    expect(f.puestosOcupados, containsAll(mdsdPuestosCarga));
+    expect(f.puestosDeLlegadas, {lleg.puesto});
+    expect(texto.length, lessThan(6000));
+  });
+
+  test('códigos de sala', () {
+    final c = codigoSalaNuevo();
+    expect(c, hasLength(5));
+    expect(c, isNot(contains('O')));
+    expect(limpiarCodigo(' ab-c 12 '), 'ABC12');
+  });
+
+  testWidgets('panel del instructor maneja el turno del estudiante', (t) async {
+    TorreScreen.sonidosActivos = false;
+    t.view.physicalSize = const Size(1400, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final m = turnoClase();
+    final entrada = StreamController<String>();
+    final enviados = <Map<String, dynamic>>[];
+    void foto() => entrada.add(jsonEncode(FotoClase.de(m).aJson()));
+    await t.pumpWidget(MaterialApp(
+      home: InstructorScreen(
+        codigoPrueba: 'ABC23',
+        entradaPrueba: entrada.stream,
+        enviarPrueba: (s) {
+          final j = jsonDecode(s) as Map<String, dynamic>;
+          enviados.add(j);
+          if (j['t'] == 'orden') aplicarOrden(m, j);
+        },
+      ),
+    ));
+    expect(find.text('ABC23'), findsOneWidget);
+    foto();
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('mapaInstructor')), findsOneWidget);
+    // Llenar la terminal y hacer que uno pida salida.
+    await t.tap(find.text('Llenar todas').first);
+    await t.pump();
+    foto();
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.byIcon(Icons.flight_takeoff), findsNWidgets(mdsdPuestosTerminal.length));
+    await t.tap(find.byType(ActionChip).first);
+    await t.pump();
+    expect(enviados.last['c'], 'salida');
+    // Poner una llegada sin puesto.
+    await t.tap(find.byKey(const Key('ponerLlegada')));
+    await t.pump();
+    m.tick(0.25);
+    foto();
+    entrada.add(jsonEncode({'t': 'radio', 'quien': 'DWI1', 'texto': 'prueba de radio', 'hablado': '', 'sistema': false, 'controlador': false}));
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.text('Sin puesto'), findsOneWidget);
+    await t.scrollUntilVisible(find.textContaining('prueba de radio'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.textContaining('prueba de radio'), findsOneWidget);
+    expect(m.aviones.where((a) => a.esLlegada && a.puesto.isEmpty), hasLength(1));
+    // Pausa.
+    await t.tap(find.byKey(const Key('pausaInstructor')));
+    await t.pump();
+    expect(enviados.last, {'t': 'orden', 'c': 'pausa', 'v': true});
+    expect(t.takeException(), isNull);
+    await entrada.close();
+  });
+
+  testWidgets('el menú tiene la clase con instructor', (t) async {
+    TorreScreen.sonidosActivos = false;
+    TorreScreen.servidorOps = '';
+    await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    await t.scrollUntilVisible(find.byKey(const Key('soyInstructor')), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.byKey(const Key('entrarClase')), findsOneWidget);
+    await t.tap(find.byKey(const Key('entrarClase')));
+    await t.pump();
+    expect(find.text('Escriba el código que le dio el instructor.'), findsOneWidget);
+    await t.tap(find.byKey(const Key('soyInstructor')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('abrirSala')), findsOneWidget);
+    expect(find.textContaining('solo funciona en la página web'), findsOneWidget);
+  });
+}

@@ -163,6 +163,14 @@ class Operaciones {
     // Sin número no hay vuelo: «Torre Américas» no es American.
     if (o.indicativo != null && RegExp(r'\d').hasMatch(o.normalizado)) {
       final v = todos.firstWhere((x) => x.id == o.indicativo);
+      if (v.posicion.isEmpty) {
+        // Clase con instructor: todavía no le ha dado puesto a esa llegada.
+        return RespuestaOps(
+          'Torre, ${indicativoEscrito(v.id)}, aún no tiene posición asignada.',
+          'Torre, ${indicativoHablado(v.id)}, aún no tiene posición asignada.',
+          vuelo: v.id,
+        );
+      }
       return RespuestaOps(
         'Torre, ${indicativoEscrito(v.id)}, posición ${posicionEscrita(v.posicion)}.',
         'Torre, ${indicativoHablado(v.id)}, posición ${posicionHablada(v.posicion)}.',

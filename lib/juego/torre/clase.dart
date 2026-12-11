@@ -1,0 +1,281 @@
+// Clase con instructor: mensajes entre el simulador del estudiante (que
+// manda) y el panel del instructor.
+//
+// El simulador corre en la computadora del estudiante. Cada medio segundo le
+// manda al instructor una «foto» con los aviones y las tiras; el instructor la
+// pinta en su mapa (con un motor sin tráfico que solo sirve de espejo) y le
+// manda órdenes: poner llegadas en final, dar puestos, hacer que un
+// estacionado pida salida, ocupar o vaciar puestos, pausar.
+//
+// Dart puro (sin Flutter) para poder probarlo con tests.
+
+import 'dart:math';
+
+import 'fraseologia.dart';
+import 'mdsd_datos.dart';
+import 'motor_torre.dart';
+
+/// Prefijo de las salas en el servidor de señalización de PeerJS.
+const String prefijoSala = 'mdsd-sim-';
+
+/// Código corto para la sala, sin letras que se confundan (0/O, 1/I/L).
+String codigoSalaNuevo([Random? rnd]) {
+  const letras = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  final r = rnd ?? Random();
+  return List.generate(5, (_) => letras[r.nextInt(letras.length)]).join();
+}
+
+/// Lo que escribe el usuario («abc 12») tal como se usa («ABC12»).
+String limpiarCodigo(String c) => c.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+/// Fila de un avión en la foto.
+class FilaAvion {
+  final String id, codigo, puesto, estado;
+  final bool pesada, esLlegada, residente, puestoVisible;
+  final Fase fase;
+  final double x, y, rumbo, distFinal;
+  const FilaAvion({
+    required this.id,
+    required this.codigo,
+    required this.puesto,
+    required this.estado,
+    required this.pesada,
+    required this.esLlegada,
+    required this.residente,
+    required this.puestoVisible,
+    required this.fase,
+    required this.x,
+    required this.y,
+    required this.rumbo,
+    required this.distFinal,
+  });
+
+  List<Object> aJson() => [
+        id, codigo, puesto, estado, pesada ? 1 : 0, esLlegada ? 1 : 0, residente ? 1 : 0, puestoVisible ? 1 : 0, fase.index, //
+        x.round(), y.round(), (rumbo * 100).round() / 100, distFinal.round(),
+      ];
+
+  static FilaAvion deJson(List<dynamic> j) => FilaAvion(
+        id: '${j[0]}',
+        codigo: '${j[1]}',
+        puesto: '${j[2]}',
+        estado: '${j[3]}',
+        pesada: j[4] == 1,
+        esLlegada: j[5] == 1,
+        residente: j[6] == 1,
+        puestoVisible: j[7] == 1,
+        fase: Fase.values[(j[8] as num).toInt().clamp(0, Fase.values.length - 1)],
+        x: (j[9] as num).toDouble(),
+        y: (j[10] as num).toDouble(),
+        rumbo: (j[11] as num).toDouble(),
+        distFinal: (j[12] as num).toDouble(),
+      );
+
+  /// En tierra y quieto en su puesto: puede pedir salida.
+  bool get estacionado => fase == Fase.estacionado;
+  bool get enElAire => fase == Fase.enFinal || fase == Fase.frustrada || fase == Fase.enVuelo;
+}
+
+/// Estado del turno del estudiante, tal como lo ve el instructor.
+class FotoClase {
+  final String pista, hora;
+  final int puntos, faltas, vientoDir, vientoVel;
+  final bool pausa, terminado;
+  final String motivoFin;
+  final double tiempo;
+  final List<FilaAvion> aviones;
+  final List<Tira> tiras;
+  final P? choque;
+  const FotoClase({
+    required this.pista,
+    required this.hora,
+    required this.puntos,
+    required this.faltas,
+    required this.vientoDir,
+    required this.vientoVel,
+    required this.pausa,
+    required this.terminado,
+    required this.motivoFin,
+    required this.tiempo,
+    required this.aviones,
+    required this.tiras,
+    this.choque,
+  });
+
+  static FotoClase de(MotorTorre m, {bool pausa = false}) => FotoClase(
+        pista: m.enUso.nombre,
+        hora: m.horaTexto,
+        puntos: m.puntos,
+        faltas: m.faltas,
+        vientoDir: m.vientoDir,
+        vientoVel: m.vientoVel,
+        pausa: pausa,
+        terminado: m.terminado,
+        motivoFin: m.motivoFin,
+        tiempo: m.tiempo,
+        choque: m.posChoque,
+        aviones: [
+          for (final a in m.aviones)
+            if (!a.fuera)
+              FilaAvion(
+                id: a.id,
+                codigo: a.aerolinea.codigo,
+                puesto: a.puesto,
+                estado: m.descripcionFase(a),
+                pesada: a.pesada,
+                esLlegada: a.esLlegada,
+                residente: a.residente,
+                puestoVisible: m.puestoConocido(a),
+                fase: a.fase,
+                x: a.pos.x,
+                y: a.pos.y,
+                rumbo: a.rumbo,
+                distFinal: a.distFinal,
+              ),
+        ],
+        tiras: List.of(m.tiras),
+      );
+
+  Map<String, dynamic> aJson() => {
+        't': 'foto',
+        'pista': pista,
+        'hora': hora,
+        'puntos': puntos,
+        'faltas': faltas,
+        'viento': [vientoDir, vientoVel],
+        'pausa': pausa,
+        'fin': terminado,
+        'motivo': motivoFin,
+        'tiempo': tiempo.round(),
+        if (choque != null) 'choque': [choque!.x.round(), choque!.y.round()],
+        'av': [for (final a in aviones) a.aJson()],
+        'ti': [
+          for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora],
+        ],
+      };
+
+  static FotoClase deJson(Map<String, dynamic> j) {
+    final v = (j['viento'] as List?) ?? const [180, 0];
+    final c = j['choque'] as List?;
+    return FotoClase(
+      pista: '${j['pista'] ?? '18'}',
+      hora: '${j['hora'] ?? '0000'}',
+      puntos: (j['puntos'] as num?)?.toInt() ?? 0,
+      faltas: (j['faltas'] as num?)?.toInt() ?? 0,
+      vientoDir: (v[0] as num).toInt(),
+      vientoVel: (v[1] as num).toInt(),
+      pausa: j['pausa'] == true,
+      terminado: j['fin'] == true,
+      motivoFin: '${j['motivo'] ?? ''}',
+      tiempo: (j['tiempo'] as num?)?.toDouble() ?? 0,
+      choque: c == null ? null : P((c[0] as num).toDouble(), (c[1] as num).toDouble()),
+      aviones: [for (final a in (j['av'] as List? ?? const [])) FilaAvion.deJson(a as List)],
+      tiras: [
+        for (final t in (j['ti'] as List? ?? const []))
+          Tira(
+            id: '${t[0]}',
+            esLlegada: t[1] == 1,
+            tipo: '${t[2]}',
+            pesada: t[3] == 1,
+            origen: '${t[4]}',
+            destino: '${t[5]}',
+            puesto: '${t[6]}',
+            impresa: t[7] == 1,
+            puestoVisible: t[8] == 1,
+            hora: '${t[9]}',
+          ),
+      ],
+    );
+  }
+
+  /// Copia la foto en el motor espejo del instructor (solo para pintar).
+  void aplicar(MotorTorre m) {
+    m.aviones
+      ..clear()
+      ..addAll([
+        for (final (i, f) in aviones.indexed)
+          Avion(
+            id: f.id,
+            aerolinea: aerolineaPorCodigo(f.codigo) ?? aerolineas.first,
+            pesada: f.pesada,
+            esLlegada: f.esLlegada,
+            orden: i,
+            fase: f.fase,
+            pos: P(f.x, f.y),
+            rumbo: f.rumbo,
+            puesto: f.puesto,
+            pista: m.enUso,
+          )
+            ..residente = f.residente
+            ..distFinal = f.distFinal,
+      ]);
+    m.tiras
+      ..clear()
+      ..addAll(tiras);
+    m.tiempo = tiempo;
+    m.puntos = puntos;
+    m.faltas = faltas;
+    m.vientoDir = vientoDir;
+    m.vientoVel = vientoVel;
+    m.posChoque = choque;
+    m.terminado = terminado;
+    m.motivoFin = motivoFin;
+  }
+
+  /// Puestos con avión, y los prometidos a una llegada.
+  Set<String> get puestosOcupados => {
+        for (final a in aviones)
+          if (a.fase == Fase.estacionado || a.fase == Fase.enPuesto || a.fase == Fase.retrocediendo) a.puesto,
+      };
+  Set<String> get puestosDeLlegadas => {
+        for (final a in aviones)
+          if (a.esLlegada && a.fase != Fase.estacionado && a.puesto.isNotEmpty) a.puesto,
+      };
+}
+
+// ---------------------------------------------------------------------------
+// Órdenes del instructor
+// ---------------------------------------------------------------------------
+
+/// Una orden del instructor, como mapa JSON: {'t': 'orden', 'c': ..., ...}.
+Map<String, dynamic> ordenInstructor(String c, [Map<String, dynamic> datos = const {}]) => {'t': 'orden', 'c': c, ...datos};
+
+/// Aplica en el motor del estudiante una orden del instructor. Devuelve el
+/// texto que el instructor ve como resultado (o null si no hace falta).
+/// Las órdenes de pausa las maneja la pantalla.
+String? aplicarOrden(MotorTorre m, Map<String, dynamic> o) {
+  switch (o['c']) {
+    case 'llegada':
+      final al = aerolineaPorCodigo('${o['aerolinea'] ?? ''}');
+      final millas = (o['millas'] as num?)?.toDouble() ?? 10;
+      final p = o['puesto'] as String?; // null = al azar, '' = sin puesto
+      final a = m.ponerEnFinal(aerolinea: al, millas: millas, puesto: p);
+      if (a == null) return 'No se pudo poner la llegada (¿no hay puestos libres?).';
+      return '${a.id} en final a ${millas.round()} NM${a.puesto.isEmpty ? ', sin puesto' : ', puesto ${posicionEscrita(a.puesto)}'}.';
+    case 'puesto':
+      final r = m.asignarPuesto('${o['id']}', '${o['puesto']}');
+      return r ?? '${o['id']}: puesto ${posicionEscrita('${o['puesto']}')}.';
+    case 'salida':
+      final a = m.pedirSalida('${o['id']}');
+      return a == null ? 'Ese avión ya no está estacionado.' : '${a.id} pide retroceso en ${posicionEscrita(a.puesto)}.';
+    case 'ocupar':
+      final p = '${o['puesto']}';
+      return m.estacionarEn(p, aerolinea: aerolineaPorCodigo('${o['aerolinea'] ?? ''}')) == null ? '${posicionEscrita(p)} no está libre.' : null;
+    case 'vaciar':
+      m.vaciarPuesto('${o['puesto']}');
+      return null;
+    case 'llenarTodo':
+      final soloCarga = o['grupo'] == 'carga', soloTerminal = o['grupo'] == 'terminal';
+      for (final p in [if (!soloCarga) ...mdsdPuestosTerminal, if (!soloTerminal) ...mdsdPuestosCarga]) {
+        m.estacionarEn(p);
+      }
+      return null;
+    case 'vaciarTodo':
+      final soloCarga = o['grupo'] == 'carga', soloTerminal = o['grupo'] == 'terminal';
+      for (final p in [if (!soloCarga) ...mdsdPuestosTerminal, if (!soloTerminal) ...mdsdPuestosCarga]) {
+        m.vaciarPuesto(p);
+      }
+      return null;
+  }
+  return null;
+}

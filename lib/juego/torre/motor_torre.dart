@@ -347,7 +347,7 @@ class Tira {
   final String tipo; // A320, B763…
   final bool pesada;
   final String origen, destino; // OACI
-  final String puesto; // gate
+  String puesto; // gate (vacío: el instructor aún no lo asignó)
   bool impresa;
   bool puestoVisible; // llegadas: oculto hasta pedirlo a Operaciones
   String hora; // HHMM: ETA en llegadas, hora puesta al imprimir en salidas
@@ -500,9 +500,12 @@ class MotorTorre {
   bool puestoConocido(Avion a) => !a.esLlegada || (tira(a.id)?.puestoVisible ?? true);
 
   /// Operaciones dio la posición de ese vuelo: ya se ve en su tirilla.
-  void revelarPuesto(String id) => tira(id)?.puestoVisible = true;
+  void revelarPuesto(String id) {
+    final t = tira(id);
+    if (t != null && t.puesto.isNotEmpty) t.puestoVisible = true;
+  }
 
-  String _puestoTxt(Avion a) => puestoConocido(a) ? posicionEscrita(a.puesto) : 'su posición';
+  String _puestoTxt(Avion a) => puestoConocido(a) && a.puesto.isNotEmpty ? posicionEscrita(a.puesto) : 'su posición';
 
   Tira _crearTira(Aerolinea al, String id, String puesto, bool llegada, {double enSegundos = 0}) {
     final otros = destinosPorAerolinea[al.codigo] ?? const ['KMIA'];
@@ -833,11 +836,11 @@ class MotorTorre {
     );
   }
 
-  Avion? crearLlegada({Aerolinea? aerolinea, String? puesto, double? distancia, String? id, double radial = 0}) {
+  Avion? crearLlegada({Aerolinea? aerolinea, String? puesto, double? distancia, String? id, double radial = 0, bool sinPuesto = false}) {
     final al = aerolinea ?? _aerolineaAlAzar();
-    final p = puesto ?? _puestoLibre(al) ?? _puestoPorLiberar(al);
+    final p = sinPuesto ? '' : (puesto ?? _puestoLibre(al) ?? _puestoPorLiberar(al));
     if (p == null) return null;
-    _paraLlegada.add(p);
+    if (p.isNotEmpty) _paraLlegada.add(p);
     final d = distancia ?? distEntrada;
     final a = Avion(
       id: id ?? _idNuevo(al),
@@ -952,6 +955,89 @@ class MotorTorre {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------ instructor
+  // En la clase con instructor no hay tráfico automático: el instructor pone
+  // las llegadas, decide quién pide salida y qué puestos están ocupados.
+
+  /// Puesto con un avión (estacionado, pidiendo retroceso o retrocediendo).
+  bool puestoOcupado(String puesto) => _puestoOcupado(puesto);
+
+  /// Puesto prometido a una llegada o reservado para una salida.
+  bool puestoComprometido(String puesto) => _paraLlegada.contains(puesto) || _reservados.contains(puesto);
+
+  /// El instructor le da (o cambia) el puesto a una llegada. Devuelve null si
+  /// quedó asignado, o el motivo si no.
+  String? asignarPuesto(String id, String puesto) {
+    final a = avion(id);
+    if (a == null || !a.esLlegada) return 'Ese vuelo no es una llegada activa.';
+    if (a.fase == Fase.estacionado || (a.fase == Fase.rodandoLlegada && a.ruta.isNotEmpty && a.ruta.last.startsWith('P_'))) {
+      return '${_ind(a)} ya va a su posición.';
+    }
+    if (!mdsdPuestosTerminal.contains(puesto) && !mdsdPuestosCarga.contains(puesto)) return 'Esa posición no existe.';
+    if (puesto != a.puesto && (_puestoOcupado(puesto) || puestoComprometido(puesto))) return '${posicionEscrita(puesto)} no está libre.';
+    if (a.puesto.isNotEmpty) _paraLlegada.remove(a.puesto);
+    final cambio = a.puesto.isNotEmpty && a.puesto != puesto;
+    a.puesto = puesto;
+    _paraLlegada.add(puesto);
+    final t = tira(id);
+    if (t != null) {
+      t.puesto = puesto;
+      if (cambio) t.puestoVisible = !config.posicionesOcultas;
+    }
+    return null;
+  }
+
+  /// El instructor hace que un avión estacionado llame para salir.
+  Avion? pedirSalida(String id) {
+    for (final r in aviones) {
+      if (r.id != id || r.fuera || r.fase != Fase.estacionado) continue;
+      if (!r.residente) {
+        // Recién llegado: ya puede salir.
+        r.residente = true;
+        _paraLlegada.remove(r.puesto);
+        tiras.removeWhere((t) => t.id == r.id);
+      }
+      final ya = _plan.where((pl) => pl.residente == r).toList();
+      return _sacar(ya.isNotEmpty ? ya.first : _planear(r, tiempo));
+    }
+    return null;
+  }
+
+  /// Pone un avión estacionado en un puesto libre.
+  Avion? estacionarEn(String puesto, {Aerolinea? aerolinea}) {
+    if (grafo.nodos['P_$puesto'] == null) return null;
+    if (_puestoOcupado(puesto) || puestoComprometido(puesto)) return null;
+    final carga = mdsdPuestosCarga.contains(puesto);
+    return _estacionar(aerolinea ?? _aerolineaAlAzar(carga: carga), puesto);
+  }
+
+  /// Quita el avión estacionado de un puesto (si no está ya pidiendo salida).
+  bool vaciarPuesto(String puesto) {
+    var hecho = false;
+    for (final a in aviones) {
+      if (a.fuera || a.puesto != puesto || a.fase != Fase.estacionado) continue;
+      a.fuera = true;
+      _plan.removeWhere((pl) => pl.residente == a);
+      tiras.removeWhere((t) => t.id == a.id);
+      _paraLlegada.remove(puesto);
+      hecho = true;
+    }
+    return hecho;
+  }
+
+  /// Llegada puesta por el instructor a [millas] del umbral. [puesto] vacío =
+  /// sin puesto todavía; null = uno libre al azar.
+  Avion? ponerEnFinal({Aerolinea? aerolinea, double millas = 10, String? puesto}) {
+    if (puesto != null && puesto.isNotEmpty && (_puestoOcupado(puesto) || puestoComprometido(puesto))) return null;
+    return crearLlegada(
+      aerolinea: aerolinea,
+      puesto: puesto == null || puesto.isEmpty ? null : puesto,
+      sinPuesto: puesto != null && puesto.isEmpty,
+      distancia: millas.clamp(3, 50) * nm,
+      radial: millas > 15 ? (_rnd.nextDouble() * 2 - 1) * 1.2 : 0,
+    );
   }
 
   // ------------------------------------------------------------ tick
@@ -2283,7 +2369,13 @@ class MotorTorre {
 
   /// El controlador dijo una posición que no es la del avión.
   bool _otraPosicion(Avion a, Orden o) {
-    if (o.posicion == null || _mismaPosicion(o.posicion!, a.puesto)) return false;
+    if (o.posicion == null) return false;
+    if (a.puesto.isEmpty) {
+      _negada = true;
+      _alerta('${_ind(a)} aún no tiene posición asignada. Pídasela a Operaciones.');
+      return true;
+    }
+    if (_mismaPosicion(o.posicion!, a.puesto)) return false;
     _negada = true;
     if (puestoConocido(a)) {
       _colacion(
@@ -2298,6 +2390,7 @@ class MotorTorre {
   }
 
   bool _mismaPosicion(String dicha, String asignada) {
+    if (asignada.isEmpty) return false;
     if (dicha.startsWith('?')) return dicha.substring(1) == asignada.substring(1);
     return dicha == asignada;
   }
