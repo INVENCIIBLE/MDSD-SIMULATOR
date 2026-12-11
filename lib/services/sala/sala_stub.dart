@@ -1,10 +1,12 @@
 // Sin navegador no hay conexión directa.
 
+import 'package:flutter/foundation.dart';
+
 import 'sala_tipos.dart';
 
 bool get salaDisponible => false;
 
-Future<String?> salaCrear(String codigo, {String? micId, String nombre = ''}) async => 'Solo funciona en el navegador.';
+Future<String?> salaCrear(String codigo, {String? micId, String nombre = '', bool anfitrion = false}) async => 'Solo funciona en el navegador.';
 Future<String?> salaUnir(String codigo, {String? micId, String nombre = '', String rol = 'estudiante'}) async => 'Solo funciona en el navegador.';
 bool salaEnviar(String texto) => false;
 void salaSilenciar(bool si) {}
@@ -16,3 +18,7 @@ void salaEscuchar({AlEstadoSala? alEstado, AlMensajeSala? alMensaje}) {}
 Map<String, dynamic>? salaDiagnostico() => null;
 void salaReintentarVoz() {}
 void salaActivarSonido() {}
+
+final ValueNotifier<Vestibulo> vestibulo = ValueNotifier(const Vestibulo([]));
+void vestibuloIniciar() {}
+void vestibuloEstado(String estado, {String nombre = '', String? sala, bool espectadores = false, String pista = ''}) {}

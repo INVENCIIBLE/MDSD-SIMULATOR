@@ -7,6 +7,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,11 +17,14 @@ import '../../juego/torre/fraseologia.dart';
 import '../../juego/torre/mdsd_datos.dart';
 import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
+import '../../juego/torre/pizarra.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
 
 part 'cursores.dart';
 part 'diagnostico_voz.dart';
+part 'dibujo.dart';
+part 'en_vivo.dart';
 part 'instructor_screen.dart';
 
 class TorreScreen extends StatefulWidget {
@@ -136,6 +140,17 @@ class _TorreScreenState extends State<TorreScreen> {
   final TextEditingController _textoCodigo = TextEditingController();
   bool get enClase => claseCodigo != null;
 
+  // Sala propia para que otros miren mi turno (practicando solo).
+  bool permitirEspectadores = false;
+  bool salaPropia = false; // la sala en la que estoy es mía (claseCodigo)
+  final _Lapiz lapiz = _Lapiz();
+
+  /// Mando el turno a la sala (al instructor, o a los que miran).
+  bool get transmitoTurno => (turnoClase || salaPropia) && claseEstado == 'conectado';
+
+  /// El dibujo lo manda el dueño de la sala; practicando solo, el dueño soy yo.
+  bool get soyDuenoDibujo => !enClase || salaPropia;
+
   // Juego
   bool pausa = false;
   int velocidad = 1;
@@ -182,6 +197,8 @@ class _TorreScreenState extends State<TorreScreen> {
       ..inglesPara = ((t) => motor?.inglesPara(t));
     voz.iniciar();
     _cargarAprendizaje();
+    vestibuloIniciar();
+    _publicarEstado();
     HardwareKeyboard.instance.addHandler(_tecla);
   }
 
@@ -215,7 +232,10 @@ class _TorreScreenState extends State<TorreScreen> {
       final s = p.getString('servidorOps');
       if (s != null && s.isNotEmpty) ops.servidor = s;
       _textoServidor.text = ops.servidor;
+      permitirEspectadores = p.getBool('espectadores') ?? false;
+      _textoNombre.text = p.getString('nombre') ?? _textoNombre.text;
       if (mounted) setState(() {});
+      _publicarEstado();
     } catch (_) {}
   }
 
@@ -376,7 +396,7 @@ class _TorreScreenState extends State<TorreScreen> {
   /// Toda línea del registro pasa por aquí: en clase también le llega al instructor.
   void _anotar(_Linea l, {String hablado = ''}) {
     registro.add(l);
-    if (turnoClase && claseEstado == 'conectado') {
+    if (transmitoTurno) {
       salaEnviar(jsonEncode({'t': 'radio', 'quien': l.quien, 'texto': l.texto, 'hablado': hablado, 'sistema': l.sistema, 'controlador': l.controlador}));
     }
   }
@@ -407,6 +427,7 @@ class _TorreScreenState extends State<TorreScreen> {
     salaEscuchar();
     salaCerrar();
     claseCodigo = null;
+    salaPropia = false;
     claseEstado = 'cerrado';
     genteClase = [];
     cursores.porId.clear();
@@ -435,17 +456,24 @@ class _TorreScreenState extends State<TorreScreen> {
     } catch (_) {
       return;
     }
+    if (lapiz.recibir(j, soyDueno: soyDuenoDibujo, duenoId: _duenoDe(genteClase))) {
+      setState(() {});
+      return;
+    }
     switch (j['t']) {
       case 'cursor':
         cursores.recibir(j);
       case 'cursores':
         setState(() => cursores.visibles = j['v'] != false);
       case 'gente':
-        setState(() => genteClase = [for (final p in (j['lista'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)]);
-      case 'config':
+        final nueva = [for (final p in (j['lista'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)];
+        // Al que entra a mirar le llega el dibujo que ya hay.
+        if (salaPropia && nueva.length > genteClase.length) salaEnviar(jsonEncode(lapiz.pizarra.todo()));
+        setState(() => genteClase = nueva);
+      case 'config' when !salaPropia:
         // El instructor abrió el turno: arranca (si ya estaba en uno de clase, sigue).
         if (motor == null || !turnoClase) _empezar(clase: true, pistaClase: '${j['pista'] ?? '18'}');
-      case 'orden':
+      case 'orden' when !salaPropia:
         final m = motor;
         if (m == null || !turnoClase) return;
         if (j['c'] == 'pausa') {
@@ -510,6 +538,57 @@ class _TorreScreenState extends State<TorreScreen> {
     _reloj?.cancel();
     _reloj = Timer.periodic(const Duration(milliseconds: 50), (_) => _tick());
     _vaciarCola();
+    if (!clase && permitirEspectadores && salaDisponible && !enClase) _abrirSalaPropia();
+    _publicarEstado();
+  }
+
+  /// Abre una sala con mi turno para que otros lo miren desde la lista «En línea ahora».
+  Future<void> _abrirSalaPropia() async {
+    final m = motor;
+    salaEscuchar(alEstado: _estadoClase, alMensaje: _mensajeClase);
+    String? error;
+    var c = '';
+    for (var i = 0; i < 4; i++) {
+      c = codigoSalaNuevo();
+      error = await salaCrear(c, micId: voz.micId, nombre: _textoNombre.text.trim(), anfitrion: true);
+      if (error != 'ocupado') break;
+    }
+    if (!mounted) return;
+    if (error != null || motor == null || motor != m || enClase) {
+      if (!enClase) {
+        salaEscuchar();
+        salaCerrar();
+      }
+      if (error != null) _avisar('No se pudo abrir la sala para espectadores: $error');
+      return;
+    }
+    setState(() {
+      claseCodigo = c;
+      salaPropia = true;
+      claseEstado = 'esperando';
+      claseSilenciado = true; // mi micrófono del chat arranca apagado; se prende con el botón
+    });
+    salaSilenciar(true);
+    _publicarEstado();
+  }
+
+  /// Le cuento al vestíbulo qué estoy haciendo.
+  void _publicarEstado() {
+    vestibuloEstado(
+      motor != null ? 'practicando' : 'menu',
+      nombre: _textoNombre.text.trim(),
+      sala: salaPropia ? claseCodigo : null,
+      espectadores: salaPropia,
+      pista: motor?.enUso.nombre ?? '',
+    );
+  }
+
+  Future<void> _guardarPreferencia(String clave, Object v) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (v is bool) await p.setBool(clave, v);
+      if (v is String) await p.setString(clave, v);
+    } catch (_) {}
   }
 
   void _salir() {
@@ -518,6 +597,7 @@ class _TorreScreenState extends State<TorreScreen> {
     voz.cambiarMic(false);
     voz.pausar(true).then((_) => voz.pausar(false));
     setState(() => motor = null);
+    _publicarEstado();
   }
 
   void _tick() {
@@ -525,7 +605,7 @@ class _TorreScreenState extends State<TorreScreen> {
     final ahora = DateTime.now();
     final dt = ahora.difference(_ultimo).inMicroseconds / 1e6 < 0.05 ? 0.05 : min(0.2, ahora.difference(_ultimo).inMicroseconds / 1e6);
     _ultimo = ahora;
-    if (m != null && turnoClase && claseEstado == 'conectado') {
+    if (m != null && transmitoTurno) {
       _tFoto += dt;
       if (_tFoto >= 0.5) {
         _tFoto = 0;
@@ -743,6 +823,17 @@ class _TorreScreenState extends State<TorreScreen> {
               child: const Text('Empezar turno', style: TextStyle(fontSize: 18)),
             ),
             const SizedBox(height: 22),
+            _SeccionEnVivo(
+              permitir: permitirEspectadores,
+              alCambiar: (v) {
+                setState(() => permitirEspectadores = v);
+                _guardarPreferencia('espectadores', v);
+              },
+              alMirar: (p) => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: p.sala, nombre: _textoNombre.text.trim(), espectador: true),
+              )),
+            ),
+            const SizedBox(height: 22),
             const _Titulo('Clase con instructor'),
             const Text(
               'El instructor maneja el ejercicio desde su computadora: pone aviones en final, decide quién pide salida, '
@@ -778,6 +869,10 @@ class _TorreScreenState extends State<TorreScreen> {
                   maxLength: 24,
                   style: const TextStyle(color: Colors.white, fontSize: 15),
                   decoration: const InputDecoration(hintText: 'Su nombre', hintStyle: TextStyle(color: Colors.white38), isDense: true, counterText: ''),
+                  onChanged: (v) {
+                    _guardarPreferencia('nombre', v.trim());
+                    _publicarEstado();
+                  },
                 ),
               ),
               FilledButton.tonalIcon(
@@ -1393,7 +1488,7 @@ class _TorreScreenState extends State<TorreScreen> {
           ),
           _botonBarraDelta(m),
           if (enClase) _indicadorClase(),
-          boton(Icons.logout, enClase ? 'Salir de la clase' : 'Salir del turno', _salir),
+          boton(Icons.logout, enClase && !salaPropia ? 'Salir de la clase' : 'Salir del turno', _salir),
         ]),
       ]),
     );
@@ -1496,11 +1591,16 @@ class _TorreScreenState extends State<TorreScreen> {
     final ok = claseEstado == 'conectado';
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Tooltip(
-        message: ok ? 'En la sala: ${genteClase.map((p) => p['nombre']).join(', ')}${claseDetalle.isNotEmpty && claseDetalle != 'voz' ? ' ($claseDetalle)' : ''}' : (claseDetalle.isEmpty ? claseEstado : claseDetalle),
+        message: salaPropia && genteClase.length < 2
+            ? 'Su turno aparece en «En línea ahora». Nadie está mirando todavía.'
+            : ok ? 'En la sala: ${genteClase.map((p) => p['nombre']).join(', ')}${claseDetalle.isNotEmpty && claseDetalle != 'voz' ? ' ($claseDetalle)' : ''}' : (claseDetalle.isEmpty ? claseEstado : claseDetalle),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(color: ok ? const Color(0xFF1B5E20) : const Color(0xFF8D6E00), borderRadius: BorderRadius.circular(10)),
-          child: Text('Clase $claseCodigo${genteClase.length > 2 ? ' · ${genteClase.length}' : ''}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+          child: Text(
+            salaPropia ? 'En vivo · ${max(0, genteClase.length - 1)} mirando' : 'Clase $claseCodigo${genteClase.length > 2 ? ' · ${genteClase.length}' : ''}',
+            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+          ),
         ),
       ),
       _botonDiagnostico(context),
@@ -1754,11 +1854,22 @@ class _TorreScreenState extends State<TorreScreen> {
                 _giroIni = giro;
                 _centroIni = centro;
                 _focoIni = d.localFocalPoint;
+                if (lapiz.activo && d.pointerCount == 1 && lapiz.puede(soyDuenoDibujo)) {
+                  setState(() => lapiz.empezar(_aMundo(d.localFocalPoint, tam, base * zoom, giroTotal, centro), salaEnviar));
+                  return;
+                }
                 _arrastra = d.pointerCount == 1 ? etiquetas.enPunto(d.localFocalPoint) : null;
                 if (_arrastra != null) setState(() => seleccionado = _arrastra);
               },
-              onScaleEnd: (_) => _arrastra = null,
+              onScaleEnd: (_) {
+                _arrastra = null;
+                if (lapiz.pizarra.dibujando) setState(() => lapiz.terminar(salaEnviar));
+              },
               onScaleUpdate: (d) {
+                if (lapiz.pizarra.dibujando) {
+                  setState(() => lapiz.seguir(_aMundo(d.localFocalPoint, tam, base * zoom, giroTotal, centro), base * zoom, salaEnviar));
+                  return;
+                }
                 if (_arrastra != null) {
                   // Mueve el distintivo alrededor de su avión (radio limitado).
                   setState(() => etiquetas.mover(_arrastra!, d.localFocalPoint));
@@ -1776,15 +1887,24 @@ class _TorreScreenState extends State<TorreScreen> {
                   centro = Offset(_centroIni.dx - cx, _centroIni.dy + cy);
                 });
               },
-              child: CustomPaint(
-                key: const Key('mapa'),
-                painter: _MapaPainter(m, base * zoom, giroTotal, centro, seleccionado, etiquetas),
-                size: tam,
+              child: MouseRegion(
+                cursor: lapiz.activo ? SystemMouseCursors.precise : MouseCursor.defer,
+                child: CustomPaint(
+                  key: const Key('mapa'),
+                  painter: _MapaPainter(m, base * zoom, giroTotal, centro, seleccionado, etiquetas),
+                  size: tam,
+                ),
               ),
             ),
           ),
         ),
+        _capaDibujo(lapiz, tam, base * zoom, giroTotal, centro),
         if (enClase) _capaCursores(cursores: cursores, tam: tam, k: base * zoom, giro: giroTotal, centro: centro, enviar: salaEnviar),
+        Positioned(
+          left: 6,
+          bottom: 4,
+          child: _barraDibujo(lapiz: lapiz, soyDueno: soyDuenoDibujo, enSala: enClase, enviar: salaEnviar, cambiar: setState),
+        ),
         Positioned(
           right: 6,
           bottom: 4,

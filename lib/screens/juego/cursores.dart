@@ -5,11 +5,13 @@
 part of 'torre_screen.dart';
 
 class _Cursor {
-  final String nombre, rol;
-  final P pos;
-  final DateTime t;
-  const _Cursor(this.nombre, this.rol, this.pos, this.t);
+  String nombre, rol;
+  final CursorSuave suave = CursorSuave();
+  DateTime t = DateTime.now();
+  _Cursor(this.nombre, this.rol);
 }
+
+double _ahoraMs() => DateTime.now().microsecondsSinceEpoch / 1000;
 
 class _Cursores {
   bool visibles = true;
@@ -17,7 +19,10 @@ class _Cursores {
   DateTime _ultimoEnvio = DateTime.fromMillisecondsSinceEpoch(0);
   bool _fuera = true;
 
-  /// Mensaje {'t': 'cursor', 'de', 'nombre', 'rol', 'x', 'y'} de otro.
+  /// Cada cuánto mando mi cursor (ms). El que lo recibe lo suaviza.
+  static const int cadaMs = 33;
+
+  /// Mensaje {'t': 'cursor', 'de', 'nombre', 'rol', 'x', 'y', 'ms'} de otro.
   void recibir(Map<String, dynamic> j) {
     final de = '${j['de'] ?? ''}';
     if (de.isEmpty) return;
@@ -26,7 +31,13 @@ class _Cursores {
       porId.remove(de);
       return;
     }
-    porId[de] = _Cursor('${j['nombre'] ?? ''}', '${j['rol'] ?? ''}', P(x.toDouble(), y.toDouble()), DateTime.now());
+    final c = porId.putIfAbsent(de, () => _Cursor('', ''));
+    c
+      ..nombre = '${j['nombre'] ?? ''}'
+      ..rol = '${j['rol'] ?? ''}'
+      ..t = DateTime.now();
+    final ms = j['ms'];
+    c.suave.agregar(P(x.toDouble(), y.toDouble()), _ahoraMs(), ms is num ? ms.toDouble() : null);
   }
 
   /// Los que se movieron en los últimos 20 s.
@@ -36,7 +47,13 @@ class _Cursores {
     return visibles ? porId.values.toList() : const [];
   }
 
-  /// Manda mi cursor (en metros), como mucho unas 12 veces por segundo.
+  /// Alguno todavía se está deslizando (hay que repintar).
+  bool get moviendose {
+    final a = _ahoraMs();
+    return visibles && porId.values.any((c) => c.suave.enMovimiento(a));
+  }
+
+  /// Manda mi cursor (en metros), unas 30 veces por segundo.
   /// [p] null = salí del mapa.
   void mover(P? p, bool Function(String) enviar) {
     if (!visibles) return;
@@ -46,10 +63,10 @@ class _Cursores {
       _fuera = true;
       return;
     }
-    if (ahora.difference(_ultimoEnvio).inMilliseconds < 80) return;
+    if (ahora.difference(_ultimoEnvio).inMilliseconds < cadaMs) return;
     _ultimoEnvio = ahora;
     _fuera = false;
-    enviar(jsonEncode({'t': 'cursor', 'x': p.x.round(), 'y': p.y.round()}));
+    enviar(jsonEncode({'t': 'cursor', 'x': p.x.round(), 'y': p.y.round(), 'ms': ahora.millisecondsSinceEpoch}));
   }
 }
 
@@ -63,20 +80,23 @@ P _aMundo(Offset o, Size tam, double k, double giro, Offset centro) {
 
 Color _colorRol(String rol) => switch (rol) {
       'instructor' => const Color(0xFFFFC107),
-      'estudiante' => const Color(0xFF4FC3F7),
+      'estudiante' || 'anfitrion' => const Color(0xFF4FC3F7),
       _ => const Color(0xFFF48FB1),
     };
 
 class _CursoresPainter extends CustomPainter {
-  final List<_Cursor> cursores;
+  final _Cursores cursores;
   final double k, giro;
   final Offset centro;
-  _CursoresPainter(this.cursores, this.k, this.giro, this.centro);
+  _CursoresPainter(this.cursores, this.k, this.giro, this.centro, Listenable cuadro) : super(repaint: cuadro);
 
   @override
   void paint(Canvas c, Size tam) {
-    for (final cur in cursores) {
-      final dx = (cur.pos.x - centro.dx) * k, dy = -(cur.pos.y - centro.dy) * k;
+    final ahora = _ahoraMs();
+    for (final cur in cursores.vivos) {
+      final pos = cur.suave.en(ahora);
+      if (pos == null) continue;
+      final dx = (pos.x - centro.dx) * k, dy = -(pos.y - centro.dy) * k;
       final o = Offset(tam.width / 2 + dx * cos(giro) - dy * sin(giro), tam.height / 2 + dx * sin(giro) + dy * cos(giro));
       if (o.dx < -20 || o.dy < -20 || o.dx > tam.width + 20 || o.dy > tam.height + 20) continue;
       final color = _colorRol(cur.rol);
@@ -90,12 +110,18 @@ class _CursoresPainter extends CustomPainter {
         ..lineTo(o.dx + 12.5, o.dy + 12)
         ..close();
       c.drawPath(flecha, Paint()..color = color);
-      c.drawPath(flecha, Paint()
-        ..color = Colors.black
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2);
+      c.drawPath(
+        flecha,
+        Paint()
+          ..color = Colors.black
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
       final tp = TextPainter(
-        text: TextSpan(text: cur.nombre, style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.w700)),
+        text: TextSpan(
+          text: cur.nombre,
+          style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.w700),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
       final caja = Rect.fromLTWH(o.dx + 12, o.dy + 18, tp.width + 8, tp.height + 3);
@@ -109,25 +135,63 @@ class _CursoresPainter extends CustomPainter {
 }
 
 /// Capa sobre el mapa: pinta los cursores de los demás y manda el mío. No
-/// tapa el mapa: los clics y arrastres pasan a lo de abajo.
-Widget _capaCursores({
-  required _Cursores cursores,
-  required Size tam,
-  required double k,
-  required double giro,
-  required Offset centro,
-  required bool Function(String) enviar,
-}) {
-  return Positioned.fill(
-    child: MouseRegion(
+/// tapa el mapa: los clics y arrastres pasan a lo de abajo. Se repinta en
+/// cada cuadro de la pantalla mientras algún cursor se mueve (solo esta capa).
+Widget _capaCursores({required _Cursores cursores, required Size tam, required double k, required double giro, required Offset centro, required bool Function(String) enviar}) => Positioned.fill(
+  child: _CapaCursores(cursores: cursores, tam: tam, k: k, giro: giro, centro: centro, enviar: enviar),
+);
+
+class _CapaCursores extends StatefulWidget {
+  final _Cursores cursores;
+  final Size tam;
+  final double k, giro;
+  final Offset centro;
+  final bool Function(String) enviar;
+  const _CapaCursores({required this.cursores, required this.tam, required this.k, required this.giro, required this.centro, required this.enviar});
+
+  @override
+  State<_CapaCursores> createState() => _CapaCursoresState();
+}
+
+class _CapaCursoresState extends State<_CapaCursores> with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  final ValueNotifier<int> _cuadro = ValueNotifier(0);
+  bool _quieto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker((_) {
+      // Un cuadro más después de parar, para dejarlos en su sitio final.
+      final mueve = widget.cursores.moviendose;
+      if (mueve || !_quieto) _cuadro.value++;
+      _quieto = !mueve;
+    })..start();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _cuadro.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget;
+    return MouseRegion(
       opaque: false,
-      onHover: (e) => cursores.mover(_aMundo(e.localPosition, tam, k, giro, centro), enviar),
-      onExit: (_) => cursores.mover(null, enviar),
+      onHover: (e) => w.cursores.mover(_aMundo(e.localPosition, w.tam, w.k, w.giro, w.centro), w.enviar),
+      onExit: (_) => w.cursores.mover(null, w.enviar),
       child: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerMove: (e) => cursores.mover(_aMundo(e.localPosition, tam, k, giro, centro), enviar),
-        child: CustomPaint(size: tam, painter: _CursoresPainter(cursores.vivos, k, giro, centro)),
+        onPointerMove: (e) => w.cursores.mover(_aMundo(e.localPosition, w.tam, w.k, w.giro, w.centro), w.enviar),
+        child: IgnorePointer(
+          child: RepaintBoundary(
+            child: CustomPaint(size: w.tam, painter: _CursoresPainter(w.cursores, w.k, w.giro, w.centro, _cuadro)),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
