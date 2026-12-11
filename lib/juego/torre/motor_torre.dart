@@ -486,7 +486,7 @@ class MotorTorre {
   /// entra a la pista por delta; ordenarlo con ella encendida es falta.
   /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
   bool barraDelta = false;
-  bool _ingles = false; // la orden en curso se dijo en inglés (con idiomaPorAerolinea apagado)
+  bool _ingles = false; // la orden en curso se dijo en inglés
 
   double _etaLlegada = 5 + distEntrada / 68; // cuándo toca el umbral la próxima llegada
   double _tSalida = 25;
