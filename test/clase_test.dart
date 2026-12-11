@@ -172,4 +172,25 @@ void main() {
     expect(find.byKey(const Key('abrirSala')), findsOneWidget);
     expect(find.textContaining('solo funciona en la página web'), findsOneWidget);
   });
+
+  testWidgets('diagnóstico de voz: dice qué falla', (t) async {
+    var d = <String, dynamic>{
+      'rol': 'instructor', 'datos': true, 'micEstado': 'error', 'micError': 'El navegador no tiene permiso para el micrófono.',
+      'micNombre': '', 'micViva': false, 'silenciado': false, 'nivelMic': 0, 'salida': null,
+      'entrada': {'ice': 'connected', 'bytes': 900, 'fluye': true, 'ruta': 'directa'}, 'nivelOtro': 0.3, 'sonando': true, 'errorSonido': '',
+      'otro': {'micEstado': 'listo', 'recibiendo': false, 'sonando': false, 'nivelQueMeLlega': 0},
+    };
+    expect(problemaVoz(d), 'Su micrófono no funciona');
+    await t.pumpWidget(MaterialApp(home: Builder(builder: (c) => TextButton(onPressed: () => mostrarDiagnosticoVoz(c, fuente: () => d), child: const Text('abrir')))));
+    await t.tap(find.text('abrir'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('no tiene permiso'), findsWidgets);
+    expect(find.text('Oigo al estudiante'), findsOneWidget);
+    d = {...d, 'micEstado': 'listo', 'micError': '', 'micViva': true, 'salida': {'ice': 'connected', 'bytes': 500, 'fluye': true, 'ruta': 'relay'}, 'otro': {'micEstado': 'listo', 'recibiendo': true, 'sonando': true, 'nivelQueMeLlega': 0.4}};
+    expect(problemaVoz(d), isNull);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Todo en orden'), findsOneWidget);
+    await t.tap(find.text('Cerrar'));
+    await t.pumpAndSettle();
+  });
 }

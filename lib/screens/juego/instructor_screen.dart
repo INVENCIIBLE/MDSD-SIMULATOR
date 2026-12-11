@@ -286,6 +286,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
             icon: Icon(f.pausa ? Icons.play_arrow : Icons.pause, color: Colors.white),
           ),
         ],
+        _botonDiagnostico(context),
         IconButton(
           visualDensity: VisualDensity.compact,
           tooltip: silenciado ? 'Activar mi micrófono' : 'Silenciar mi micrófono',

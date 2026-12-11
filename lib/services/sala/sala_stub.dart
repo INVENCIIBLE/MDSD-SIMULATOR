@@ -11,3 +11,8 @@ void salaSilenciar(bool si) {}
 void salaVolumen(double v) {}
 void salaCerrar() {}
 void salaEscuchar({AlEstadoSala? alEstado, AlMensajeSala? alMensaje}) {}
+
+/// Estado de la voz para el panel de diagnóstico (null sin navegador).
+Map<String, dynamic>? salaDiagnostico() => null;
+void salaReintentarVoz() {}
+void salaActivarSonido() {}

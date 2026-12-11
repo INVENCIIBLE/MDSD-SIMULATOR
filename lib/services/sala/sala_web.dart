@@ -1,5 +1,6 @@
 // Puente con web/sala.js (PeerJS: WebRTC con datos y voz).
 
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -49,3 +50,19 @@ void salaEscuchar({AlEstadoSala? alEstado, AlMensajeSala? alMensaje}) {
   s['alEstado'] = alEstado == null ? null : ((JSString e, JSString d) => alEstado(e.toDart, d.toDart)).toJS;
   s['alMensaje'] = alMensaje == null ? null : ((JSString t) => alMensaje(t.toDart)).toJS;
 }
+
+/// Estado de la voz para el panel de diagnóstico.
+Map<String, dynamic>? salaDiagnostico() {
+  final s = _sala;
+  if (s == null) return null;
+  try {
+    final r = s.callMethod<JSAny?>('diagnostico'.toJS);
+    if (!r.isA<JSString>()) return null;
+    return jsonDecode((r as JSString).toDart) as Map<String, dynamic>;
+  } catch (_) {
+    return null;
+  }
+}
+
+void salaReintentarVoz() => _sala?.callMethod<JSAny?>('reintentarVoz'.toJS);
+void salaActivarSonido() => _sala?.callMethod<JSAny?>('activarSonido'.toJS);

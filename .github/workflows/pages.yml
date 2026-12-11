@@ -29,6 +29,8 @@ jobs:
       - run: flutter pub get
       - run: flutter test
       - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      # Sin caché vieja: el service worker de Flutter se reemplaza por uno que se da de baja.
+      - run: cp web/sw_limpiar.js build/web/flutter_service_worker.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web

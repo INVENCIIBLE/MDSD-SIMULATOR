@@ -18,6 +18,7 @@ import '../../juego/torre/operaciones.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
 
+part 'diagnostico_voz.dart';
 part 'instructor_screen.dart';
 
 class TorreScreen extends StatefulWidget {
@@ -1332,6 +1333,7 @@ class _TorreScreenState extends State<TorreScreen> {
           child: Text('Clase $claseCodigo', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
         ),
       ),
+      _botonDiagnostico(context),
       IconButton(
         key: const Key('micClase'),
         visualDensity: VisualDensity.compact,
