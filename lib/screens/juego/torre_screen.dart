@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../juego/torre/aproximacion_rnav.dart';
 import '../../juego/torre/clase.dart';
 import '../../juego/torre/fraseologia.dart';
 import '../../juego/torre/mdsd_datos.dart';
@@ -1319,6 +1320,7 @@ class _TorreScreenState extends State<TorreScreen> {
           dato('Pista', m.enUso.nombre),
           dato('Viento', '${m.vientoDir.toString().padLeft(3, '0')}°/${m.vientoVel} kt'),
           dato('Hora', hora()),
+          _botonRnav(m),
         ]),
         Row(children: [
           boton(pausa ? Icons.play_arrow : Icons.pause, pausa ? 'Reanudar' : 'Pausa', _cambiarPausa, key: const Key('pausa')),
@@ -1380,6 +1382,77 @@ class _TorreScreenState extends State<TorreScreen> {
           ),
           child: Text(on ? 'BARRA D ON' : 'BARRA D OFF', style: TextStyle(color: on ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
         ),
+      ),
+    );
+  }
+
+  /// Botón que abre el menú de la aproximación RNAV de la pista 18.
+  Widget _botonRnav(MotorTorre m) {
+    final r = m.rnav;
+    final estado = r.todas ? 'ON' : (r.ninguna ? 'OFF' : 'PARCIAL');
+    return Tooltip(
+      message: 'Aproximación RNAV (GNSS) pista 18: encender o apagar todo o por partes',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: OutlinedButton(
+          key: const Key('botonRnav'),
+          onPressed: () => _menuRnav(m),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            backgroundColor: r.ninguna ? Colors.transparent : const Color(0xFF4A148C),
+            side: BorderSide(color: r.ninguna ? Colors.white38 : const Color(0xFFE1BEE7)),
+          ),
+          child: Text('RNAV $estado', style: TextStyle(color: r.ninguna ? Colors.white60 : Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _menuRnav(MotorTorre m) async {
+    final r = m.rnav;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) {
+          void cambia(VoidCallback f) {
+            f();
+            set(() {});
+            setState(() {});
+          }
+
+          return AlertDialog(
+            title: const Text('Aproximación RNAV pista 18'),
+            content: SizedBox(
+              width: 420,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SwitchListTile(
+                  key: const Key('rnavTodo'),
+                  title: const Text('Todo', style: TextStyle(fontWeight: FontWeight.w800)),
+                  value: r.todas,
+                  onChanged: (v) => cambia(() => r.cambiarTodas(v)),
+                ),
+                const Divider(height: 1),
+                for (final p in ParteRnav.values)
+                  SwitchListTile(
+                    key: Key('rnav_${p.name}'),
+                    dense: true,
+                    title: Text(p.titulo),
+                    value: r.activa(p),
+                    onChanged: (v) => cambia(() => r.cambiar(p, v)),
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  m.enUso.nombre == '18'
+                      ? 'Las llegadas nuevas entran solo por las entradas encendidas (HAGED, XOXON o ITMIN). Si las tres están apagadas, vienen directo a la final como antes.'
+                      : 'Con la pista 36 en uso la RNAV 18 no se dibuja ni se usa.',
+                  style: const TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+              ]),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cerrar'))],
+          );
+        },
       ),
     );
   }
@@ -1742,12 +1815,117 @@ class _MapaPainter extends CustomPainter {
     tp.paint(c, p);
   }
 
+  /// Aproximación RNAV (GNSS) pista 18: tramos, puntos y círculo de 10 NM,
+  /// solo las partes encendidas y solo con la 18 en uso.
+  void _dibujarRnav(Canvas c) {
+    final r = m.rnav;
+    if (m.enUso.nombre != '18' || r.ninguna) return;
+    const colTramo = Color(0xFFE1BEE7), colPunto = Color(0xFF82B1FF);
+    final tramo = Paint()
+      ..color = colTramo
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final pts = r.puntos;
+
+    if (r.activa(ParteRnav.circulo)) {
+      final cen = pts['THR18']!;
+      final rad = AproximacionRnav.radioCirculo;
+      final circ = Paint()
+        ..color = const Color(0xAAB0BEC5)
+        ..strokeWidth = 1.5
+        ..style = PaintingStyle.stroke;
+      const n = 144;
+      for (var i = 0; i < n; i += 2) {
+        final a0 = 2 * pi * i / n, a1 = 2 * pi * (i + 1) / n;
+        c.drawLine(pt(cen + P(cos(a0), sin(a0)) * rad), pt(cen + P(cos(a1), sin(a1)) * rad), circ);
+      }
+      // Rótulo al sureste, como en la carta.
+      const ang = -pi / 4;
+      _texto(c, '10 NM', pt(cen + P(cos(ang), sin(ang)) * (rad + 900)), color: const Color(0xFFB0BEC5), tam: 10);
+    }
+
+    void flecha(P a, P b) {
+      // Punta de flecha a 2/3 del tramo, hacia b.
+      final pa = pt(a), pb = pt(b);
+      final v = pb - pa;
+      if (v.distance < 40) return;
+      final u = v / v.distance;
+      final o = pa + v * 0.66;
+      final nor = Offset(-u.dy, u.dx);
+      final path = Path()
+        ..moveTo(o.dx + u.dx * 7, o.dy + u.dy * 7)
+        ..lineTo(o.dx - u.dx * 5 + nor.dx * 5, o.dy - u.dy * 5 + nor.dy * 5)
+        ..lineTo(o.dx - u.dx * 5 - nor.dx * 5, o.dy - u.dy * 5 - nor.dy * 5)
+        ..close();
+      c.drawPath(path, Paint()..color = colTramo);
+    }
+
+    void rotulo(P a, P b, String t) {
+      final pa = pt(a), pb = pt(b);
+      if ((pb - pa).distance < 90) return;
+      final o = Offset.lerp(pa, pb, 0.42)!;
+      final u = (pb - pa) / (pb - pa).distance;
+      _texto(c, t, o + Offset(-u.dy, u.dx) * 12, color: colTramo, tam: 10, peso: FontWeight.w600);
+    }
+
+    void linea(List<String> nombres, List<String> rotulos) {
+      for (var i = 0; i < nombres.length - 1; i++) {
+        final a = pts[nombres[i]]!, b = pts[nombres[i + 1]]!;
+        c.drawLine(pt(a), pt(b), tramo);
+        flecha(a, b);
+        if (i < rotulos.length && rotulos[i].isNotEmpty) rotulo(a, b, rotulos[i]);
+      }
+    }
+
+    final dibujados = <String>{};
+    if (r.activa(ParteRnav.finalSd150)) {
+      linea(const ['SD150', 'SD182', 'THR18'], const ['173° 5.1', '173° 5.0']);
+      dibujados.addAll(const ['SD150', 'SD182']);
+    }
+    if (r.activa(ParteRnav.haged)) {
+      linea(const ['HAGED', 'SD150'], const ['083° 6.0']);
+      dibujados.addAll(const ['HAGED', 'SD150']);
+    }
+    if (r.activa(ParteRnav.xoxon)) {
+      linea(const ['XOXON', 'SD150'], const ['263° 6.0']);
+      dibujados.addAll(const ['XOXON', 'SD150']);
+    }
+    if (r.activa(ParteRnav.itmin)) {
+      linea(const ['KOHIL', 'ITMIN', 'SD150'], const ['173° 6.0', '173° 6.0']);
+      dibujados.addAll(const ['KOHIL', 'ITMIN', 'SD150']);
+    }
+
+    // Puntos: estrella de cuatro puntas con círculo, como en la carta.
+    for (final nombre in dibujados) {
+      final o = pt(pts[nombre]!);
+      const lado = 7.0, cint = 2.2;
+      final estrella = Path()
+        ..moveTo(o.dx, o.dy - lado)
+        ..lineTo(o.dx + cint, o.dy - cint)
+        ..lineTo(o.dx + lado, o.dy)
+        ..lineTo(o.dx + cint, o.dy + cint)
+        ..lineTo(o.dx, o.dy + lado)
+        ..lineTo(o.dx - cint, o.dy + cint)
+        ..lineTo(o.dx - lado, o.dy)
+        ..lineTo(o.dx - cint, o.dy - cint)
+        ..close();
+      c.drawPath(estrella, Paint()..color = colPunto);
+      c.drawCircle(o, 3.5, Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2);
+      _texto(c, nombre, o + const Offset(0, -15), color: colPunto, tam: 11, fondo: false);
+    }
+  }
+
   @override
   void paint(Canvas c, Size size) {
     _tam = size;
     c.clipRect(Offset.zero & size);
     c.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF1E3B2C));
     final g = m.grafo;
+    _dibujarRnav(c);
     Paint linea(Color col, double metros, {double minimo = 1.5}) => Paint()
       ..color = col
       ..strokeWidth = max(minimo, metros * k)
