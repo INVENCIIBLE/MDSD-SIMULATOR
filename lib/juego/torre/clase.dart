@@ -88,6 +88,7 @@ class FotoClase {
   final P? choque;
   final bool barraDelta;
   final int rnav; // partes de la RNAV 18 encendidas (máscara)
+  final int rnav36; // partes de la RNAV 36 encendidas (máscara)
   const FotoClase({
     required this.pista,
     required this.hora,
@@ -104,6 +105,7 @@ class FotoClase {
     this.choque,
     this.barraDelta = true,
     this.rnav = 0x1f,
+    this.rnav36 = 0x3f,
   });
 
   static FotoClase de(MotorTorre m, {bool pausa = false}) => FotoClase(
@@ -120,6 +122,7 @@ class FotoClase {
         choque: m.posChoque,
         barraDelta: m.barraDelta,
         rnav: m.rnav.mascara,
+        rnav36: m.rnav36.mascara,
         aviones: [
           for (final a in m.aviones)
             if (!a.fuera)
@@ -156,6 +159,7 @@ class FotoClase {
         if (choque != null) 'choque': [choque!.x.round(), choque!.y.round()],
         'barra': barraDelta,
         'rnav': rnav,
+        'rnav36': rnav36,
         'av': [for (final a in aviones) a.aJson()],
         'ti': [
           for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora],
@@ -179,6 +183,7 @@ class FotoClase {
       choque: c == null ? null : P((c[0] as num).toDouble(), (c[1] as num).toDouble()),
       barraDelta: j['barra'] != false,
       rnav: (j['rnav'] as num?)?.toInt() ?? 0x1f,
+      rnav36: (j['rnav36'] as num?)?.toInt() ?? 0x3f,
       aviones: [for (final a in (j['av'] as List? ?? const [])) FilaAvion.deJson(a as List)],
       tiras: [
         for (final t in (j['ti'] as List? ?? const []))
@@ -230,6 +235,7 @@ class FotoClase {
     m.posChoque = choque;
     m.barraDelta = barraDelta;
     m.rnav.mascara = rnav;
+    m.rnav36.mascara = rnav36;
     m.terminado = terminado;
     m.motivoFin = motivoFin;
   }

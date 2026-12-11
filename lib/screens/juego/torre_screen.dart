@@ -1421,12 +1421,13 @@ class _TorreScreenState extends State<TorreScreen> {
     );
   }
 
-  /// Botón que abre el menú de la aproximación RNAV de la pista 18.
+  /// Botón que abre el menú de la aproximación RNAV de la pista en uso.
   Widget _botonRnav(MotorTorre m) {
-    final r = m.rnav;
+    final r = m.rnavEnUso;
+    if (r == null) return const SizedBox.shrink();
     final estado = r.todas ? 'ON' : (r.ninguna ? 'OFF' : 'PARCIAL');
     return Tooltip(
-      message: 'Aproximación RNAV (GNSS) pista 18: encender o apagar todo o por partes',
+      message: 'Aproximación RNAV (GNSS) pista ${r.pista}: encender o apagar todo o por partes',
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: OutlinedButton(
@@ -1438,14 +1439,16 @@ class _TorreScreenState extends State<TorreScreen> {
             backgroundColor: r.ninguna ? Colors.transparent : const Color(0xFF4A148C),
             side: BorderSide(color: r.ninguna ? Colors.white38 : const Color(0xFFE1BEE7)),
           ),
-          child: Text('RNAV $estado', style: TextStyle(color: r.ninguna ? Colors.white60 : Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+          child: Text('RNAV ${r.pista} $estado', style: TextStyle(color: r.ninguna ? Colors.white60 : Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
         ),
       ),
     );
   }
 
   Future<void> _menuRnav(MotorTorre m) async {
-    final r = m.rnav;
+    final r = m.rnavEnUso;
+    if (r == null) return;
+    final ramas = r.ramas.join(', ').replaceFirst(RegExp(r', (?=[^,]*$)'), ' o ');
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -1457,7 +1460,7 @@ class _TorreScreenState extends State<TorreScreen> {
           }
 
           return AlertDialog(
-            title: const Text('Aproximación RNAV pista 18'),
+            title: Text('Aproximación RNAV pista ${r.pista}'),
             content: SizedBox(
               width: 420,
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1468,19 +1471,17 @@ class _TorreScreenState extends State<TorreScreen> {
                   onChanged: (v) => cambia(() => r.cambiarTodas(v)),
                 ),
                 const Divider(height: 1),
-                for (final p in ParteRnav.values)
+                for (final p in r.partes)
                   SwitchListTile(
-                    key: Key('rnav_${p.name}'),
+                    key: Key('rnav_${p.id}'),
                     dense: true,
                     title: Text(p.titulo),
-                    value: r.activa(p),
-                    onChanged: (v) => cambia(() => r.cambiar(p, v)),
+                    value: r.activa(p.id),
+                    onChanged: (v) => cambia(() => r.cambiar(p.id, v)),
                   ),
                 const SizedBox(height: 8),
                 Text(
-                  m.enUso.nombre == '18'
-                      ? 'Esto solo cambia lo que se dibuja: el tráfico sigue la RNAV (HAGED, XOXON o ITMIN) aunque esté apagada.'
-                      : 'Con la pista 36 en uso la RNAV 18 no se dibuja ni se usa.',
+                  'Esto solo cambia lo que se dibuja: el tráfico sigue la RNAV ($ramas) aunque esté apagada.',
                   style: const TextStyle(fontSize: 12, color: Colors.white60),
                 ),
               ]),
@@ -1852,11 +1853,11 @@ class _MapaPainter extends CustomPainter {
     tp.paint(c, p);
   }
 
-  /// Aproximación RNAV (GNSS) pista 18: tramos, puntos y círculo de 10 NM,
-  /// solo las partes encendidas y solo con la 18 en uso.
+  /// Aproximación RNAV (GNSS) de la pista en uso: tramos, esperas, puntos y
+  /// círculo de 10 NM, solo las partes encendidas.
   void _dibujarRnav(Canvas c) {
-    final r = m.rnav;
-    if (m.enUso.nombre != '18' || r.ninguna) return;
+    final r = m.rnavEnUso;
+    if (r == null || r.ninguna) return;
     const colTramo = Color(0xFFE1BEE7), colPunto = Color(0xFF82B1FF);
     final tramo = Paint()
       ..color = colTramo
@@ -1865,8 +1866,8 @@ class _MapaPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     final pts = r.puntos;
 
-    if (r.activa(ParteRnav.circulo)) {
-      final cen = pts['THR18']!;
+    if (r.partes.any((p) => p.circulo && r.activa(p.id))) {
+      final cen = pts[r.carta.umbral]!;
       final rad = AproximacionRnav.radioCirculo;
       final circ = Paint()
         ..color = const Color(0xAAB0BEC5)
@@ -1877,8 +1878,8 @@ class _MapaPainter extends CustomPainter {
         final a0 = 2 * pi * i / n, a1 = 2 * pi * (i + 1) / n;
         c.drawLine(pt(cen + P(cos(a0), sin(a0)) * rad), pt(cen + P(cos(a1), sin(a1)) * rad), circ);
       }
-      // Rótulo al sureste, como en la carta.
-      const ang = -pi / 4;
+      // Rótulo al este (en la carta de la 18 al sureste, en la de la 36 al noreste).
+      final ang = r.pista == '36' ? pi / 8 : -pi / 4;
       _texto(c, '10 NM', pt(cen + P(cos(ang), sin(ang)) * (rad + 900)), color: const Color(0xFFB0BEC5), tam: 10);
     }
 
@@ -1916,21 +1917,27 @@ class _MapaPainter extends CustomPainter {
     }
 
     final dibujados = <String>{};
-    if (r.activa(ParteRnav.finalSd150)) {
-      linea(const ['SD150', 'SD182', 'THR18'], const ['173° 5.1', '173° 5.0']);
-      dibujados.addAll(const ['SD150', 'SD182']);
-    }
-    if (r.activa(ParteRnav.haged)) {
-      linea(const ['HAGED', 'SD150'], const ['083° 6.0']);
-      dibujados.addAll(const ['HAGED', 'SD150']);
-    }
-    if (r.activa(ParteRnav.xoxon)) {
-      linea(const ['XOXON', 'SD150'], const ['263° 6.0']);
-      dibujados.addAll(const ['XOXON', 'SD150']);
-    }
-    if (r.activa(ParteRnav.itmin)) {
-      linea(const ['KOHIL', 'ITMIN', 'SD150'], const ['173° 6.0', '173° 6.0']);
-      dibujados.addAll(const ['KOHIL', 'ITMIN', 'SD150']);
+    for (final p in r.partes) {
+      if (!r.activa(p.id)) continue;
+      for (final l in p.lineas) {
+        linea(l.puntos, l.rotulos);
+        dibujados.addAll(l.puntos.where((n) => n != r.carta.umbral));
+      }
+      for (final e in p.esperas) {
+        // Circuito de espera: hipódromo con flecha en el acercamiento.
+        final cont = r.contornoEspera(e);
+        final path = Path()..moveTo(pt(cont.first).dx, pt(cont.first).dy);
+        for (final q in cont.skip(1)) {
+          path.lineTo(pt(q).dx, pt(q).dy);
+        }
+        path.close();
+        c.drawPath(path, tramo);
+        flecha(cont[0], cont[1]);
+        rotulo(cont[0], cont[1], e.rotuloAcercamiento);
+        final iAle = cont.length ~/ 2;
+        rotulo(cont[iAle], cont[iAle + 1], e.rotuloAlejamiento);
+        dibujados.add(e.fijo);
+      }
     }
 
     // Puntos: estrella de cuatro puntas con círculo, como en la carta.
