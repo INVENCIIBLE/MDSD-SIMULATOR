@@ -160,6 +160,7 @@ class Pista {
   final String? giroEn; // nodo de pista donde se hace el giro de 180° tras aterrizar
   final double sGiro; // s de ese nodo
   final double sOrdenGiro; // desde aquí ya se le puede ordenar el giro
+  final double sOrdenLibrar; // sin giro (36): desde aquí ya se le dice por dónde abandonar
   const Pista({
     required this.nombre,
     required this.umbral,
@@ -175,6 +176,7 @@ class Pista {
     this.giroEn,
     this.sGiro = 0,
     this.sOrdenGiro = 0,
+    this.sOrdenLibrar = 0,
   });
 
   P punto(double s) => umbral + dir * s;
@@ -294,6 +296,7 @@ class Avion {
   double tTrabado = 0; // s esperando con la condición cumplida (o sin condición)
   bool avisoTrabado = false; // ya avisó a la torre de quién lo tiene trabado
   bool fueraRampa = false; // al librar sigue hasta antes de la rampa y mantiene
+  String? sigueA; // «siga tránsito…»: no arranca hasta que ese tránsito ruede
 
   // Vuelo
   double tFase = 0;
@@ -472,6 +475,12 @@ class MotorTorre {
   late int vientoDir;
   late int vientoVel;
 
+  /// Barra de parada roja en el punto de espera delta. Encendida, nadie
+  /// entra a la pista por delta; ordenarlo con ella encendida es falta.
+  /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
+  bool barraDelta = false;
+  bool _ingles = false; // la orden en curso se dijo en inglés
+
   double _etaLlegada = 5 + distEntrada / 68; // cuándo toca el umbral la próxima llegada
   double _tSalida = 25;
   final Set<String> _paraLlegada = {}; // puestos prometidos a llegadas
@@ -597,9 +606,11 @@ class MotorTorre {
         nodoFinal: 'R_N',
         esperaDefecto: 'D_H',
         velAproximacion: vel(largo - sC, 90),
+        sOrdenLibrar: largo - sD + 20, // ya cruzó delta
       ),
     };
     enUso = pistas[config.pistaEnUso] ?? pistas['18']!;
+    barraDelta = enUso.nombre == '36';
     final base = enUso.nombre == '18' ? 170 : 350;
     vientoDir = ((base + _rnd.nextInt(5) * 10 - 20) % 360);
     if (vientoDir == 0) vientoDir = 360;
@@ -653,13 +664,41 @@ class MotorTorre {
   String _indH(Avion a) => indicativoHablado(a.id);
 
   /// Colación: muestra «texto, JetBlue 1164.» y lee con el número en pares.
-  void _colacion(Avion a, String texto, [String? hablado]) {
-    if (texto.startsWith('Negativo') || texto.startsWith('Hay un tránsito')) _negada = true;
+  /// [en]: la colación en inglés, si la orden se dijo en inglés.
+  void _colacion(Avion a, String texto, [String? hablado, String? en]) {
+    if (texto.startsWith('Negativo') || texto.startsWith('Hay un tránsito') || texto.startsWith('Negative')) _negada = true;
+    if (_ingles && en != null) {
+      if (en.startsWith('Negative')) _negada = true;
+      _piloto(a, '$en, ${_ind(a)}.', '$en, ${_indH(a)}.');
+      return;
+    }
     _piloto(a, '$texto, ${_ind(a)}.', '${hablado ?? texto}, ${_indH(a)}.');
+  }
+
+  /// Enciende o apaga la barra de parada de delta.
+  void cambiarBarraDelta([bool? encendida]) {
+    barraDelta = encendida ?? !barraDelta;
+    _sistema(barraDelta ? 'Barra de parada en delta ENCENDIDA.' : 'Barra de parada en delta apagada.');
+  }
+
+  /// ¿Esta autorización lo hace entrar a la pista por delta?
+  bool _entraPorDelta(Avion a) {
+    if (a.fase != Fase.puntoEspera && a.fase != Fase.rodandoSalida) return false;
+    if (a.fase == Fase.puntoEspera) return a.nodoActual == 'D_H';
+    return a.nodoEspera == 'D_H';
+  }
+
+  /// Con la barra de delta encendida el piloto no entra: falta para la torre.
+  bool _barraEncendidaPara(Avion a) {
+    if (!barraDelta) return false;
+    _falta('ordenó a ${_ind(a)} entrar a la pista por delta con la barra de parada encendida');
+    _colacion(a, 'Negativo, barra de parada encendida en delta', null, 'Negative, stop bar lit at delta');
+    return true;
   }
 
   String _pistaTxt(Pista p) => 'pista ${p.nombre}';
   String _pistaH(Pista p) => 'pista ${pistaHablada(p.nombre)}';
+  String _pistaEn(Pista p) => 'runway ${p.nombre}';
 
   bool _puestoOcupado(String puesto, [Avion? excepto]) {
     for (final b in aviones) {
@@ -684,6 +723,7 @@ class MotorTorre {
           return b.ruta.isNotEmpty && b.ruta.last.startsWith('R_') || (b.ruta.isNotEmpty && b.ruta.last.startsWith('T'));
         }
         final e = grafo.arista(b.ruta[b.iRuta], b.ruta[b.iRuta + 1]);
+        if (e != null && barraDelta && b.dTramo == 0 && e.a == 'D_H') return false; // detenido en la barra
         return e != null && e.pista == 1;
       default:
         return false;
@@ -978,7 +1018,13 @@ class MotorTorre {
       return '${_ind(a)} ya va a su posición.';
     }
     if (!mdsdPuestosTerminal.contains(puesto) && !mdsdPuestosCarga.contains(puesto)) return 'Esa posición no existe.';
-    if (puesto != a.puesto && (_puestoOcupado(puesto) || puestoComprometido(puesto))) return '${posicionEscrita(puesto)} no está libre.';
+    if (puesto != a.puesto) {
+      if (_llegadaVaA(puesto, a)) return '${posicionEscrita(puesto)} ya es de otra llegada.';
+      // En el aire se le puede dar una posición ocupada: el que está ahí
+      // tendrá que salir antes de que llegue.
+      final enAire = a.fase == Fase.enFinal || a.fase == Fase.frustrada;
+      if (!enAire && (_puestoOcupado(puesto) || puestoComprometido(puesto))) return '${posicionEscrita(puesto)} no está libre.';
+    }
     if (a.puesto.isNotEmpty) _paraLlegada.remove(a.puesto);
     final cambio = a.puesto.isNotEmpty && a.puesto != puesto;
     a.puesto = puesto;
@@ -990,6 +1036,10 @@ class MotorTorre {
     }
     return null;
   }
+
+  /// Otra llegada (aún no estacionada) va a ese puesto.
+  bool _llegadaVaA(String puesto, [Avion? excepto]) =>
+      aviones.any((b) => b != excepto && !b.fuera && b.esLlegada && b.fase != Fase.estacionado && b.puesto == puesto);
 
   /// El instructor hace que un avión estacionado llame para salir.
   Avion? pedirSalida(String id) {
@@ -1023,7 +1073,7 @@ class MotorTorre {
       a.fuera = true;
       _plan.removeWhere((pl) => pl.residente == a);
       tiras.removeWhere((t) => t.id == a.id);
-      _paraLlegada.remove(puesto);
+      if (!_llegadaVaA(puesto)) _paraLlegada.remove(puesto);
       hecho = true;
     }
     return hecho;
@@ -1032,7 +1082,8 @@ class MotorTorre {
   /// Llegada puesta por el instructor a [millas] del umbral. [puesto] vacío =
   /// sin puesto todavía; null = uno libre al azar.
   Avion? ponerEnFinal({Aerolinea? aerolinea, double millas = 10, String? puesto}) {
-    if (puesto != null && puesto.isNotEmpty && (_puestoOcupado(puesto) || puestoComprometido(puesto))) return null;
+    // Ocupado sí vale (la llegada está en el aire); de otra llegada, no.
+    if (puesto != null && puesto.isNotEmpty && _llegadaVaA(puesto)) return null;
     return crearLlegada(
       aerolinea: aerolinea,
       puesto: puesto == null || puesto.isEmpty ? null : puesto,
@@ -1877,12 +1928,33 @@ class MotorTorre {
     return null;
   }
 
+  /// Metros que le faltan para terminar su ruta.
+  double _restante(Avion a) {
+    var d = 0.0;
+    for (var i = a.iRuta; i + 1 < a.ruta.length; i++) {
+      d += grafo.arista(a.ruta[i], a.ruta[i + 1])?.largo ?? 0;
+    }
+    return d - a.dTramo;
+  }
+
   /// Avanza por la ruta. Devuelve true al llegar al final.
   bool _avanzar(Avion a, double dt) {
     if (a.ruta.length < 2 || a.iRuta >= a.ruta.length - 1) return true;
     var e = grafo.arista(a.ruta[a.iRuta], a.ruta[a.iRuta + 1])!;
     var v = _velEnArista(a, e);
     if (a.mantener) v = 0;
+    if (a.sigueA != null) {
+      // «Siga tránsito»: no arranca hasta que el otro ruede; luego lo sigue.
+      final l = avion(a.sigueA!);
+      const yaSalio = {Fase.alineando, Fase.alineado, Fase.despegando, Fase.enVuelo, Fase.estacionado};
+      if (l == null || yaSalio.contains(l.fase)) {
+        a.sigueA = null;
+      } else if (l.fase == Fase.enPuesto || l.fase == Fase.retrocediendo || l.fase == Fase.listoRodar) {
+        v = 0;
+      } else if (l.ruta.isNotEmpty && a.ruta.isNotEmpty && l.ruta.last == a.ruta.last && _restante(l) > _restante(a) - 30 && _bloqueadoPor(l) != a) {
+        v = 0; // va al mismo sitio y aún no lo ha pasado: lo deja ir delante
+      }
+    }
     if (v > 0 && a.fase != Fase.librando) {
       final b = _bloqueadoPor(a);
       if (b != null) {
@@ -1905,6 +1977,11 @@ class MotorTorre {
         if (e.pista == 1 && !a.autPista && !veniaDePista) {
           a.vel = 0;
           if (a.fase == Fase.rodandoSalida) _fase(a, Fase.puntoEspera);
+          break;
+        }
+        // Barra de parada de delta encendida: no la cruza.
+        if (barraDelta && e.a == 'D_H' && e.b == 'R_D' && !veniaDePista) {
+          a.vel = 0;
           break;
         }
         // Posición ocupada: espera antes de entrar, en silencio.
@@ -2036,7 +2113,14 @@ class MotorTorre {
     if (o.tiene(Clave.idaAlAire)) return Accion.idaAlAire;
     if (o.tiene(Clave.vista) && !o.tiene(Clave.alinear) && !o.tiene(Clave.rodar) && !enAire) return Accion.transitoVista;
     if (o.tiene(Clave.giro180) && !enAire) return Accion.giro180;
-    if (o.tiene(Clave.expedite) && (f == Fase.enPista || f == Fase.librando)) return Accion.expedite;
+    if (o.tiene(Clave.expedite) && (f == Fase.enPista || f == Fase.librando) && !(_libra36(a) && (o.calles.isNotEmpty || o.posicion != null))) return Accion.expedite;
+    // Pista 36, tras cruzar delta: «bienvenido, abandone pista vía charlie,
+    // continúe a posición X | mantenga fuera de rampa».
+    if (_libra36(a) && (o.tiene(Clave.abandonar) || o.tiene(Clave.rodar) || o.tiene(Clave.continuar) || o.posicion != null || _pideFueraRampa(o))) {
+      return Accion.abandonar;
+    }
+    // «Siga tránsito en frente…»: rodaje detrás de otro.
+    if (o.tiene(Clave.siga) && !enAire && !o.tiene(Clave.alinear) && !o.tiene(Clave.despegar)) return Accion.rodar;
     // En el punto de espera, «ruede a posición… mantenga» es entrar a la pista.
     if (f == Fase.puntoEspera && o.posicion == null && o.tiene(Clave.rodar) && (o.tiene(Clave.mantener) || o.normalizado.contains('posicion')) && !o.tiene(Clave.puntoEspera)) {
       return Accion.alinear;
@@ -2080,11 +2164,13 @@ class MotorTorre {
         return f == Fase.enFinal ? null : '$ind no está en final.';
       case Accion.abandonar:
         if (_esperaGiroPista(a)) return _noGiroPista(a);
+        if (_libra36(a)) return _noLibra36(a);
         return (f == Fase.enFinal || (f == Fase.enPista && a.sPista < sToque)) ? null : '$ind ya no puede cambiar de salida.';
       case Accion.retroceso:
         return f == Fase.enPuesto ? null : '$ind no está en su posición para retroceso.';
       case Accion.rodar:
         if (_esperaGiroPista(a)) return _noGiroPista(a);
+        if (_libra36(a)) return _noLibra36(a);
         if (f == Fase.enPista) return a.vel < 40 && a.giro <= 0 ? null : '$ind sigue en la carrera de aterrizaje: espere a que reduzca.';
         if (f == Fase.enPuesto) return null; // contesta negativo
         const ok = {Fase.librando, Fase.pistaLibre, Fase.rodandoLlegada, Fase.listoRodar, Fase.rodandoSalida, Fase.puntoEspera};
@@ -2117,6 +2203,13 @@ class MotorTorre {
 
   /// En pista tras aterrizar, rumbo a foxtrot para el giro de 180°.
   bool _esperaGiroPista(Avion a) => a.fase == Fase.enPista && a.pista.giroEn != null && a.salida == null && a.giro <= 0;
+
+  /// En la 36 (sin giro de 180) rodando en pista tras aterrizar.
+  bool _libra36(Avion a) => a.fase == Fase.enPista && a.pista.giroEn == null && a.pista.sOrdenLibrar > 0 && a.giro <= 0;
+
+  String? _noLibra36(Avion a) => a.sPista >= a.pista.sOrdenLibrar
+      ? null
+      : '${_ind(a)} aún no ha cruzado delta: espere para indicarle por dónde abandonar la pista.';
 
   String? _noGiroPista(Avion a) =>
       a.sPista >= a.pista.sOrdenGiro ? null : '${_ind(a)} aún no ha cruzado delta: espere para ordenarle el giro de 180.';
@@ -2189,6 +2282,7 @@ class MotorTorre {
     _cola.add(Transmision(quien: 'TORRE', texto: texto, controlador: true, t: tiempo));
     final o = interpretar(texto, activos);
     _ultimaOrden = o;
+    _ingles = o.ingles;
     final a = _destinatario(o);
     if (a == null) {
       if (o.recibido && o.claves.isEmpty) {
@@ -2212,6 +2306,7 @@ class MotorTorre {
     if (_esperaGiroPista(a) && (acc == Accion.giro180 || acc == Accion.abandonar || acc == Accion.rodar)) {
       return _ordenGiroPista(a, o);
     }
+    if (_libra36(a) && acc == Accion.abandonar) return _ordenLibrar36(a, o);
     switch (acc) {
       case Accion.transitoVista:
         Avion? transito;
@@ -2241,7 +2336,7 @@ class MotorTorre {
             extraH = extra;
           }
         }
-        _colacion(a, '${_cap(_pistaTxt(p))} autorizado para aterrizar$extra', '${_cap(_pistaH(p))} autorizado para aterrizar$extraH');
+        _colacion(a, '${_cap(_pistaTxt(p))} autorizado para aterrizar$extra', '${_cap(_pistaH(p))} autorizado para aterrizar$extraH', '${_cap(_pistaEn(p))} cleared to land');
         break;
 
       case Accion.continuarAprox:
@@ -2340,7 +2435,7 @@ class MotorTorre {
           a.autPista = false;
           a.autDespegar = false;
           a.detrasDe = null;
-          _colacion(a, 'Mantengo fuera de ${_pistaTxt(p)}', 'Mantengo fuera de ${_pistaH(p)}');
+          _colacion(a, 'Mantengo fuera de ${_pistaTxt(p)}', 'Mantengo fuera de ${_pistaH(p)}', 'Holding short ${_pistaEn(p)}');
           break;
         }
         if (a.fase == Fase.alineado) {
@@ -2373,6 +2468,7 @@ class MotorTorre {
           _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme');
           return true;
         }
+        if (_entraPorDelta(a) && _barraEncendidaPara(a)) return true;
         a.mantener = false;
         final bt = _necesitaBacktrack(a);
         if (o.tiene(Clave.detras)) {
@@ -2384,16 +2480,27 @@ class MotorTorre {
             a.detrasDe = transito.id;
             a.autPista = false;
             a.transitoVista = null;
-            _colacion(a, 'Ruedo a posición y mantengo detrás');
+            _colacion(a, 'Ruedo a posición y mantengo detrás', null, 'Behind, line up and wait ${_pistaEn(p)}, behind');
             break;
           }
         }
         a.detrasDe = null;
         a.autPista = true;
-        if (bt) {
-          _colacion(a, 'Backtrack ${_pistaTxt(p)}, ruedo a posición y mantengo', 'Backtrack ${_pistaH(p)}, ruedo a posición y mantengo');
+        final porDelta = _entraPorDelta(a) || o.calles.contains('D');
+        final viaD = porDelta ? ' vía delta' : '';
+        final viaDEn = porDelta ? ' via delta' : '';
+        if (bt && o.tiene(Clave.porPista)) {
+          // «Ruede a posición y mantenga pista 36 vía delta, rodaje vía pista aprobado».
+          _colacion(
+            a,
+            'Ruedo a posición y mantengo ${_pistaTxt(p)}$viaD, rodaje vía pista',
+            'Ruedo a posición y mantengo ${_pistaH(p)}$viaD, rodaje vía pista',
+            'Line up and wait ${_pistaEn(p)}$viaDEn, taxi via the runway',
+          );
+        } else if (bt) {
+          _colacion(a, 'Backtrack ${_pistaTxt(p)}, ruedo a posición y mantengo', 'Backtrack ${_pistaH(p)}, ruedo a posición y mantengo', 'Backtrack ${_pistaEn(p)}, line up and wait');
         } else {
-          _colacion(a, 'Ruedo a posición y mantengo ${_pistaTxt(p)}', 'Ruedo a posición y mantengo ${_pistaH(p)}');
+          _colacion(a, 'Ruedo a posición y mantengo ${_pistaTxt(p)}', 'Ruedo a posición y mantengo ${_pistaH(p)}', 'Line up and wait ${_pistaEn(p)}');
         }
         if (a.fase == Fase.puntoEspera) _iniciarAlineacion(a);
         break;
@@ -2408,11 +2515,12 @@ class MotorTorre {
           _falta('autorizó el despegue de ${_ind(a)} con la pista ocupada');
           return true;
         }
+        if (_entraPorDelta(a) && _barraEncendidaPara(a)) return true;
         a.mantener = false;
         a.detrasDe = null;
         a.autPista = true;
         a.autDespegar = true;
-        _colacion(a, '${_cap(_pistaTxt(p))} autorizado a despegar', '${_cap(_pistaH(p))} autorizado a despegar');
+        _colacion(a, '${_cap(_pistaTxt(p))} autorizado a despegar', '${_cap(_pistaH(p))} autorizado a despegar', '${_cap(_pistaEn(p))} cleared for takeoff');
         if (a.fase == Fase.alineado) {
           _rodarDespegue(a);
         } else if (a.fase == Fase.puntoEspera) {
@@ -2486,6 +2594,51 @@ class MotorTorre {
     return true;
   }
 
+  /// Pista 36, ya cruzó delta: «bienvenido, abandone pista vía charlie,
+  /// continúe a posición X» o «… mantenga fuera de rampa».
+  bool _ordenLibrar36(Avion a, Orden o) {
+    final p = a.pista;
+    if (_otraPosicion(a, o)) return true;
+    for (final c in o.calles) {
+      final sal = p.salida(c);
+      if (sal == null) continue;
+      if (sal.s < a.sPista + 15) {
+        _colacion(a, 'Negativo, ya pasamos ${calleHablada(c)}, confirme', null, 'Negative, already past ${calleHablada(c)}, confirm');
+        return true;
+      }
+      if (sal.s < minimoCarrera(a)) {
+        _colacion(a, 'Negativo, incapaz por ${calleHablada(c)}', null, 'Negative, unable ${calleHablada(c)}');
+        return true;
+      }
+      a.salida = sal;
+      a.salidaPedida = c;
+    }
+    final via = a.salida?.calle ?? p.salidas.last.calle;
+    final fuera = _pideFueraRampa(o) || (o.tiene(Clave.mantener) && !o.tiene(Clave.rodar) && !o.tiene(Clave.continuar) && o.posicion == null);
+    if (o.posicion != null) revelarPuesto(a.id); // la dijo bien
+    a.fueraRampa = fuera;
+    a.tieneRodaje = !fuera && (o.posicion != null || o.tiene(Clave.rodar) || o.tiene(Clave.continuar)) && puestoConocido(a);
+    a.callesRodaje = [];
+    if (o.tiene(Clave.expedite)) a.expedite = true;
+    if (a.tieneRodaje) _provocarConflicto(a);
+    var cola = '', colaH = '', colaEn = '';
+    if (a.tieneRodaje) {
+      cola = ', continúo a posición ${posicionEscrita(a.puesto)}';
+      colaH = ', continúo a posición ${posicionHablada(a.puesto)}';
+      colaEn = ', continue to position ${posicionEscrita(a.puesto)}';
+    } else if (fuera) {
+      cola = colaH = ', mantengo fuera de rampa';
+      colaEn = ', holding short of ramp';
+    }
+    _colacion(
+      a,
+      'Abandono pista vía ${calleHablada(via)}$cola',
+      'Abandono pista vía ${calleHablada(via)}$colaH',
+      'Vacate runway via ${calleHablada(via)}$colaEn',
+    );
+    return true;
+  }
+
   bool _pideFueraRampa(Orden o) => o.tiene(Clave.mantengaFuera) || (o.tiene(Clave.rampa) && o.tiene(Clave.mantener));
 
   /// Tras librar, sigue por la calle hasta el último punto antes de la rampa
@@ -2531,6 +2684,42 @@ class MotorTorre {
     return dicha == asignada;
   }
 
+  String _viaTxtEn(List<String> calles) => calles.isEmpty ? '' : ' via ${calles.map(calleHablada).join(', ')}';
+
+  /// La ruta entra a la pista por delta (del punto de espera D a la pista).
+  bool _cruzaDelta(List<String> ruta) {
+    for (var i = 0; i + 1 < ruta.length; i++) {
+      if (ruta[i] == 'D_H' && ruta[i + 1] == 'R_D') return true;
+    }
+    return false;
+  }
+
+  /// El tránsito que se le dijo que siga: el que retrocedió de esa posición, o
+  /// el que tiene en frente (a menos de 600 m y delante de la nariz).
+  Avion? _transitoASeguir(Avion a, Orden o) {
+    const rodando = {Fase.retrocediendo, Fase.listoRodar, Fase.rodandoSalida, Fase.puntoEspera, Fase.rodandoLlegada, Fase.pistaLibre, Fase.librando};
+    if (o.sigueDesde != null) {
+      for (final b in aviones) {
+        if (b == a || b.fuera || !rodando.contains(b.fase)) continue;
+        if (_mismaPosicion(o.sigueDesde!, b.puesto)) return b;
+      }
+      return null;
+    }
+    Avion? mejor;
+    var dMejor = 600.0;
+    final nariz = P(cos(a.rumbo), sin(a.rumbo));
+    for (final b in aviones) {
+      if (b == a || b.fuera || !rodando.contains(b.fase)) continue;
+      final v = b.pos - a.pos;
+      final d = v.largo;
+      if (d < 1 || d >= dMejor) continue;
+      if ((v.x * nariz.x + v.y * nariz.y) / d < 0.2) continue; // detrás o de lado
+      mejor = b;
+      dMejor = d;
+    }
+    return mejor;
+  }
+
   String _viaTxt(List<String> calles) => calles.isEmpty ? '' : ' vía ${calles.map(calleHablada).join(', ')}';
 
   bool _ordenRodar(Avion a, Orden o) {
@@ -2548,11 +2737,37 @@ class MotorTorre {
     ];
 
     if (a.fase == Fase.enPuesto) {
-      _colacion(a, 'Negativo, necesitamos retroceso');
+      _colacion(a, 'Negativo, necesitamos retroceso', null, 'Negative, we need push back');
       return true;
     }
 
+    // «Siga tránsito en frente» / «siga tránsito retrocedido desde P-16».
+    Avion? lider;
+    var siga = '', sigaEn = '';
+    if (o.tiene(Clave.siga)) {
+      lider = _transitoASeguir(a, o);
+      if (lider == null) {
+        _colacion(a, 'Negativo, no identificamos el tránsito a seguir, confirme', null, 'Negative, unable to identify the traffic to follow, confirm');
+        return true;
+      }
+      if (o.sigueDesde != null) {
+        siga = 'Sigo tránsito retrocedido desde ${posicionEscrita(lider.puesto)}';
+        sigaEn = 'Follow traffic pushed back from ${posicionEscrita(lider.puesto)}';
+      } else {
+        siga = 'Sigo tránsito en frente';
+        sigaEn = 'Follow traffic ahead';
+      }
+    }
+    final numero = o.numeroSalida == null ? '' : ', número ${o.numeroSalida} para la salida';
+    final numeroEn = o.numeroSalida == null ? '' : ', number ${o.numeroSalida} for departure';
+
     if (a.esLlegada) {
+      if (lider != null) a.sigueA = lider.id;
+      if (lider != null && a.fase == Fase.rodandoLlegada && o.posicion == null && o.calles.isEmpty) {
+        a.mantener = false;
+        _colacion(a, siga, null, sigaEn);
+        return true;
+      }
       if (_otraPosicion(a, o)) return true;
       if (o.posicion != null) revelarPuesto(a.id); // la dijo bien
       if (!puestoConocido(a)) {
@@ -2564,10 +2779,13 @@ class MotorTorre {
       a.fueraRampa = false;
       a.callesRodaje = dictadas;
       a.mantener = false;
+      final pre = siga.isEmpty ? '' : '$siga, ';
+      final preEn = sigaEn.isEmpty ? '' : '$sigaEn, ';
       _colacion(
         a,
-        'Ruedo a posición ${posicionEscrita(a.puesto)}${_viaTxt(calles)}',
-        'Ruedo a posición ${posicionHablada(a.puesto)}${_viaTxt(calles)}',
+        _cap('${pre}ruedo a posición ${posicionEscrita(a.puesto)}${_viaTxt(calles)}'),
+        _cap('${pre}ruedo a posición ${posicionHablada(a.puesto)}${_viaTxt(calles)}'),
+        _cap('${preEn}taxi to position ${posicionEscrita(a.puesto)}${_viaTxtEn(calles)}'),
       );
       _provocarConflicto(a);
       if (a.fase == Fase.pistaLibre || a.fase == Fase.rodandoLlegada) {
@@ -2584,7 +2802,17 @@ class MotorTorre {
     }
     final pp = a.pista;
     final porPista = dictadas.contains('RWY');
+    if (lider != null) {
+      a.sigueA = lider.id;
+      // Solo «siga tránsito en frente», ya rodando: sigue su ruta detrás del otro.
+      if (o.esperaEn == null && calles.isEmpty && o.pista == null && !o.tiene(Clave.puntoEspera) && (a.fase == Fase.rodandoSalida || a.fase == Fase.puntoEspera) && a.nodoEspera != null) {
+        a.mantener = false;
+        _colacion(a, '$siga$numero', null, '$sigaEn$numeroEn');
+        return true;
+      }
+    }
     var espera = pp.esperaDefecto;
+    if (lider != null && !lider.esLlegada && lider.nodoEspera != null && lider.pista == pp) espera = lider.nodoEspera!;
     if (o.esperaEn != null) {
       if (!callesNavegables.contains(o.esperaEn)) {
         _colacion(a, 'Negativo, no hay punto de espera ${calleHablada(o.esperaEn!)} para la ${_pistaTxt(pp)}', 'Negativo, no hay punto de espera ${calleHablada(o.esperaEn!)} para la ${_pistaH(pp)}');
@@ -2613,6 +2841,14 @@ class MotorTorre {
       _colacion(a, 'Negativo, incapaz por esa ruta$c, confirme');
       return true;
     }
+    if (porPista && barraDelta && _cruzaDelta(a.ruta)) {
+      a.ruta = previa;
+      a.iRuta = pi0;
+      a.dTramo = pd0;
+      a.nodoAtras = atras0;
+      _barraEncendidaPara(a);
+      return true;
+    }
     a.nodoEspera = espera;
     a.mantener = false;
     a.autPista = porPista; // dictar la pista autoriza a entrar a ella
@@ -2624,10 +2860,16 @@ class MotorTorre {
     final via = ordenRuta.isEmpty && rampa.isEmpty ? '' : ' vía ${[if (rampa.isNotEmpty) rampa, ...ordenRuta.map(nombre)].join(', ')}';
     final viaH = ordenRuta.isEmpty && rampa.isEmpty ? '' : ' vía ${[if (rampa.isNotEmpty) rampa, ...ordenRuta.map(nombreH)].join(', ')}';
     final pe = calleHablada(espera[0]);
+    final viaEn = ordenRuta.isEmpty && rampa.isEmpty ? '' : ' via ${[if (rampa.isNotEmpty) 'ramp', ...ordenRuta.map((x) => x == 'RWY' ? _pistaEn(pp) : calleHablada(x))].join(', ')}';
+    final fuera = o.tiene(Clave.mantengaFuera) ? ', mantengo fuera de pista' : '';
+    final fueraEn = o.tiene(Clave.mantengaFuera) ? ', holding short' : '';
+    final pre = siga.isEmpty ? '' : '$siga, ';
+    final preEn = sigaEn.isEmpty ? '' : '$sigaEn, ';
     _colacion(
       a,
-      'Ruedo a punto de espera $pe ${_pistaTxt(pp)}$via',
-      'Ruedo a punto de espera $pe ${_pistaH(pp)}$viaH',
+      _cap('${pre}ruedo a punto de espera $pe ${_pistaTxt(pp)}$via$numero$fuera'),
+      _cap('${pre}ruedo a punto de espera $pe ${_pistaH(pp)}$viaH$numero$fuera'),
+      _cap('${preEn}taxi to holding point $pe ${_pistaEn(pp)}$viaEn$numeroEn$fueraEn'),
     );
     _fase(a, Fase.rodandoSalida);
     return true;

@@ -611,7 +611,7 @@ class _TorreScreenState extends State<TorreScreen> {
             Text(
               pista == '18'
                   ? 'Salidas por la calle A. Las llegadas pasan de D, giran 180 frente a F y abandonan por D o C.'
-                  : 'Salidas entran por D y hacen backtrack. Llegadas libran por C.',
+                  : 'Salidas: punto de espera D, ruede a posición y mantenga vía delta (rodaje vía pista). La barra de parada roja de D arranca encendida: apáguela con BARRA D antes de que entren. Llegadas: tras cruzar delta, abandone vía C a la posición o fuera de rampa.',
               style: const TextStyle(color: Colors.white54, fontSize: 13),
             ),
             const SizedBox(height: 16),
@@ -1315,10 +1315,33 @@ class _TorreScreenState extends State<TorreScreen> {
               style: TextStyle(color: pttPulsado ? Colors.white : Colors.white54, fontSize: 13, fontStyle: FontStyle.italic),
             ),
           ),
+          _botonBarraDelta(m),
           if (enClase) _indicadorClase(),
           boton(Icons.logout, enClase ? 'Salir de la clase' : 'Salir del turno', _salir),
         ]),
       ]),
+    );
+  }
+
+  /// Botón que enciende o apaga la barra de parada roja de delta.
+  Widget _botonBarraDelta(MotorTorre m) {
+    final on = m.barraDelta;
+    return Tooltip(
+      message: on ? 'Barra de parada de delta ENCENDIDA: nadie entra a la pista por delta. Toque para apagarla.' : 'Barra de parada de delta apagada. Toque para encenderla.',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: OutlinedButton(
+          key: const Key('barraDelta'),
+          onPressed: () => setState(() => m.cambiarBarraDelta()),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            backgroundColor: on ? const Color(0xFFB71C1C) : Colors.transparent,
+            side: BorderSide(color: on ? const Color(0xFFFF1744) : Colors.white38),
+          ),
+          child: Text(on ? 'BARRA D ON' : 'BARRA D OFF', style: TextStyle(color: on ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
+        ),
+      ),
     );
   }
 
@@ -1771,6 +1794,26 @@ class _MapaPainter extends CustomPainter {
       c.drawLine(pt(n + nor * 16), pt(n - nor * 16), Paint()
         ..color = const Color(0xFFFFEB3B)
         ..strokeWidth = max(2, 3 * k));
+    }
+    // Barra de parada de delta (roja si está encendida), entre el punto de
+    // espera y la pista.
+    {
+      final n = g.nodos['D_H']!, r = g.nodos['R_D']!;
+      final dir = (r - n) * (1 / (r - n).largo);
+      final nor = P(-dir.y, dir.x);
+      final o = n + dir * 9;
+      if (m.barraDelta) {
+        c.drawLine(pt(o + nor * 17), pt(o - nor * 17), Paint()
+          ..color = const Color(0xFFFF1744)
+          ..strokeWidth = max(3, 4 * k));
+        for (var i = -2; i <= 2; i++) {
+          c.drawCircle(pt(o + nor * (i * 7.0)), max(1.6, 1.8 * k), Paint()..color = const Color(0xFFFF8A80));
+        }
+      } else {
+        c.drawLine(pt(o + nor * 17), pt(o - nor * 17), Paint()
+          ..color = const Color(0x66FF1744)
+          ..strokeWidth = max(1, 1.5 * k));
+      }
     }
     // Letras de las calles.
     void letra(String t, String n1, String n2, [Offset d = Offset.zero]) {

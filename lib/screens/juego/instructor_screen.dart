@@ -355,9 +355,10 @@ class _InstructorScreenState extends State<InstructorScreen> {
     );
   }
 
-  /// Puestos libres (sin avión y sin llegada que vaya a él).
-  List<String> _libres(FotoClase f, {bool? carga, String? ademas}) {
-    final usados = {...f.puestosOcupados, ...f.puestosDeLlegadas};
+  /// Puestos libres (sin avión y sin llegada que vaya a él). [enAire]: para
+  /// una llegada en el aire también valen los ocupados (no los de otra llegada).
+  List<String> _libres(FotoClase f, {bool? carga, String? ademas, bool enAire = false}) {
+    final usados = {if (!enAire) ...f.puestosOcupados, ...f.puestosDeLlegadas};
     return [
       for (final p in [if (carga != true) ...mdsdPuestosTerminal, if (carga != false) ...mdsdPuestosCarga])
         if (!usados.contains(p) || p == ademas) p,
@@ -377,7 +378,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
 
   Widget _seccionLlegada(FotoClase f) {
     final al = llegadaAerolinea == null ? null : aerolineaPorCodigo(llegadaAerolinea!);
-    final libres = _libres(f, carga: al?.carga);
+    final libres = _libres(f, carga: al?.carga, enAire: true);
     if (llegadaPuesto != null && llegadaPuesto!.isNotEmpty && !libres.contains(llegadaPuesto)) llegadaPuesto = '';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const _Titulo('Poner llegada en final'),
@@ -413,7 +414,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
         Expanded(
           child: _desplegable<String?>(
             llegadaPuesto,
-            [('', 'Sin puesto (lo asigno después)'), (null, 'Uno libre al azar'), for (final p in libres) (p, posicionEscrita(p))],
+            [('', 'Sin puesto (lo asigno después)'), (null, 'Uno libre al azar'), for (final p in libres) (p, _nombrePuesto(f, p))],
             (v) => setState(() => llegadaPuesto = v),
             key: const Key('llegadaPuesto'),
           ),
@@ -445,42 +446,52 @@ class _InstructorScreenState extends State<InstructorScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _Titulo('Llegadas (${llegadas.length})'),
       if (llegadas.isEmpty) const Text('Ninguna.', style: TextStyle(color: Colors.white38, fontSize: 13)),
-      for (final a in llegadas)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(children: [
-            Expanded(
-              flex: 5,
-              child: Text.rich(
-                TextSpan(children: [
-                  TextSpan(text: '${a.id}  ', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                  TextSpan(text: a.estado, style: const TextStyle(color: Colors.white60)),
-                ]),
-                style: const TextStyle(fontSize: 12.5),
-              ),
-            ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 120,
-              child: _desplegable<String>(
-                a.puesto,
-                [
-                  if (a.puesto.isEmpty) ('', 'Sin puesto'),
-                  if (a.puesto.isNotEmpty && !_libres(f, carga: aerolineaPorCodigo(a.codigo)?.carga, ademas: a.puesto).contains(a.puesto)) (a.puesto, posicionEscrita(a.puesto)),
-                  for (final p in _libres(f, carga: aerolineaPorCodigo(a.codigo)?.carga, ademas: a.puesto.isEmpty ? null : a.puesto)) (p, posicionEscrita(p)),
-                ],
-                (v) {
-                  if (v != null && v.isNotEmpty && v != a.puesto) _orden('puesto', {'id': a.id, 'puesto': v});
-                },
-              ),
-            ),
-          ]),
-        ),
+      for (final a in llegadas) _filaLlegada(f, a),
       if (llegadas.any((a) => a.puesto.isEmpty))
         const Text('Si el estudiante pide a Operaciones la posición de una llegada sin puesto, le contestan que aún no tiene posición asignada.',
             style: TextStyle(color: Colors.white38, fontSize: 12)),
     ]);
   }
+
+  /// Una llegada con su desplegable de puesto. En el aire también se le puede
+  /// dar una posición ocupada.
+  Widget _filaLlegada(FotoClase f, FilaAvion a) {
+    final enAire = a.fase == Fase.enFinal || a.fase == Fase.frustrada;
+    final carga = aerolineaPorCodigo(a.codigo)?.carga;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(children: [
+        Expanded(
+          flex: 5,
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: '${a.id}  ', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              TextSpan(text: a.estado, style: const TextStyle(color: Colors.white60)),
+            ]),
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        ),
+        const SizedBox(width: 6),
+        SizedBox(
+          width: 120,
+          child: _desplegable<String>(
+            a.puesto,
+            [
+              if (a.puesto.isEmpty) ('', 'Sin puesto'),
+              if (a.puesto.isNotEmpty && !_libres(f, carga: carga, ademas: a.puesto, enAire: enAire).contains(a.puesto)) (a.puesto, posicionEscrita(a.puesto)),
+              for (final p in _libres(f, carga: carga, ademas: a.puesto.isEmpty ? null : a.puesto, enAire: enAire)) (p, p == a.puesto ? posicionEscrita(p) : _nombrePuesto(f, p)),
+            ],
+            (v) {
+              if (v != null && v.isNotEmpty && v != a.puesto) _orden('puesto', {'id': a.id, 'puesto': v});
+            },
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// «P-14» o «P-14 (ocupada)» si hay un avión en ella.
+  String _nombrePuesto(FotoClase f, String p) => f.puestosOcupados.contains(p) ? '${posicionEscrita(p)} (ocupada)' : posicionEscrita(p);
 
   Widget _seccionEstacionados(FotoClase f) {
     final quietos = f.aviones.where((a) => a.estacionado).toList()..sort((a, b) => _ordenPuesto(a.puesto).compareTo(_ordenPuesto(b.puesto)));
