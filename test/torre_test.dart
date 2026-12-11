@@ -813,6 +813,71 @@ void main() {
       expect(m.terminado, isFalse, reason: m.motivoFin);
     });
 
+    test('luego del segundo tránsito: espera a la segunda llegada aunque tarde', () {
+      final m = motor();
+      final dal = aerolineaPorCodigo('DAL')!;
+      final s = m.crearSalida(aerolinea: cmp, puesto: 'P15', id: 'CMP2424')!;
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'L5', id: 'JBU212', distancia: 3000)!;
+      final b = m.crearLlegada(aerolinea: dal, puesto: 'L3', id: 'DAL400', distancia: 8000)!;
+      m.ejecutar('jetblue 212 autorizado a aterrizar');
+      expect(m.ejecutar('copa 2424 tendrá dos tránsitos próximos a rodar detrás, luego del segundo retroceso aprobado'), isTrue);
+      var giroA = false, giroB = false, vioA = false;
+      for (var t = 0.0; t < 1500 && s.fase == Fase.enPuesto && !m.terminado; t += 0.5) {
+        if (a.fase == Fase.enPista && a.sPista >= a.pista.sOrdenGiro && !giroA) {
+          giroA = true;
+          m.ejecutar('jetblue 212 efectúe giro de 180 en foxtrot abandone pista vía charlie');
+        }
+        if (b.fase == Fase.enPista && b.sPista >= b.pista.sOrdenGiro && !giroB) {
+          giroB = true;
+          m.ejecutar('delta 400 efectúe giro de 180 en foxtrot abandone pista vía charlie');
+        }
+        if (a.fase == Fase.pistaLibre) m.ejecutar('jetblue 212 continúe rodando vía charlie a posición lima 5');
+        if (b.fase == Fase.pistaLibre) m.ejecutar('delta 400 continúe rodando vía charlie a posición lima 3');
+        if (a.fase == Fase.rodandoLlegada && b.fase == Fase.enFinal && !b.autAterrizar) m.ejecutar('delta 400 autorizado a aterrizar');
+        if (a.fase == Fase.estacionado) vioA = true;
+        m.tick(0.5);
+      }
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+      expect(vioA, isTrue);
+      expect(s.fase, Fase.retrocediendo);
+      expect(b.fase, Fase.rodandoLlegada, reason: 'no retrocede antes de que pase la segunda');
+      expect(b.pos.dist(s.pos), greaterThan(60));
+    });
+
+    test('luego del segundo tránsito: dos salidas que ruedan por detrás', () {
+      final m = motor();
+      final dal = aerolineaPorCodigo('DAL')!;
+      final s = m.crearSalida(aerolinea: cmp, puesto: 'P15', id: 'CMP2424')!;
+      final a = m.crearSalida(aerolinea: jbu, puesto: 'P13', id: 'JBU212')!;
+      final b = m.crearSalida(aerolinea: dal, puesto: 'P11', id: 'DAL400')!;
+      expect(m.ejecutar('copa 2424 tendrá dos tránsitos próximos a rodar detrás, luego del segundo retroceso aprobado pista 18'), isTrue);
+      m.ejecutar('jetblue 212 retroceso aprobado cara norte');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      m.ejecutar('jetblue 212 ruede al punto de espera pista 18');
+      hasta(m, () => a.fase == Fase.puntoEspera, 600);
+      avanzar(m, 30);
+      expect(s.fase, Fase.enPuesto, reason: 'falta el segundo, que aún no ha retrocedido');
+      m.ejecutar('delta 400 retroceso aprobado cara norte');
+      hasta(m, () => b.fase == Fase.listoRodar);
+      m.ejecutar('delta 400 ruede al punto de espera pista 18');
+      expect(hasta(m, () => s.fase != Fase.enPuesto || m.terminado, 900), isTrue);
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+      expect(s.fase, Fase.retrocediendo);
+    });
+
+    test('retroceso trabado: el piloto avisa quién lo tiene detrás', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
+      final b = m.crearSalida(aerolinea: jbu, puesto: 'P16', id: 'JBU1164')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      m.ejecutar('jetblue 1164 retroceso aprobado');
+      textos(m);
+      avanzar(m, 60);
+      expect(b.fase, Fase.enPuesto);
+      expect(textos(m), contains(contains('seguimos en posición, tenemos al tránsito Dominican 537 detrás')));
+    });
+
     test('retroceso luego del segundo tránsito', () {
       final m = motor();
       final s = m.crearSalida(aerolinea: cmp, puesto: 'P16', id: 'CMP2424')!;

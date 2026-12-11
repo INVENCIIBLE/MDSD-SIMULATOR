@@ -291,6 +291,8 @@ class Avion {
   int retrocesoTras = 0; // retroceso condicionado: tránsitos que deben pasar antes
   final Set<String> estorbosVistos = {}; // tránsitos que ha tenido por detrás mientras espera
   double tSinEstorbo = 0; // s seguidos sin nadie por detrás mientras espera
+  double tTrabado = 0; // s esperando con la condición cumplida (o sin condición)
+  bool avisoTrabado = false; // ya avisó a la torre de quién lo tiene trabado
   bool fueraRampa = false; // al librar sigue hasta antes de la rampa y mantiene
 
   // Vuelo
@@ -1273,8 +1275,10 @@ class MotorTorre {
 
       case Fase.enPuesto:
         if (a.retrocesoPendiente) {
-          final est = _estorbosRetroceso(a, _rutaRetroceso(a));
+          final ruta = _rutaRetroceso(a);
+          final est = _estorbosRetroceso(a, ruta);
           var listo = est.isEmpty;
+          var cumplido = true; // ya no espera a nadie que deba pasar
           if (a.retrocesoTras > 0) {
             // Retroceso condicionado: espera a que pasen por detrás los
             // tránsitos que dijo el controlador (uno, dos…).
@@ -1282,12 +1286,33 @@ class MotorTorre {
             a.estorbosVistos.addAll(ids);
             a.tSinEstorbo = est.isEmpty ? a.tSinEstorbo + dt : 0;
             final pasados = a.estorbosVistos.where((x) => !ids.contains(x)).length;
-            listo = est.isEmpty && (pasados >= a.retrocesoTras || a.tSinEstorbo > 90);
+            // Si faltan tránsitos por pasar y hay llegadas en camino que
+            // pasarán por detrás, no se cansa de esperar.
+            final faltan = a.retrocesoTras - pasados;
+            final porVenir = faltan > 0 ? _transitosPorVenir(a, ruta) : 0;
+            final quietos = faltan > 0 ? _transitosPorVenir(a, ruta, quietos: true) : 0;
+            // Sin nadie más por pasar, a los 90 s sale igual; si hay salidas
+            // aún sin retroceso que pasarían por detrás, espera hasta 4 min.
+            cumplido = pasados >= a.retrocesoTras || (a.tSinEstorbo > 90 && porVenir == 0 && (quietos == 0 || a.tSinEstorbo > 240));
+            // Con la condición cumplida ya no espera a quien solo «va a pasar»
+            // algún día: basta con que nadie esté en su camino ni acercándose.
+            listo = cumplido && _bloqueoRetroceso(a, ruta).isEmpty;
           }
           if (listo) {
             a.retrocesoPendiente = false;
             a.retrocesoTras = 0;
+            a.tTrabado = 0;
             _iniciarRetroceso(a);
+          } else if (cumplido) {
+            a.tTrabado += dt;
+            final quien = a.retrocesoTras > 0 ? _bloqueoRetroceso(a, ruta) : est;
+            if (a.tTrabado > 45 && !a.avisoTrabado && quien.isNotEmpty) {
+              // No se queda callado para siempre: dice quién lo tiene trabado.
+              a.avisoTrabado = true;
+              final b = quien.first;
+              _piloto(a, '$nombreTorre, ${_ind(a)}, seguimos en posición, tenemos al tránsito ${_ind(b)} detrás.',
+                  '$nombreTorre, ${_indH(a)}, seguimos en posición, tenemos al tránsito ${_indH(b)} detrás.');
+            }
           }
         }
         break;
@@ -1600,6 +1625,79 @@ class MotorTorre {
       if (r != null && r.any(nodos.contains)) pon(b);
     }
     return res;
+  }
+
+  /// Lo que de verdad impide empezar el retroceso ya: alguien en tierra sobre
+  /// su camino (o a menos de 45 m) o rodando ahora mismo hacia él.
+  List<Avion> _bloqueoRetroceso(Avion a, List<String> ruta) {
+    final todo = _puntosRuta(ruta, 0);
+    double cerca(Iterable<P> otros) {
+      var m = double.infinity;
+      for (final q in otros) {
+        for (final x in todo) {
+          final d = q.dist(x);
+          if (d < m) m = d;
+        }
+      }
+      return m;
+    }
+
+    final res = <Avion>[];
+    for (final b in aviones) {
+      if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
+      if (b.fase == Fase.enPista || b.fase == Fase.despegando || b.fase == Fase.alineado) continue;
+      if (cerca([b.pos]) < 45) {
+        res.add(b);
+      } else if (b.fase == Fase.retrocediendo) {
+        if (cerca(_puntosRuta(b.ruta, min(b.iRuta + 1, b.ruta.length - 1))) < 40) res.add(b);
+      } else if (b.vel > 0 && cerca(_caminoDelante(b, 120)) < 40) {
+        res.add(b);
+      } else if (b.fase == Fase.rodandoLlegada && b.ruta.isNotEmpty && b.ruta.last.startsWith('P_') &&
+          cerca(_puntosRuta(b.ruta, min(b.iRuta + 1, b.ruta.length - 1))) < 50) {
+        res.add(b); // se está metiendo en una posición vecina
+      }
+    }
+    return res;
+  }
+
+  /// Tránsitos que aún no han pasado pero pasarán por detrás de [a]:
+  /// llegadas que no han librado y salidas a punto de rodar.
+  int _transitosPorVenir(Avion a, List<String> ruta, {bool quietos = false}) {
+    final nodos = ruta.skip(1).toSet();
+    var n = 0;
+    for (final b in aviones) {
+      if (b == a || b.fuera || b.puesto.isEmpty || b.puesto == a.puesto) continue;
+      if (!b.esLlegada && !a.estorbosVistos.contains(b.id)) {
+        // Salida que ya va a rodar (retrocediendo, lista o con el retroceso
+        // pendiente): si su rodaje a la pista pasa por detrás, viene.
+        // Con [quietos], las que siguen en su posición sin retroceso aprobado.
+        String? desde;
+        if (quietos) {
+          if (b.fase == Fase.enPuesto && !b.retrocesoPendiente) desde = 'C_${b.puesto}';
+        } else {
+          if (b.fase == Fase.retrocediendo) desde = b.ruta.last;
+          if (b.fase == Fase.listoRodar) desde = b.nodoActual;
+          if (b.fase == Fase.enPuesto && b.retrocesoPendiente) desde = 'C_${b.puesto}';
+        }
+        if (desde == null) continue;
+        final r = grafo.ruta(desde, b.pista.esperaDefecto);
+        if (r != null && r.any(nodos.contains)) n++;
+        continue;
+      }
+      if (a.estorbosVistos.contains(b.id)) continue;
+      if (!b.esLlegada || quietos) continue;
+      if (b.fase != Fase.enFinal && b.fase != Fase.enPista && b.fase != Fase.librando && b.fase != Fase.pistaLibre) continue;
+      // Si todavía no se sabe por dónde libra, vale cualquier salida.
+      final fija = b.salida ?? (b.giroVia != null ? b.pista.salida(b.giroVia!) : null);
+      for (final sal in fija != null ? [fija] : b.pista.salidas) {
+        final r = grafo.ruta(sal.rutaLibrar.last, 'P_${b.puesto}');
+        if (r != null && r.any(nodos.contains)) {
+          n++;
+          break;
+        }
+      }
+    }
+    return n;
   }
 
   bool _seMueve(Avion b) =>
@@ -2181,6 +2279,8 @@ class MotorTorre {
           a.retrocesoTras = o.trasTransitos;
           a.estorbosVistos.clear();
           a.tSinEstorbo = 0;
+          a.tTrabado = 0;
+          a.avisoTrabado = false;
           a.retrocesoPendiente = true;
           a.mantener = false;
           final cuando = o.trasTransitos == 1 ? 'Luego del tránsito' : (o.trasTransitos == 2 ? 'Luego del segundo tránsito' : 'Luego del tercer tránsito');
