@@ -1,6 +1,11 @@
 // Clase con instructor: conexión directa entre dos navegadores (WebRTC con
-// PeerJS, MIT, en peerjs.min.js). Un canal de datos para el juego y un canal
-// de voz siempre abierto entre instructor y estudiante.
+// PeerJS, MIT, en peerjs.min.js). Un canal de datos para el juego y voz
+// siempre abierta entre instructor y estudiante.
+//
+// La voz va en dos llamadas de un solo sentido: cada lado llama al otro con
+// su micrófono y contesta la llamada del otro sin micrófono. Así, si un lado
+// no consigue el micrófono al principio, la voz del otro sigue llegando y el
+// micrófono se puede reintentar sin cortar nada.
 //
 // La señalización la hace el servidor público gratuito de PeerJS
 // (0.peerjs.com) y, si las dos redes no se ven directamente, la voz y los
@@ -16,15 +21,30 @@
     codigo: '',
     peer: null,
     conn: null,
-    llamada: null,
+    salida: null, // llamada con mi voz hacia el otro
+    entrada: null, // llamada con la voz del otro
     mic: null, // MediaStream local
     micId: null,
+    micEstado: 'sin pedir', // sin pedir | pidiendo | listo | error
+    micError: '',
+    pidiendo: null, // promesa de getUserMedia en curso
     silenciado: false,
     audio: null, // <audio> con la voz del otro
+    remota: null,
+    errorSonido: '',
     cerrado: true,
     reintento: null,
+    unido: false,
     alMensaje: null, // function(texto)
     alEstado: null, // function(estado, detalle)
+    // diagnóstico
+    diag: {},
+    otro: null, // lo que el otro lado reporta de sí mismo
+    tOtro: 0,
+    ctx: null,
+    medidorMic: null,
+    medidorRemoto: null,
+    reloj: null,
   };
 
   function estado(e, d) {
@@ -37,20 +57,104 @@
     }
   }
 
-  function pedirMic() {
-    if (s.mic) return Promise.resolve(s.mic);
-    var audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-    if (s.micId) audio.deviceId = { ideal: s.micId };
-    return navigator.mediaDevices.getUserMedia({ audio: audio }).then(function (m) {
-      s.mic = m;
-      m.getAudioTracks().forEach(function (t) {
-        t.enabled = !s.silenciado;
-      });
-      return m;
-    });
+  function detalleVoz() {
+    var partes = [];
+    if (s.micEstado === 'error') partes.push('sin micrófono');
+    if (s.entrada && s.remota) partes.push('voz');
+    return partes.join(', ');
   }
 
+  function avisarVoz() {
+    if (s.conn && s.conn.open) estado('conectado', detalleVoz());
+  }
+
+  // ------------------------------------------------------------ micrófono
+
+  function pedirMic() {
+    if (s.mic && s.mic.getAudioTracks().some(function (t) { return t.readyState === 'live'; })) return Promise.resolve(s.mic);
+    if (s.pidiendo) return s.pidiendo;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      s.micEstado = 'error';
+      s.micError = 'Este navegador no deja usar el micrófono (¿la página no es https?).';
+      return Promise.reject(new Error(s.micError));
+    }
+    var audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    if (s.micId) audio.deviceId = { ideal: s.micId };
+    s.micEstado = 'pidiendo';
+    s.pidiendo = navigator.mediaDevices
+      .getUserMedia({ audio: audio })
+      .then(function (m) {
+        s.mic = m;
+        s.micEstado = 'listo';
+        s.micError = '';
+        m.getAudioTracks().forEach(function (t) {
+          t.enabled = !s.silenciado;
+          t.addEventListener('ended', function () {
+            s.micEstado = 'error';
+            s.micError = 'El micrófono se desconectó.';
+          });
+        });
+        s.medidorMic = medidor(m);
+        return m;
+      })
+      .catch(function (e) {
+        s.micEstado = 'error';
+        var n = e && e.name ? e.name : String(e);
+        s.micError =
+          n === 'NotAllowedError'
+            ? 'El navegador no tiene permiso para el micrófono. Toque el candado junto a la dirección y permita el micrófono.'
+            : n === 'NotFoundError'
+            ? 'No se encontró ningún micrófono.'
+            : n === 'NotReadableError'
+            ? 'Otro programa está usando el micrófono (Zoom, WhatsApp, Discord…). Ciérrelo y reintente.'
+            : 'No se pudo abrir el micrófono (' + n + ').';
+        throw e;
+      })
+      .finally(function () {
+        s.pidiendo = null;
+      });
+    return s.pidiendo;
+  }
+
+  // ------------------------------------------------------------ medidores
+
+  function contexto() {
+    if (!s.ctx) {
+      var C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      s.ctx = new C();
+    }
+    if (s.ctx.state === 'suspended') s.ctx.resume().catch(function () {});
+    return s.ctx;
+  }
+
+  function medidor(stream) {
+    try {
+      var ctx = contexto();
+      if (!ctx) return null;
+      var src = ctx.createMediaStreamSource(stream);
+      var an = ctx.createAnalyser();
+      an.fftSize = 512;
+      src.connect(an); // no va a los parlantes: solo se mide
+      var datos = new Uint8Array(an.fftSize);
+      return function () {
+        an.getByteTimeDomainData(datos);
+        var max = 0;
+        for (var i = 0; i < datos.length; i++) {
+          var v = Math.abs(datos[i] - 128);
+          if (v > max) max = v;
+        }
+        return Math.min(1, max / 64);
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------- sonido
+
   function oir(remota) {
+    s.remota = remota;
     if (!s.audio) {
       s.audio = document.createElement('audio');
       s.audio.autoplay = true;
@@ -59,32 +163,85 @@
       document.body.appendChild(s.audio);
     }
     s.audio.srcObject = remota;
-    var p = s.audio.play();
-    if (p && p.catch) p.catch(function () {
-      // El navegador pide un clic antes de sonar: se reintenta con el próximo.
-      document.addEventListener('pointerdown', function u() {
-        document.removeEventListener('pointerdown', u);
-        if (s.audio) s.audio.play().catch(function () {});
-      });
-    });
+    s.medidorRemoto = medidor(remota);
+    sonar();
   }
 
-  function usarLlamada(c) {
-    if (s.llamada && s.llamada !== c) {
-      try { s.llamada.close(); } catch (e) {}
+  function sonar() {
+    if (!s.audio) return Promise.resolve(false);
+    var p = s.audio.play();
+    if (!p || !p.then) return Promise.resolve(true);
+    return p.then(
+      function () {
+        s.errorSonido = '';
+        return true;
+      },
+      function () {
+        // El navegador pide un clic antes de sonar: se reintenta con el próximo.
+        s.errorSonido = 'El navegador bloqueó el sonido hasta que se toque la página.';
+        document.addEventListener('pointerdown', function u() {
+          document.removeEventListener('pointerdown', u);
+          sonar();
+        });
+        return false;
+      }
+    );
+  }
+
+  // ------------------------------------------------------------ llamadas
+
+  function otroId() {
+    if (s.rol === 'estudiante') return PREFIJO + s.codigo;
+    return s.conn ? s.conn.peer : null;
+  }
+
+  /// Mi voz hacia el otro.
+  function llamar() {
+    if (s.cerrado || !s.peer) return;
+    if (!otroId()) return;
+    pedirMic()
+      .then(function (m) {
+        var destino = otroId();
+        if (s.cerrado || !s.peer || !destino) return;
+        if (s.salida) {
+          try { s.salida.close(); } catch (e) {}
+        }
+        var c = s.peer.call(destino, m, { metadata: { tipo: 'voz', de: s.rol } });
+        if (!c) return;
+        s.salida = c;
+        c.on('close', function () {
+          if (s.salida === c) s.salida = null;
+        });
+        c.on('error', function (e) {
+          console.warn('sala voz salida', e);
+        });
+        avisarVoz();
+      })
+      .catch(function () {
+        avisarVoz();
+      });
+  }
+
+  /// La voz del otro: se contesta sin micrófono (solo escuchar).
+  function contestar(c) {
+    if (s.entrada && s.entrada !== c) {
+      try { s.entrada.close(); } catch (e) {}
     }
-    s.llamada = c;
+    s.entrada = c;
     c.on('stream', function (remota) {
       oir(remota);
-      estado('conectado', 'voz');
+      avisarVoz();
     });
     c.on('close', function () {
-      if (s.llamada === c) s.llamada = null;
+      if (s.entrada === c) s.entrada = null;
     });
     c.on('error', function (e) {
-      console.warn('sala voz', e);
+      console.warn('sala voz entrada', e);
     });
+    c.answer();
   }
+
+  // ------------------------------------------------------------- datos
 
   function usarConexion(c) {
     if (s.conn && s.conn !== c) {
@@ -93,15 +250,26 @@
     s.conn = c;
     c.on('open', function () {
       s.unido = true;
-      estado('conectado', s.llamada ? 'voz' : '');
-      if (s.rol === 'estudiante') llamar();
+      avisarVoz();
+      llamar(); // cada lado manda su voz
     });
     c.on('data', function (d) {
-      if (s.alMensaje && s.conn === c) s.alMensaje(typeof d === 'string' ? d : JSON.stringify(d));
+      if (s.conn !== c) return;
+      var t = typeof d === 'string' ? d : JSON.stringify(d);
+      if (t.indexOf('{"t":"vozdiag"') === 0) {
+        try {
+          s.otro = JSON.parse(t);
+          s.tOtro = Date.now();
+        } catch (e) {}
+        return;
+      }
+      if (s.alMensaje) s.alMensaje(t);
     });
     c.on('close', function () {
       if (s.conn !== c) return;
       s.conn = null;
+      s.otro = null;
+      if (s.salida) { try { s.salida.close(); } catch (e) {} s.salida = null; }
       if (s.cerrado) return;
       if (s.rol === 'estudiante') {
         estado('reconectando', 'Se perdió la conexión con el instructor.');
@@ -115,17 +283,6 @@
     });
   }
 
-  function llamar() {
-    if (s.cerrado || !s.peer) return;
-    pedirMic()
-      .then(function (m) {
-        usarLlamada(s.peer.call(PREFIJO + s.codigo, m));
-      })
-      .catch(function (e) {
-        estado('conectado', 'sin micrófono: ' + (e && e.name ? e.name : e));
-      });
-  }
-
   function reintentar() {
     if (s.reintento || s.cerrado) return;
     s.reintento = setTimeout(function () {
@@ -135,6 +292,87 @@
       usarConexion(s.peer.connect(PREFIJO + s.codigo, { reliable: true, serialization: 'json' }));
     }, 3000);
   }
+
+  // ------------------------------------------------------------ diagnóstico
+
+  function statsDe(llamada, tipo) {
+    var pc = llamada && llamada.peerConnection;
+    if (!pc || !pc.getStats) return Promise.resolve(null);
+    return pc.getStats().then(function (r) {
+      var o = { ice: pc.iceConnectionState, bytes: 0, ruta: '' };
+      var pares = {};
+      var elegido = null;
+      r.forEach(function (x) {
+        if (x.type === tipo && (x.kind === 'audio' || x.mediaType === 'audio')) o.bytes += tipo === 'outbound-rtp' ? x.bytesSent || 0 : x.bytesReceived || 0;
+        if (x.type === 'transport' && x.selectedCandidatePairId) elegido = x.selectedCandidatePairId;
+        if (x.type === 'candidate-pair') pares[x.id] = x;
+      });
+      var par = elegido ? pares[elegido] : null;
+      if (!par) {
+        for (var k in pares) if (pares[k].nominated && pares[k].state === 'succeeded') par = pares[k];
+      }
+      if (par) {
+        r.forEach(function (x) {
+          if (x.id === par.localCandidateId || x.id === par.remoteCandidateId) {
+            if (x.candidateType === 'relay') o.ruta = 'relay';
+            else if (!o.ruta) o.ruta = 'directa';
+          }
+        });
+      }
+      return o;
+    }).catch(function () {
+      return null;
+    });
+  }
+
+  function medir() {
+    var d = s.diag;
+    d.nivelMic = s.medidorMic ? s.medidorMic() : 0;
+    d.nivelOtro = s.medidorRemoto ? s.medidorRemoto() : 0;
+    // El nivel más alto del último segundo (para el otro lado).
+    d.picoOtro = Math.max((d.picoOtro || 0) * 0.85, d.nivelOtro);
+  }
+
+  var tStats = 0;
+  function actualizar() {
+    if (s.cerrado) return;
+    medir();
+    if (Date.now() - tStats < 1000) return;
+    tStats = Date.now();
+    Promise.all([statsDe(s.salida, 'outbound-rtp'), statsDe(s.entrada, 'inbound-rtp')]).then(function (r) {
+      var d = s.diag;
+      var antesS = d.salida, antesE = d.entrada;
+      d.salida = r[0];
+      d.entrada = r[1];
+      // ¿siguen creciendo los bytes? (hay voz pasando)
+      if (d.salida) d.salida.fluye = !!(antesS && d.salida.bytes > antesS.bytes);
+      if (d.entrada) d.entrada.fluye = !!(antesE && d.entrada.bytes > antesE.bytes);
+      // Le cuento al otro cómo me llega su voz (para su diagnóstico).
+      if (s.conn && s.conn.open) {
+        try {
+          s.conn.send(
+            JSON.stringify({
+              t: 'vozdiag',
+              micEstado: s.micEstado,
+              micError: s.micError,
+              silenciado: s.silenciado,
+              enviando: !!(d.salida && d.salida.fluye),
+              recibiendo: !!(d.entrada && d.entrada.fluye),
+              nivelQueMeLlega: Math.round((d.picoOtro || 0) * 100) / 100,
+              sonando: !!(s.audio && !s.audio.paused && s.remota),
+              errorSonido: s.errorSonido,
+            })
+          );
+        } catch (e) {}
+      }
+    });
+  }
+
+  function arrancarReloj() {
+    if (!s.reloj) s.reloj = setInterval(actualizar, 150);
+  }
+
+  // ---------------------------------------------------------------- peer
 
   // Para pruebas locales: «?peerhost=localhost:9000» usa un servidor PeerJS propio.
   function opciones() {
@@ -166,6 +404,7 @@
       // Perdió el servidor de señalización; la conexión directa puede seguir.
       if (!s.cerrado && !p.destroyed) setTimeout(function () { if (!s.cerrado && !p.destroyed) p.reconnect(); }, 2000);
     });
+    p.on('call', contestar);
     p.on('error', function (e) {
       var tipo = e && e.type ? e.type : '';
       if (!abierto) {
@@ -183,6 +422,18 @@
     });
   }
 
+  function empezar(rol, codigo, micId) {
+    s.rol = rol;
+    s.codigo = codigo;
+    s.micId = micId || null;
+    s.cerrado = false;
+    s.unido = false;
+    s.diag = {};
+    s.otro = null;
+    arrancarReloj();
+    estado('conectando', '');
+  }
+
   window.salaMdsd = {
     set alMensaje(f) { s.alMensaje = f; },
     set alEstado(f) { s.alEstado = f; },
@@ -192,11 +443,7 @@
     /// 'ocupado' (código en uso) u otro motivo.
     crear: function (codigo, micId) {
       this.cerrar();
-      s.rol = 'instructor';
-      s.codigo = codigo;
-      s.micId = micId || null;
-      s.cerrado = false;
-      estado('conectando', '');
+      empezar('instructor', codigo, micId);
       return new Promise(function (ok, mal) {
         var p;
         try {
@@ -222,24 +469,13 @@
         p.on('connection', function (c) {
           usarConexion(c);
         });
-        p.on('call', function (c) {
-          pedirMic()
-            .then(function (m) { c.answer(m); })
-            .catch(function () { c.answer(); })
-            .then(function () { usarLlamada(c); });
-        });
       });
     },
 
     /// Estudiante: entra a la sala del instructor.
     unir: function (codigo, micId) {
       this.cerrar();
-      s.rol = 'estudiante';
-      s.unido = false;
-      s.codigo = codigo;
-      s.micId = micId || null;
-      s.cerrado = false;
-      estado('conectando', '');
+      empezar('estudiante', codigo, micId);
       return new Promise(function (ok, mal) {
         var p;
         try {
@@ -253,6 +489,7 @@
         vigilar(
           p,
           function () {
+            pedirMic().catch(function () {});
             var c = p.connect(PREFIJO + codigo, { reliable: true, serialization: 'json' });
             usarConexion(c);
             c.on('open', function () {
@@ -301,15 +538,64 @@
       if (s.audio) s.audio.volume = Math.max(0, Math.min(1, v));
     },
 
+    /// Vuelve a pedir el micrófono y a mandar mi voz; también reactiva el sonido.
+    reintentarVoz: function () {
+      contexto();
+      sonar();
+      if (s.salida) { try { s.salida.close(); } catch (e) {} s.salida = null; }
+      if (s.mic) s.mic.getTracks().forEach(function (t) { t.stop(); });
+      s.mic = null;
+      s.medidorMic = null;
+      if (s.conn && s.conn.open) llamar();
+      else pedirMic().catch(function () {});
+    },
+
+    /// Intenta que suene la voz del otro (tras un clic del usuario).
+    activarSonido: function () {
+      contexto();
+      return sonar();
+    },
+
+    /// Estado de la voz para el panel de diagnóstico (texto JSON).
+    diagnostico: function () {
+      contexto();
+      medir();
+      var d = s.diag;
+      var track = s.mic ? s.mic.getAudioTracks()[0] : null;
+      var otro = s.otro && Date.now() - s.tOtro < 5000 ? s.otro : null;
+      return JSON.stringify({
+        rol: s.rol,
+        estado: s.estadoActual || 'cerrado',
+        datos: !!(s.conn && s.conn.open),
+        micEstado: s.micEstado,
+        micError: s.micError,
+        micNombre: track ? track.label : '',
+        micViva: !!(track && track.readyState === 'live'),
+        silenciado: s.silenciado,
+        nivelMic: d.nivelMic || 0,
+        salida: d.salida || null,
+        entrada: d.entrada || null,
+        nivelOtro: d.nivelOtro || 0,
+        sonando: !!(s.audio && !s.audio.paused && s.remota),
+        errorSonido: s.errorSonido,
+        otro: otro,
+      });
+    },
+
     cerrar: function () {
       s.cerrado = true;
       if (s.reintento) { clearTimeout(s.reintento); s.reintento = null; }
-      try { if (s.llamada) s.llamada.close(); } catch (e) {}
+      if (s.reloj) { clearInterval(s.reloj); s.reloj = null; }
+      try { if (s.salida) s.salida.close(); } catch (e) {}
+      try { if (s.entrada) s.entrada.close(); } catch (e) {}
       try { if (s.conn) s.conn.close(); } catch (e) {}
       try { if (s.peer) s.peer.destroy(); } catch (e) {}
       if (s.mic) s.mic.getTracks().forEach(function (t) { t.stop(); });
       if (s.audio) { s.audio.srcObject = null; }
-      s.llamada = s.conn = s.peer = s.mic = null;
+      s.salida = s.entrada = s.conn = s.peer = s.mic = s.remota = null;
+      s.medidorMic = s.medidorRemoto = null;
+      s.micEstado = 'sin pedir';
+      s.micError = '';
       if (s.rol) estado('cerrado', '');
       s.rol = null;
     },
