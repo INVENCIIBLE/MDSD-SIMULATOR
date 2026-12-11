@@ -22,7 +22,9 @@ void main() {
       for (var i = 0; i < 80; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
-      expect(find.textContaining('en final pista 18'), findsWidgets);
+      // Cada piloto llama en el idioma de su aerolínea.
+      expect(find.textContaining(RegExp(r'en final pista 18|on final runway 18')), findsWidgets);
+      expect(find.byKey(const Key('pttTwrEn')), findsOneWidget);
       await t.enterText(find.byKey(const Key('orden')), 'buenas tardes');
       await t.tap(find.byKey(const Key('enviar')));
       await t.pump(const Duration(milliseconds: 100));

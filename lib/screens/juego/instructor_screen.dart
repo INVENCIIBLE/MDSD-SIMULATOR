@@ -179,7 +179,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
         });
         final hablado = '${j['hablado'] ?? ''}';
         if (oirPilotos && !l.sistema && !l.controlador && hablado.isNotEmpty) {
-          voz.recibir(Transmision(quien: l.quien, texto: l.texto, hablado: hablado, t: 0));
+          final al = l.quien.length >= 3 ? aerolineaPorCodigo(l.quien.substring(0, 3)) : null;
+          voz.recibir(Transmision(quien: l.quien, texto: l.texto, hablado: hablado, t: 0, ingles: al?.ingles ?? false));
         }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_scrollRadio.hasClients) _scrollRadio.jumpTo(_scrollRadio.position.maxScrollExtent);
