@@ -7,7 +7,6 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../juego/torre/fraseologia.dart';
@@ -210,6 +209,15 @@ class VozTorre {
   bool ptt = false;
   String _pttAcum = '';
   bool _pttIngles = false; // esta transmisión se reconoce en inglés
+  bool _pttAuto = false; // el idioma lo elige el avión al que se le habla
+  bool _pttCambio = false; // ya se cambió de idioma en esta transmisión
+  int _sesion = 0; // cada arranque del reconocedor; descarta lo que llegue de uno viejo
+
+  /// Con la barra sola: en qué idioma empezar a escuchar (el del último avión
+  /// que llamó) y, mientras se habla, qué idioma pide el avión nombrado
+  /// (true = inglés, false = español, null = todavía no se sabe).
+  bool Function()? inglesInicial;
+  bool? Function(String oido)? inglesPara;
 
   Future<bool> _prepararStt() async {
     if (_sttListo) return true;
@@ -223,11 +231,15 @@ class VozTorre {
   }
 
   /// Se pulsó el botón del radio: calla a los pilotos y escucha.
-  /// [ingles]: el controlador va a hablar en inglés (Shift + barra o TWR EN).
-  Future<bool> pttInicio({bool ingles = false}) async {
+  /// [ingles]: true fuerza inglés (Shift + barra o EN); null = automático:
+  /// empieza en el idioma del último avión que llamó y, en cuanto se oye el
+  /// indicativo, sigue en el idioma de ese avión.
+  Future<bool> pttInicio({bool? ingles}) async {
     if (!activa) return false;
     ptt = true;
-    _pttIngles = ingles;
+    _pttAuto = ingles == null;
+    _pttCambio = false;
+    _pttIngles = ingles ?? (inglesInicial?.call() ?? false);
     _pttAcum = '';
     _corte?.cancel();
     await _cancelarEscucha();
@@ -386,6 +398,14 @@ class VozTorre {
     idioma = 'es_ES';
   }
 
+  Future<void> _reiniciarEscucha() async {
+    _sesion++;
+    await _cancelarEscucha();
+    escuchando = false;
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (ptt) _escuchar();
+  }
+
   /// Idioma del reconocedor: el de siempre (español) o inglés si se pulsó el radio en inglés.
   String get _idiomaEscucha => ptt && _pttIngles ? (kIsWeb ? 'en-US' : 'en_US') : idioma;
 
@@ -393,11 +413,12 @@ class VozTorre {
     if ((!micActivo && !ptt) || !_sttListo || _pausado || (hablando && !ptt) || _cerrado || _oyendo) return;
     parcial = '';
     _enviadoEnSesion = false;
+    final ses = _sesion;
     if (_usaElegido) {
       final ok = await _elegido.escuchar(
         id: micId!,
         idioma: _idiomaEscucha,
-        alResultado: _alTexto,
+        alResultado: (t, fin) => _alTexto(t, fin, ses),
         alTerminar: () => _alEstado('done'),
         alError: (e) {
           if (e == 'not-allowed' || e == 'service-not-allowed') {
@@ -419,7 +440,7 @@ class VozTorre {
     }
     try {
       await _stt.listen(
-        onResult: _alResultado,
+        onResult: (r) => _alTexto(r.recognizedWords, r.finalResult, ses),
         listenOptions: SpeechListenOptions(
           listenMode: ListenMode.dictation,
           partialResults: true,
@@ -437,9 +458,9 @@ class VozTorre {
     alCambiar?.call();
   }
 
-  void _alResultado(SpeechRecognitionResult r) => _alTexto(r.recognizedWords, r.finalResult);
 
-  void _alTexto(String texto, bool fin) {
+  void _alTexto(String texto, bool fin, [int? sesion]) {
+    if (sesion != null && sesion != _sesion) return; // de un reconocedor ya cerrado
     if (ptt) {
       // Radio: nada se envía hasta soltar el botón.
       parcial = texto;
@@ -447,6 +468,18 @@ class VozTorre {
       if (fin) {
         _pttAcum = '$_pttAcum $texto'.trim();
         parcial = '';
+      }
+      if (_pttAuto && !_pttCambio) {
+        final quiere = inglesPara?.call('$_pttAcum $parcial');
+        if (quiere != null && quiere != _pttIngles) {
+          // Se nombró un avión del otro idioma: se guarda lo oído (el
+          // indicativo) y el reconocedor sigue en el idioma de ese avión.
+          _pttCambio = true;
+          _pttIngles = quiere;
+          if (!fin) _pttAcum = '$_pttAcum $parcial'.trim();
+          parcial = '';
+          _reiniciarEscucha();
+        }
       }
       alCambiar?.call();
       return;

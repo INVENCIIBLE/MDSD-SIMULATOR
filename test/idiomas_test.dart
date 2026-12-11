@@ -102,6 +102,45 @@ void main() {
       expect(m.faltas, 0);
     });
 
+    test('despegue en inglés y variantes del micrófono', () {
+      for (final f in [
+        'Dominican 191 runway 18 clear for takeoff wind 150 degress 5 knots',
+        'Dominican 191 runway 18 cleared for take off, wind 150° 5 knots',
+        'dominican 191 ranway 18 clear for teikof wind 150 degrees 5 knots',
+        'dominican 191 ronwey 18 klir for teik of',
+        'dominican 191 runway 18 clear for take of',
+        'delta whiskey india 191 runway one eight clear for take-off',
+      ]) {
+        final m = motor();
+        final a = m.crearSalida(aerolinea: aerolineaPorCodigo('DWI'), puesto: 'P15', id: 'DWI191')!;
+        final o = interpretar(f, m.activos);
+        expect(o.indicativo, 'DWI191', reason: f);
+        expect(o.pista, '18', reason: f);
+        expect(m.deducir(a, o), Accion.despegar, reason: f);
+        expect(idiomaDe(f), 'en', reason: f);
+      }
+    });
+
+    test('el idioma lo pone el avión nombrado (para la barra espaciadora)', () {
+      final m = motor();
+      m.crearLlegada(aerolinea: aerolineaPorCodigo('JBU'), puesto: 'P13', distancia: 5 * nm, id: 'JBU1164');
+      m.crearSalida(aerolinea: aerolineaPorCodigo('CMP'), puesto: 'P15', id: 'CMP242');
+      expect(m.inglesPara('JetBlue 1164'), isTrue);
+      expect(m.inglesPara('yet blue 1164'), isTrue);
+      expect(m.inglesPara('Copa 242'), isFalse);
+      expect(m.inglesPara('copper 242'), isFalse);
+      expect(m.inglesPara('runway'), isNull);
+    });
+
+    test('ida al aire sin autorización: lo dice el piloto en su idioma', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: aerolineaPorCodigo('JBU'), puesto: 'P13', distancia: 4000, id: 'JBU1164')!;
+      for (var i = 0; i < 240 && a.fase != Fase.frustrada; i++) {
+        m.tick(0.5);
+      }
+      expect(pilotos(m).map((t) => t.texto), contains('JetBlue 1164, going around, we had no landing clearance.'));
+    });
+
     test('con el interruptor apagado todos hablan español y no hay falta', () {
       final m = MotorTorre(const ConfigTorre(semilla: 7, traficoAutomatico: false, posicionesOcultas: false, idiomaPorAerolinea: false));
       final a = m.crearLlegada(aerolinea: aerolineaPorCodigo('JBU'), puesto: 'P13', distancia: 5 * nm, id: 'JBU1164')!;
