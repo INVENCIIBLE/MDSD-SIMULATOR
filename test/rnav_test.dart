@@ -63,20 +63,18 @@ void main() {
       expect(a.fase, isNot(Fase.enFinal));
     });
 
-    test('solo entradas encendidas; todas apagadas = directo a la final', () {
+    test('apagar el dibujo no cambia el tráfico', () {
       final m = motor();
-      m.rnav.cambiar(ParteRnav.haged, false);
-      m.rnav.cambiar(ParteRnav.itmin, false);
-      for (var i = 0; i < 5; i++) {
+      m.rnav.cambiarTodas(false);
+      final vistas = <RamaRnav>{};
+      for (var i = 0; i < 15 && vistas.length < 3; i++) {
         final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', distancia: 30 * nm)!;
-        expect(a.rama, RamaRnav.xoxon);
+        expect(a.rama, isNotNull);
+        vistas.add(a.rama!);
         a.fuera = true;
         m.tick(0.1);
       }
-      m.rnav.cambiar(ParteRnav.xoxon, false);
-      final b = m.crearLlegada(aerolinea: jbu, puesto: 'P13', distancia: 10 * nm)!;
-      expect(b.rama, isNull);
-      expect(_distSegmento(b.pos, m.enUso.punto(-20 * nm), m.enUso.umbral), lessThan(1));
+      expect(vistas, RamaRnav.values.toSet());
     });
 
     test('por defecto todo encendido; en la 36 no se usa', () {

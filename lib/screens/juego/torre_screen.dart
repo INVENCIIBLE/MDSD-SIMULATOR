@@ -1444,7 +1444,7 @@ class _TorreScreenState extends State<TorreScreen> {
                 const SizedBox(height: 8),
                 Text(
                   m.enUso.nombre == '18'
-                      ? 'Las llegadas nuevas entran solo por las entradas encendidas (HAGED, XOXON o ITMIN). Si las tres están apagadas, vienen directo a la final como antes.'
+                      ? 'Esto solo cambia lo que se dibuja: el tráfico sigue la RNAV (HAGED, XOXON o ITMIN) aunque esté apagada.'
                       : 'Con la pista 36 en uso la RNAV 18 no se dibuja ni se usa.',
                   style: const TextStyle(fontSize: 12, color: Colors.white60),
                 ),

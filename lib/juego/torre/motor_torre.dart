@@ -868,11 +868,11 @@ class MotorTorre {
     }
   }
 
-  /// Rama RNAV al azar entre las encendidas (solo con la 18 en uso).
+  /// Rama RNAV al azar (solo con la 18 en uso). Las llegadas siempre siguen
+  /// la RNAV; el menú solo decide qué se dibuja.
   RamaRnav? _ramaAlAzar(Pista p) {
     if (p.nombre != '18') return null;
-    final r = rnav.ramasActivas;
-    return r.isEmpty ? null : r[_rnd.nextInt(r.length)];
+    return RamaRnav.values[_rnd.nextInt(RamaRnav.values.length)];
   }
 
   P _posAprox(Pista p, double d, double radial, [RamaRnav? rama]) {
