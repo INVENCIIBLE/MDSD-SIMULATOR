@@ -124,7 +124,7 @@ void main() {
       hasta(m, () => a.fase == Fase.frustrada, 120);
       final t = textos(m);
       expect(t.any((x) => x.contains('final corto')), isTrue);
-      expect(t.any((x) => x.startsWith('Ida al aire, rumbo de pista, 3000 pies')), isTrue);
+      expect(t, contains('JetBlue 1164, efectuando ida al aire, no teníamos instrucción de aterrizaje.'));
       expect(m.faltas, 1);
       expect(m.puntos, -50);
     });

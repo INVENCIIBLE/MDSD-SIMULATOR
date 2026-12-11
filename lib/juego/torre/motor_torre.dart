@@ -1191,7 +1191,7 @@ class MotorTorre {
         if (!a.revisado900 && a.distFinal < distFrustrada) {
           a.revisado900 = true;
           if (!a.autAterrizar) {
-            _frustrar(a, 'no autorizó a ${_ind(a)} a aterrizar a tiempo');
+            _frustrar(a, 'no autorizó a ${_ind(a)} a aterrizar a tiempo', sinAutorizacion: true);
             return;
           }
           if (pistaOcupada(a)) {
@@ -1527,11 +1527,17 @@ class MotorTorre {
     a.salida = s; // null = sigue por la pista, giro de 180° y backtrack
   }
 
-  void _frustrar(Avion a, String? falta) {
+  void _frustrar(Avion a, String? falta, {bool sinAutorizacion = false}) {
     _fase(a, Fase.frustrada);
     a.sPista = -a.distFinal;
     a.autAterrizar = false;
-    _colacion(a, 'Ida al aire, rumbo de pista, 3000 pies', 'Ida al aire, rumbo de pista, tres mil pies', 'Going around, runway heading, 3000 feet');
+    if (sinAutorizacion) {
+      // Nadie lo autorizó: lo avisa él mismo.
+      _piloto(a, '${_ind(a)}, efectuando ida al aire, no teníamos instrucción de aterrizaje.', '${_indH(a)}, efectuando ida al aire, no teníamos instrucción de aterrizaje.',
+          '${_ind(a)}, going around, we had no landing clearance.');
+    } else {
+      _colacion(a, 'Ida al aire, rumbo de pista, 3000 pies', 'Ida al aire, rumbo de pista, tres mil pies', 'Going around, runway heading, 3000 feet');
+    }
     if (falta != null) _falta(falta);
   }
 
@@ -2259,6 +2265,15 @@ class MotorTorre {
       }
     }
     return null;
+  }
+
+  /// Mientras la torre habla: si ya se oye el indicativo, ¿ese avión opera en
+  /// inglés? null si todavía no se sabe a quién va (o el modo está apagado).
+  bool? inglesPara(String oido) {
+    if (!config.idiomaPorAerolinea) return null;
+    final o = interpretar(oido, activos);
+    if (o.indicativo == null) return null;
+    return avion(o.indicativo!)?.aerolinea.ingles;
   }
 
   /// true si la frase trae un avión y una instrucción reconocibles (aunque

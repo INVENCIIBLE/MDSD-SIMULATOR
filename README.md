@@ -108,7 +108,8 @@ Cuando el analizador local no reconoce el avión o la instrucción de una frase 
 - Inglés: JetBlue, American, Dominican, Delta y United (pedido); también Spirit, Frontier y las de carga (UPS, FedEx, Amerijet). Español: Avianca, Copa, Air Europa, República, Sky High e Iberia. Está en `Aerolinea.ingles` (`fraseologia.dart`).
 - Los pilotos llaman y colacionan en su idioma, con voz inglesa (`en-US`) si opera en inglés. Números cifra por cifra («runway one eight», «one one niner decimal three»).
 - Si la torre le habla a un avión en el otro idioma: falta (−50), el piloto no cumple y pide «Request instructions in English» / «Solicitamos las instrucciones en español». Un «recibido» o una frase sin idioma claro no cuenta.
-- Para hablar en inglés: Shift + barra espaciadora o el botón EN (el reconocedor escucha en inglés). La barra sola sigue en español.
+- Con la barra sola el reconocedor empieza en el idioma del último avión que llamó y, apenas oye el indicativo, sigue en el idioma de ese avión (se reinicia una vez y se queda con el indicativo ya oído). Shift + barra o el botón EN fuerzan inglés.
+- Ida al aire porque no lo autorizaron: «efectuando ida al aire, no teníamos instrucción de aterrizaje» / «going around, we had no landing clearance».
 - Se apaga en el menú («Cada aerolínea en su idioma»): todos en español, como antes.
 
 ## Tiras de vuelo

@@ -39,7 +39,7 @@ const List<Aerolinea> aerolineas = [
   Aerolinea('DAL', 'Delta', ['delta', 'delta airlines', 'delta air lines', 'del ta', 'derta'], ingles: true),
   Aerolinea('UAL', 'United', ['united', 'iunaited', 'yunaited', 'yunait', 'yunaite', 'yu naited', 'iu naited', 'unaited', 'you nighted', 'junaited', 'yunaitet', 'unite', 'yonaited'], ingles: true),
   Aerolinea('NKS', 'Spirit', ['spirit', 'spirit wings', 'espirit', 'espiritu', 'espirit wings', 'espiri', 'spiri', 'espirid', 'spirid', 'esperit', 'espiritual'], ingles: true),
-  Aerolinea('CMP', 'Copa', ['copa', 'copa airlines', 'kopa', 'copas', 'cop a']),
+  Aerolinea('CMP', 'Copa', ['copa', 'copa airlines', 'kopa', 'copas', 'cop a', 'copper', 'coppa', 'koppa']),
   Aerolinea('AVA', 'Avianca', ['avianca', 'abianca', 'a vianca', 'avianka', 'abianka', 'avi anca', 'habianca', 'aviancas']),
   Aerolinea('SHH', 'Sky High', ['sky high', 'skyhigh', 'skay jai', 'eskay jai', 'escai jai', 'skai hai', 'sky hai', 'escay hay', 'eskai hai', 'sky jai', 'escai hai', 'eskay hay', 'skay hay', 'skaijai', 'sky hi', 'escaijai']),
   Aerolinea('RPB', 'República', ['republica', 'republic', 'republicas', 'la republica', 'repubica', 'republika', 'ripoblic', 'ripablic', 'republico']),
@@ -284,7 +284,9 @@ const Map<String, String> _fijo = {
   'retrocedido': 'retrocedido', 'retrocediendo': 'retrocedido', 'retrocedio': 'retrocedido', 'pushed': 'retrocedido',
   'adelante': 'enfrente', 'delante': 'enfrente', 'ahead': 'enfrente',
   // Inglés
-  'runway': 'pista', 'number': 'numero', 'welcome': 'bienvenido', 'position': 'posicion', 'approved': 'aprobado', 'clear': 'autorizado',
+  'runway': 'pista', 'ranway': 'pista', 'ronwey': 'pista', 'runwey': 'pista', 'ronway': 'pista', 'ranwey': 'pista', 'ronguey': 'pista', 'ranguey': 'pista', 'runways': 'pista',
+  'teikof': 'despegar', 'teikoff': 'despegar', 'takeof': 'despegar', 'takeoof': 'despegar', 'teycof': 'despegar', 'tekoff': 'despegar', 'tekof': 'despegar', 'teicof': 'despegar', 'taikof': 'despegar',
+  'klir': 'autorizado', 'clir': 'autorizado', 'cliar': 'autorizado', 'klier': 'autorizado', 'clier': 'autorizado', 'cleard': 'autorizado', 'clearer': 'autorizado', 'clearance': 'autorizado', 'number': 'numero', 'welcome': 'bienvenido', 'position': 'posicion', 'approved': 'aprobado', 'clear': 'autorizado',
   'departure': 'salida', 'wait': 'mantenga', 'hold': 'mantenga', 'the': 'la', 'to': 'a', 'and': 'y', 'of': 'de', 'for': 'para', 'from': 'desde', 'with': 'con',
   'larga': 'largo', 'corta': 'corto', 'efectue': 'efectue', 'efecture': 'efectue',
   'gire': 'giro', 'gira': 'giro', 'girar': 'giro', 'giros': 'giro', 'vire': 'giro', 'viraje': 'giro', 'vuelta': 'giro',
@@ -376,7 +378,9 @@ const List<List<String>> _uniones = [
   ['line up', 'alinear'], ['lain ap', 'alinear'], ['line up and wait', 'alinear'],
   ['hold position', 'mantenga posicion'], ['hold short', 'mantenga fuera'],
   ['back track', 'backtrack'], ['bac trac', 'backtrack'], ['bak trak', 'backtrack'], ['bac track', 'backtrack'], ['bag track', 'backtrack'], ['bad track', 'backtrack'],
-  ['take off', 'despegar'], ['teik of', 'despegar'],
+  ['take off', 'despegar'], ['teik of', 'despegar'], ['take of', 'despegar'], ['take de', 'despegar'], ['teik off', 'despegar'], ['teik de', 'despegar'],
+  ['tey cof', 'despegar'], ['tei cof', 'despegar'], ['tech off', 'despegar'], ['tek off', 'despegar'], ['tek of', 'despegar'], ['tey of', 'despegar'], ['tey off', 'despegar'],
+  ['tey kof', 'despegar'], ['teik ofe', 'despegar'], ['take ofe', 'despegar'], ['clear four', 'autorizado para'], ['run way', 'pista'], ['ron wey', 'pista'], ['ran way', 'pista'],
   ['cleared to land', 'autorizado aterrizar'],
   ['rodaje en posicion', 'alinear'], ['ruede a posicion y mantenga', 'alinear y mantenga'], ['ruede en posicion', 'alinear'], ['ruede a posicion y', 'alinear y'],
   ['entre a pista', 'alinear'], ['ingrese a pista', 'alinear'], ['entre y mantenga', 'alinear y mantenga'], ['ingrese y mantenga', 'alinear y mantenga'],
@@ -886,6 +890,7 @@ const Set<String> _palabrasIngles = {
   'ahead', 'number', 'position', 'land', 'contact', 'departure', 'push', 'back', 'start', 'short', 'approach', 'go', 'around', 'sight', 'in',
   'turn', 'at', 'present', 'ramp', 'give', 'way', 'then', 'to', 'and', 'the', 'for', 'of', 'from', 'after', 'second', 'facing', 'north', 'south',
   'long', 'wind', 'knots', 'confirm', 'affirm', 'negative', 'you', 'your', 'do', 'have', 'on', 'via', 'continue', 'pushed', 'point', 'good', 'day', 'roger', 'copied',
+  'ranway', 'ronwey', 'runwey', 'ronway', 'ranwey', 'klir', 'clir', 'clear', 'teikof', 'teikoff', 'takeof', 'tekoff', 'off', 'degrees', 'degress',
 };
 const Set<String> _palabrasEspanol = {
   'pista', 'autorizado', 'autorizada', 'aterrizar', 'despegar', 'despegue', 'ruede', 'rodar', 'rodando', 'rodaje', 'retroceso', 'encendido', 'aprobado',

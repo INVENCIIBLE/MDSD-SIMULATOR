@@ -177,7 +177,9 @@ class _TorreScreenState extends State<TorreScreen> {
       }
       ..alEnviar = _enviar
       ..alAviso = _avisar
-      ..pausaParaCortar = (t) => enMic ? _pausaPrueba(t) : motor?.pausaParaCortar(t);
+      ..pausaParaCortar = ((t) => enMic ? _pausaPrueba(t) : motor?.pausaParaCortar(t))
+      ..inglesInicial = _inglesUltimoQueLlamo
+      ..inglesPara = ((t) => motor?.inglesPara(t));
     voz.iniciar();
     _cargarAprendizaje();
     HardwareKeyboard.instance.addHandler(_tecla);
@@ -320,10 +322,24 @@ class _TorreScreenState extends State<TorreScreen> {
     } catch (_) {}
   }
 
+  /// Con la barra sola se empieza a escuchar en el idioma del último avión
+  /// que habló (lo normal es contestarle a él).
+  bool _inglesUltimoQueLlamo() {
+    final m = motor;
+    if (m == null || !m.config.idiomaPorAerolinea) return false;
+    for (final l in registro.reversed) {
+      if (l.sistema || l.controlador) continue;
+      final a = m.avion(l.quien);
+      if (a != null) return a.aerolinea.ingles;
+    }
+    return false;
+  }
+
   Future<void> _pttAbajo(String canal) async {
     if (pttPulsado || motor == null || pausa) return;
     setState(() => pttCanal = canal);
-    await voz.pttInicio(ingles: canal == 'twrEn');
+    // Barra sola: el idioma lo pone el avión. Shift + barra o EN: inglés.
+    await voz.pttInicio(ingles: canal == 'twrEn' ? true : null);
   }
 
   Future<void> _pttArriba() async {
@@ -646,7 +662,7 @@ class _TorreScreenState extends State<TorreScreen> {
               title: const Text('Cada aerolínea en su idioma', style: TextStyle(color: Colors.white)),
               subtitle: const Text(
                 'Inglés: JetBlue, American, Dominican, Delta, United, Spirit, Frontier y las de carga. Español: Avianca, Copa, Air Europa, República, Sky High e Iberia. '
-                'Hablarle a un avión en el otro idioma es falta (−50) y no cumple. Para hablar en inglés mantenga Shift + barra espaciadora o el botón EN.',
+                'Hablarle a un avión en el otro idioma es falta (−50) y no cumple. Con la barra espaciadora el micrófono escucha en el idioma del avión que nombra (empieza en el del último que llamó). Shift + barra o el botón EN fuerzan inglés.',
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               value: idiomaPorAerolinea,
@@ -793,7 +809,7 @@ class _TorreScreenState extends State<TorreScreen> {
               ),
             const SizedBox(height: 18),
             const Text(
-              'Cómo se juega: mantenga pulsada la barra espaciadora (o el botón TWR) para hablar como torre en español, o Shift + barra (o el botón EN) para hablar en inglés, y suéltela al terminar. '
+              'Cómo se juega: mantenga pulsada la barra espaciadora (o el botón TWR) para hablar como torre y suéltela al terminar: el micrófono escucha en el idioma del avión que nombra. Shift + barra (o el botón EN) fuerzan inglés. '
               'Cada aerolínea habla su idioma: a JetBlue, American, Dominican, Delta y United en inglés; a Avianca, Copa, Air Europa, República y Sky High en español. '
               'La posición de cada llegada se le pide a Operaciones con el botón OPS («posición Dominican 754»). Ejemplos: «JetBlue 1164, runway 18, cleared to land», '
               '«Copa 242, efectúe giro de 180 en foxtrot, abandone pista vía delta a posición papa 15», '
@@ -1657,7 +1673,7 @@ class _TorreScreenState extends State<TorreScreen> {
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
       child: Row(children: [
         // Radios: mantener pulsado para transmitir (torre también con la barra espaciadora).
-        radio('twr', 'TWR', 'Radio de torre en español: mantenga pulsado (o la barra espaciadora) para hablar', const Color(0xFF1B5E20)),
+        radio('twr', 'TWR', 'Radio de torre: mantenga pulsado (o la barra espaciadora) para hablar; escucha en el idioma del avión que nombra', const Color(0xFF1B5E20)),
         const SizedBox(width: 4),
         radio('twrEn', 'EN', 'Radio de torre en inglés: mantenga pulsado (o Shift + barra espaciadora) para hablar en inglés', const Color(0xFF0D47A1)),
         const SizedBox(width: 4),
