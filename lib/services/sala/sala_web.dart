@@ -1,0 +1,51 @@
+// Puente con web/sala.js (PeerJS: WebRTC con datos y voz).
+
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
+import 'sala_tipos.dart';
+
+JSObject? get _sala {
+  final s = globalContext['salaMdsd'];
+  return s.isA<JSObject>() ? s as JSObject : null;
+}
+
+bool get salaDisponible => _sala != null && globalContext['Peer'] != null;
+
+Future<String?> _promesa(String metodo, String codigo, String? micId) async {
+  final s = _sala;
+  if (s == null) return 'No cargó la conexión (sala.js).';
+  try {
+    final p = s.callMethod<JSPromise<JSAny?>>(metodo.toJS, codigo.toJS, micId?.toJS);
+    await p.toDart;
+    return null;
+  } catch (e) {
+    final t = '$e';
+    if (t.contains('ocupado')) return 'ocupado';
+    if (t.contains('sin-sala')) return 'No hay ninguna sala con ese código. Revise el código o pídale al instructor que la abra.';
+    if (t.contains('browser-incompatible')) return 'Este navegador no permite la conexión. Use Chrome o Edge.';
+    if (t.contains('network') || t.contains('server-error') || t.contains('socket')) return 'No se pudo llegar al servidor de conexión. Revise el internet.';
+    return 'No se pudo conectar ($t).';
+  }
+}
+
+Future<String?> salaCrear(String codigo, {String? micId}) => _promesa('crear', codigo, micId);
+Future<String?> salaUnir(String codigo, {String? micId}) => _promesa('unir', codigo, micId);
+
+bool salaEnviar(String texto) {
+  final s = _sala;
+  if (s == null) return false;
+  final r = s.callMethod<JSAny?>('enviar'.toJS, texto.toJS);
+  return r.isA<JSBoolean>() && (r as JSBoolean).toDart;
+}
+
+void salaSilenciar(bool si) => _sala?.callMethod<JSAny?>('silenciar'.toJS, si.toJS);
+void salaVolumen(double v) => _sala?.callMethod<JSAny?>('volumen'.toJS, v.toJS);
+void salaCerrar() => _sala?.callMethod<JSAny?>('cerrar'.toJS);
+
+void salaEscuchar({AlEstadoSala? alEstado, AlMensajeSala? alMensaje}) {
+  final s = _sala;
+  if (s == null) return;
+  s['alEstado'] = alEstado == null ? null : ((JSString e, JSString d) => alEstado(e.toDart, d.toDart)).toJS;
+  s['alMensaje'] = alMensaje == null ? null : ((JSString t) => alMensaje(t.toDart)).toJS;
+}

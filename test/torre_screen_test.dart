@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/screens/juego/torre_screen.dart';
 
 void main() {
+  // Sin red en las pruebas: el modo de respaldo de Operaciones.
+  TorreScreen.servidorOps = '';
   for (final tam in [const Size(390, 844), const Size(1280, 800)]) {
     testWidgets('menú, empezar turno y escribir una orden (${tam.width.toInt()} px)', (t) async {
       TorreScreen.sonidosActivos = false;

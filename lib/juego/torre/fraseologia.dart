@@ -837,10 +837,10 @@ const Map<String, String> _letraHablada = {
 String calleHablada(String c) => _letraHablada[c] ?? c;
 
 /// «P13» -> «papa 13».
-String posicionHablada(String p) => '${_letraHablada[p[0]] ?? p[0]} ${p.substring(1)}';
+String posicionHablada(String p) => p.isEmpty ? 'sin asignar' : '${_letraHablada[p[0]] ?? p[0]} ${p.substring(1)}';
 
 /// «P13» -> «P-13».
-String posicionEscrita(String p) => '${p[0]}-${p.substring(1)}';
+String posicionEscrita(String p) => p.isEmpty ? 'sin asignar' : '${p[0]}-${p.substring(1)}';
 
 /// «18» -> «uno ocho».
 String pistaHablada(String p) {

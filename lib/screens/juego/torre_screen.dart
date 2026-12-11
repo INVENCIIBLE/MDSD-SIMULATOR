@@ -10,17 +10,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../juego/torre/clase.dart';
 import '../../juego/torre/fraseologia.dart';
 import '../../juego/torre/mdsd_datos.dart';
 import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
+import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
+
+part 'instructor_screen.dart';
 
 class TorreScreen extends StatefulWidget {
   const TorreScreen({super.key});
 
   /// Se apaga en los tests (no hay plugins de voz ni de sonido).
   static bool sonidosActivos = true;
+
+  /// Servidor de Operaciones con que arranca la pantalla (las pruebas lo dejan vacío).
+  static String servidorOps = servidorOperacionesPorDefecto;
 
   @override
   State<TorreScreen> createState() => _TorreScreenState();
@@ -104,12 +111,23 @@ class _TorreScreenState extends State<TorreScreen> {
   final TextEditingController _textoMic = TextEditingController();
 
   // Radio de Operaciones
-  final Operaciones ops = Operaciones();
+  final Operaciones ops = Operaciones(servidor: TorreScreen.servidorOps);
   final TextEditingController _textoServidor = TextEditingController();
   bool canalOps = false; // lo escrito va a Operaciones en vez de a los aviones
   String? pttCanal; // 'twr' u 'ops' mientras se mantiene pulsado el radio
   bool get pttPulsado => pttCanal != null;
   bool opsPensando = false;
+
+  // Clase con instructor (este es el estudiante)
+  String? claseCodigo; // sala en la que está
+  String claseEstado = 'cerrado';
+  String claseDetalle = '';
+  bool claseUniendo = false;
+  bool claseSilenciado = false;
+  bool turnoClase = false; // el turno lo maneja el instructor
+  double _tFoto = 0;
+  final TextEditingController _textoCodigo = TextEditingController();
+  bool get enClase => claseCodigo != null;
 
   // Juego
   bool pausa = false;
@@ -206,6 +224,8 @@ class _TorreScreenState extends State<TorreScreen> {
     _texto.dispose();
     _textoMic.dispose();
     _textoServidor.dispose();
+    _textoCodigo.dispose();
+    if (enClase) salaCerrar();
     _foco.dispose();
     _scroll.dispose();
     _scrollLlegadas.dispose();
@@ -284,7 +304,7 @@ class _TorreScreenState extends State<TorreScreen> {
   // ------------------------------------------------- radio de Operaciones
 
   Future<void> _guardarServidor(String url) async {
-    setState(() => ops.servidor = url.trim().isEmpty ? servidorOperacionesPorDefecto : url.trim());
+    setState(() => ops.servidor = url.trim().isEmpty ? TorreScreen.servidorOps : url.trim());
     try {
       final p = await SharedPreferences.getInstance();
       url.trim().isEmpty ? await p.remove('servidorOps') : await p.setString('servidorOps', url.trim());
@@ -311,14 +331,14 @@ class _TorreScreenState extends State<TorreScreen> {
     final t = texto.trim();
     if (m == null || t.isEmpty) return;
     setState(() {
-      registro.add(_Linea('TORRE ▸ OPS', t, controlador: true));
+      _anotar(_Linea('TORRE ▸ OPS', t, controlador: true));
       opsPensando = true;
     });
     final r = await ops.responder(t, m);
     if (!mounted || motor != m) return;
     setState(() {
       opsPensando = false;
-      registro.add(_Linea('OPERACIONES', r.texto));
+      _anotar(_Linea('OPERACIONES', r.texto), hablado: r.hablado);
     });
     voz.recibir(Transmision(quien: 'OPERACIONES', texto: r.texto, hablado: r.hablado), respuesta: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -326,24 +346,110 @@ class _TorreScreenState extends State<TorreScreen> {
     });
   }
 
+  // ------------------------------------------- clase con instructor
+
+  /// Toda línea del registro pasa por aquí: en clase también le llega al instructor.
+  void _anotar(_Linea l, {String hablado = ''}) {
+    registro.add(l);
+    if (turnoClase && claseEstado == 'conectado') {
+      salaEnviar(jsonEncode({'t': 'radio', 'quien': l.quien, 'texto': l.texto, 'hablado': hablado, 'sistema': l.sistema, 'controlador': l.controlador}));
+    }
+  }
+
+  Future<void> _unirClase() async {
+    final codigo = limpiarCodigo(_textoCodigo.text);
+    if (codigo.length < 4) {
+      _avisarMenu('Escriba el código que le dio el instructor.');
+      return;
+    }
+    setState(() => claseUniendo = true);
+    salaEscuchar(alEstado: _estadoClase, alMensaje: _mensajeClase);
+    final error = await salaUnir(codigo, micId: voz.micId);
+    if (!mounted) return;
+    setState(() {
+      claseUniendo = false;
+      if (error == null) claseCodigo = codigo;
+    });
+    if (error != null) {
+      salaCerrar();
+      _avisarMenu(error);
+      return;
+    }
+    salaEnviar(jsonEncode({'t': 'hola'}));
+  }
+
+  void _salirClase() {
+    salaEscuchar();
+    salaCerrar();
+    claseCodigo = null;
+    claseEstado = 'cerrado';
+    turnoClase = false;
+  }
+
+  void _avisarMenu(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  void _estadoClase(String estado, String detalle) {
+    if (!mounted) return;
+    setState(() {
+      claseEstado = estado;
+      claseDetalle = detalle;
+    });
+    if (estado == 'conectado') salaEnviar(jsonEncode({'t': 'hola'}));
+  }
+
+  void _mensajeClase(String texto) {
+    if (!mounted) return;
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(texto) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    switch (j['t']) {
+      case 'config':
+        // El instructor abrió el turno: arranca (si ya estaba en uno de clase, sigue).
+        if (motor == null || !turnoClase) _empezar(clase: true, pistaClase: '${j['pista'] ?? '18'}');
+      case 'orden':
+        final m = motor;
+        if (m == null || !turnoClase) return;
+        if (j['c'] == 'pausa') {
+          if ((j['v'] == true) != pausa) _cambiarPausa();
+          return;
+        }
+        if (j['c'] == 'reiniciar') {
+          _empezar(clase: true, pistaClase: '${j['pista'] ?? m.enUso.nombre}');
+          return;
+        }
+        final r = aplicarOrden(m, j);
+        _vaciarCola();
+        if (r != null) salaEnviar(jsonEncode({'t': 'resultado', 'texto': r}));
+        setState(() {});
+    }
+  }
+
   void _avisar(String m) {
     if (!mounted) return;
     setState(() {
       aviso = m;
       _tAviso = DateTime.now();
-      registro.add(_Linea('SISTEMA', m, sistema: true));
+      _anotar(_Linea('SISTEMA', m, sistema: true));
     });
   }
 
-  void _empezar() {
+  void _empezar({bool clase = false, String? pistaClase}) {
+    turnoClase = clase;
     setState(() {
       // «?semilla=N» en la dirección web repite el mismo tráfico (para pruebas).
       final semilla = int.tryParse(Uri.base.queryParameters['semilla'] ?? '') ?? 0;
       final ahora = DateTime.now();
       motor = MotorTorre(ConfigTorre(
         dificultad: dificultad,
-        pistaEnUso: pista,
+        pistaEnUso: pistaClase ?? pista,
         semilla: semilla,
+        traficoAutomatico: !clase, // en clase el tráfico lo pone el instructor
         horaInicio: ahora.hour * 3600 + ahora.minute * 60 + ahora.second,
       ));
       ordenLlegadas
@@ -373,6 +479,7 @@ class _TorreScreenState extends State<TorreScreen> {
   }
 
   void _salir() {
+    if (enClase) _salirClase();
     _reloj?.cancel();
     voz.cambiarMic(false);
     voz.pausar(true).then((_) => voz.pausar(false));
@@ -384,6 +491,13 @@ class _TorreScreenState extends State<TorreScreen> {
     final ahora = DateTime.now();
     final dt = ahora.difference(_ultimo).inMicroseconds / 1e6 < 0.05 ? 0.05 : min(0.2, ahora.difference(_ultimo).inMicroseconds / 1e6);
     _ultimo = ahora;
+    if (m != null && turnoClase && claseEstado == 'conectado') {
+      _tFoto += dt;
+      if (_tFoto >= 0.5) {
+        _tFoto = 0;
+        salaEnviar(jsonEncode(FotoClase.de(m, pausa: pausa).aJson()));
+      }
+    }
     if (m == null || pausa || m.terminado) return;
     m.tick(dt * velocidad);
     _vaciarCola();
@@ -396,7 +510,7 @@ class _TorreScreenState extends State<TorreScreen> {
     final nuevas = m.tomarTransmisiones();
     if (nuevas.isEmpty) return;
     for (final t in nuevas) {
-      registro.add(_Linea(t.quien, t.texto, sistema: t.sistema, controlador: t.controlador));
+      _anotar(_Linea(t.quien, t.texto, sistema: t.sistema, controlador: t.controlador), hablado: t.hablado);
       voz.recibir(t, respuesta: respuesta);
     }
     while (registro.length > 200) {
@@ -435,7 +549,7 @@ class _TorreScreenState extends State<TorreScreen> {
     setState(() => interpretando = false);
     if (motor != m || m.terminado) return;
     if (r != null && m.entiende(r)) {
-      registro.add(_Linea('SISTEMA', 'Se oyó «$oido». Interpretado: «$r».', sistema: true));
+      _anotar(_Linea('SISTEMA', 'Se oyó «$oido». Interpretado: «$r».', sistema: true));
       aprendizaje.anotarCorreccion(normalizar(oido), normalizar(r));
       aprendizaje.anotarNoEntendida(oido);
       _ejecutarTorre(m, r);
@@ -580,6 +694,45 @@ class _TorreScreenState extends State<TorreScreen> {
               style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
               child: const Text('Empezar turno', style: TextStyle(fontSize: 18)),
             ),
+            const SizedBox(height: 22),
+            const _Titulo('Clase con instructor'),
+            const Text(
+              'El instructor maneja el ejercicio desde su computadora: pone aviones en final, decide quién pide salida, '
+              'asigna los puestos y llena o vacía las posiciones. Los dos se oyen siempre por el chat de voz; '
+              'solo cuando el estudiante mantiene ESPACIO le habla a las aeronaves. Usen audífonos.',
+              style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.35),
+            ),
+            const SizedBox(height: 10),
+            Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              OutlinedButton.icon(
+                key: const Key('soyInstructor'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId))),
+                icon: const Icon(Icons.school),
+                label: const Text('Soy el instructor'),
+              ),
+              SizedBox(
+                width: 150,
+                child: TextField(
+                  key: const Key('codigoClase'),
+                  controller: _textoCodigo,
+                  textCapitalization: TextCapitalization.characters,
+                  style: const TextStyle(color: Colors.white, fontSize: 18, letterSpacing: 3, fontWeight: FontWeight.w700),
+                  decoration: const InputDecoration(hintText: 'CÓDIGO', hintStyle: TextStyle(color: Colors.white38, letterSpacing: 2), isDense: true),
+                  onSubmitted: (_) => _unirClase(),
+                ),
+              ),
+              FilledButton.tonalIcon(
+                key: const Key('entrarClase'),
+                onPressed: claseUniendo ? null : _unirClase,
+                icon: claseUniendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login),
+                label: Text(claseUniendo ? 'Conectando…' : 'Entrar como estudiante'),
+              ),
+            ]),
+            if (enClase && motor == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Conectado a la clase $claseCodigo. Esperando que el instructor empiece…', style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 13)),
+              ),
             const SizedBox(height: 18),
             const Text(
               'Cómo se juega: mantenga pulsada la barra espaciadora (o el botón TWR) para hablar como torre y suéltela al terminar. La posición de cada llegada se le pide a Operaciones con el botón OPS («posición Dominican 754»). Ejemplos: «JetBlue 1164, pista 18, autorizado a aterrizar», '
@@ -1161,10 +1314,35 @@ class _TorreScreenState extends State<TorreScreen> {
               style: TextStyle(color: pttPulsado ? Colors.white : Colors.white54, fontSize: 13, fontStyle: FontStyle.italic),
             ),
           ),
-          boton(Icons.logout, 'Salir del turno', _salir),
+          if (enClase) _indicadorClase(),
+          boton(Icons.logout, enClase ? 'Salir de la clase' : 'Salir del turno', _salir),
         ]),
       ]),
     );
+  }
+
+  Widget _indicadorClase() {
+    final ok = claseEstado == 'conectado';
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Tooltip(
+        message: ok ? 'Conectado con el instructor${claseDetalle.isNotEmpty && claseDetalle != 'voz' ? ' ($claseDetalle)' : ''}' : (claseDetalle.isEmpty ? claseEstado : claseDetalle),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(color: ok ? const Color(0xFF1B5E20) : const Color(0xFF8D6E00), borderRadius: BorderRadius.circular(10)),
+          child: Text('Clase $claseCodigo', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+        ),
+      ),
+      IconButton(
+        key: const Key('micClase'),
+        visualDensity: VisualDensity.compact,
+        tooltip: claseSilenciado ? 'Activar mi micrófono en el chat con el instructor' : 'Silenciar mi micrófono en el chat con el instructor',
+        onPressed: () => setState(() {
+          claseSilenciado = !claseSilenciado;
+          salaSilenciar(claseSilenciado);
+        }),
+        icon: Icon(claseSilenciado ? Icons.headset_off : Icons.headset_mic, color: claseSilenciado ? Colors.orangeAccent : Colors.lightGreenAccent, size: 22),
+      ),
+    ]);
   }
 
   Widget _banner(MotorTorre m) {
@@ -1185,7 +1363,7 @@ class _TorreScreenState extends State<TorreScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: Row(children: [
         Expanded(child: Text(t, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13))),
-        if (m.terminado) TextButton(onPressed: _empezar, child: const Text('Otro turno', style: TextStyle(color: Colors.white))),
+        if (m.terminado) TextButton(onPressed: () => _empezar(clase: turnoClase, pistaClase: turnoClase ? m.enUso.nombre : null), child: const Text('Otro turno', style: TextStyle(color: Colors.white))),
       ]),
     );
   }
