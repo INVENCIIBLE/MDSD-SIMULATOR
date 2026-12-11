@@ -176,6 +176,7 @@ enum Clave {
   giro180,
   expedite,
   rampa,
+  siga,
 }
 
 class Orden {
@@ -194,6 +195,9 @@ class Orden {
   final int trasTransitos; // retroceso condicionado: cuántos tránsitos deben pasar antes (0 = ninguno)
   final bool recibido; // solo acusó recibo
   final String antesDelNumero; // palabras oídas justo antes del número
+  final String? sigueDesde; // «siga tránsito retrocedido desde P-16» -> P16
+  final int? numeroSalida; // «como número 2 para la salida»
+  final bool ingles; // la frase se dijo en inglés: la colación también
   const Orden({
     required this.texto,
     required this.normalizado,
@@ -210,6 +214,9 @@ class Orden {
     this.trasTransitos = 0,
     this.recibido = false,
     this.antesDelNumero = '',
+    this.sigueDesde,
+    this.numeroSalida,
+    this.ingles = false,
   });
   bool tiene(Clave c) => claves.contains(c);
 }
@@ -223,6 +230,7 @@ const Map<String, String> _tildes = {
 };
 
 const Map<String, int> _unidades = {
+  'zero': 0, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'niner': 9,
   'cero': 0, 'un': 1, 'uno': 1, 'una': 1, 'dos': 2, 'tres': 3, 'cuatro': 4, 'cinco': 5, 'seis': 6, 'siete': 7, 'ocho': 8, 'nueve': 9,
 };
 const Map<String, int> _especiales = {
@@ -261,6 +269,13 @@ const Map<String, String> _fijo = {
   'goaround': 'frustrada', 'frustre': 'frustrada', 'frustrar': 'frustrada',
   'numero': 'numero', 'nro': 'numero',
   'expedito': 'expedite', 'expedita': 'expedite', 'expedit': 'expedite', 'agilice': 'expedite', 'agilizar': 'expedite', 'apresure': 'expedite', 'rapido': 'expedite', 'espedite': 'expedite', 'expidite': 'expedite', 'expedid': 'expedite', 'expedir': 'expedite', 'expeditar': 'expedite', 'spedite': 'expedite',
+  // «Siga tránsito»
+  'sigue': 'siga', 'sigan': 'siga', 'seguir': 'siga', 'sigo': 'siga', 'follow': 'siga',
+  'retrocedido': 'retrocedido', 'retrocediendo': 'retrocedido', 'retrocedio': 'retrocedido', 'pushed': 'retrocedido',
+  'adelante': 'enfrente', 'delante': 'enfrente', 'ahead': 'enfrente',
+  // Inglés
+  'runway': 'pista', 'number': 'numero', 'welcome': 'bienvenido', 'position': 'posicion', 'approved': 'aprobado', 'clear': 'autorizado',
+  'departure': 'salida', 'wait': 'mantenga', 'hold': 'mantenga', 'the': 'la', 'to': 'a', 'and': 'y', 'of': 'de', 'for': 'para', 'from': 'desde', 'with': 'con',
   'larga': 'largo', 'corta': 'corto', 'efectue': 'efectue', 'efecture': 'efectue',
   'gire': 'giro', 'gira': 'giro', 'girar': 'giro', 'giros': 'giro', 'vire': 'giro', 'viraje': 'giro', 'vuelta': 'giro',
   'nariz': 'cara', 'morro': 'cara', 'mirando': 'cara', 'apuntando': 'cara', 'frente': 'cara', 'kara': 'cara',
@@ -342,6 +357,7 @@ String _corregir(String p) {
 
 /// Frases de varias palabras que se unen en una sola.
 const List<List<String>> _uniones = [
+  ['push back from', 'retrocedido desde'], ['pushed back from', 'retrocedido desde'], ['pushed back', 'retrocedido'],
   ['retro seso', 'retroceso'], ['retro ceso', 'retroceso'], ['retro ceso', 'retroceso'], ['retro seco', 'retroceso'],
   ['push back', 'retroceso'], ['pus bac', 'retroceso'], ['pusbac', 'retroceso'], ['puch back', 'retroceso'],
   ['start up', 'encendido'], ['puesta en marcha', 'encendido'],
@@ -354,6 +370,9 @@ const List<List<String>> _uniones = [
   ['cleared to land', 'autorizado aterrizar'],
   ['rodaje en posicion', 'alinear'], ['ruede a posicion y mantenga', 'alinear y mantenga'], ['ruede en posicion', 'alinear'], ['ruede a posicion y', 'alinear y'],
   ['entre a pista', 'alinear'], ['ingrese a pista', 'alinear'], ['entre y mantenga', 'alinear y mantenga'], ['ingrese y mantenga', 'alinear y mantenga'],
+  ['en frente', 'enfrente'], ['al frente', 'enfrente'], ['de frente', 'enfrente'], ['in front', 'enfrente'],
+  ['holding point', 'puntoespera'], ['holding position', 'puntoespera'],
+  ['via the pista', 'porpista'], ['via la pista', 'porpista'],
   ['punto de espera', 'puntoespera'], ['punto espera', 'puntoespera'], ['puntos de espera', 'puntoespera'],
   ['corta final', 'final'],
   ['mantenga fuera', 'mantengafuera'], ['mantenga corto', 'mantengafuera'], ['mantenga antes', 'mantengafuera'],
@@ -663,6 +682,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
 
   // ---- Posición ----
   String? posicion;
+  var posIdx = -1;
   String? letraDe(String p) => _letraPosicion[p];
   for (var i = 0; i < t.length && posicion == null; i++) {
     if (usados[i]) continue;
@@ -686,6 +706,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
         }
         posicion = '${letra ?? '?'}${int.parse(num.toString())}';
         usados[i] = true;
+        posIdx = i;
       }
     }
   }
@@ -696,11 +717,31 @@ Orden interpretar(String texto, Iterable<String> activos) {
       final l = _fonetico[t[i]] ?? (t[i] == 'pe' ? 'P' : (t[i] == 'ele' ? 'L' : null));
       if (l != null && (l == 'P' || l == 'L' || l == 'C') && _esNumero(t[i + 1])) {
         posicion = '$l${int.parse(t[i + 1])}';
+        posIdx = i;
         usados[i] = true;
         usados[i + 1] = true;
         break;
       }
     }
+  }
+
+  // «Siga tránsito retrocedido desde P-16»: la posición es la del tránsito.
+  String? sigueDesde;
+  if (posicion != null && t.contains('siga')) {
+    final desde = (posIdx > 0 && t[posIdx - 1] == 'desde') || (posIdx > 1 && t[posIdx - 2] == 'desde');
+    if (desde || t.contains('retrocedido')) {
+      sigueDesde = posicion;
+      posicion = null;
+    }
+  }
+  // «Como número 2 para la salida».
+  int? numeroSalida;
+  for (var i = 0; i + 1 < t.length; i++) {
+    if (t[i] != 'numero' || !_esNumero(t[i + 1]) || usados[i + 1]) continue;
+    if (i > 0 && _palabrasPosicion.contains(t[i - 1])) continue;
+    numeroSalida = int.parse(t[i + 1]);
+    usados[i + 1] = true;
+    break;
   }
 
   // ---- Ruta: calles y pista en el orden dictado ----
@@ -795,6 +836,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
   if (porPista) claves.add(Clave.porPista);
   if (hay('giro') && (hay('180') || hay('media'))) claves.add(Clave.giro180);
   if (hay('expedite')) claves.add(Clave.expedite);
+  if (hay('siga')) claves.add(Clave.siga);
 
   // Retroceso condicionado: «luego del tránsito… retroceso aprobado».
   var tras = 0;
@@ -823,7 +865,20 @@ Orden interpretar(String texto, Iterable<String> activos) {
     trasTransitos: tras,
     recibido: hay('recibido'),
     antesDelNumero: antesDelNumero,
+    sigueDesde: sigueDesde,
+    numeroSalida: numeroSalida,
+    ingles: esIngles(texto),
   );
+}
+
+const Set<String> _marcasIngles = {
+  'runway', 'taxi', 'cleared', 'vacate', 'welcome', 'follow', 'holding', 'approved', 'line', 'takeoff', 'traffic', 'behind', 'hold', 'wait', 'ahead', 'number', 'position', 'land',
+};
+
+/// ¿La frase se dijo en inglés? («line up and wait runway 36 via delta»).
+bool esIngles(String texto) {
+  final palabras = texto.toLowerCase().split(RegExp(r'[^a-z]+'));
+  return palabras.where(_marcasIngles.contains).isNotEmpty;
 }
 
 // ---------------------------------------------------------------------------

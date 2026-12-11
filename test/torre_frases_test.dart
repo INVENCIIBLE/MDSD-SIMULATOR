@@ -183,4 +183,49 @@ void main() {
       expect(r.esperaEn, 'A');
     });
   });
+
+  test('siga tránsito y número para la salida', () {
+    var o = interpretar('dominican 537 siga tránsito en frente al punto de espera alfa pista 18 como número 2 para la salida', activos);
+    expect(o.indicativo, 'DWI537');
+    expect(o.tiene(Clave.siga), isTrue);
+    expect(o.tiene(Clave.retroceso), isFalse);
+    expect(o.esperaEn, 'A');
+    expect(o.pista, '18');
+    expect(o.numeroSalida, 2);
+    expect(o.sigueDesde, isNull);
+    expect(o.posicion, isNull);
+    o = interpretar('dominican 537 siga tránsito retrocedido desde posición papa 16 a punto de espera alfa pista 18', activos);
+    expect(o.sigueDesde, 'P16');
+    expect(o.posicion, isNull);
+    expect(o.tiene(Clave.retroceso), isFalse);
+    o = interpretar('dominican 537 follow traffic pushed back from position papa 16, holding point alfa runway one eight, number two for departure', activos);
+    expect(o.tiene(Clave.siga), isTrue);
+    expect(o.sigueDesde, 'P16');
+    expect(o.esperaEn, 'A');
+    expect(o.pista, '18');
+    expect(o.numeroSalida, 2);
+    expect(o.ingles, isTrue);
+  });
+
+  test('pista 36 vía delta en español e inglés', () {
+    var o = interpretar('dominican 537 ruede a posición y mantenga pista 36 vía delta, rodaje vía pista aprobado', activos);
+    expect(o.tiene(Clave.alinear), isTrue);
+    expect(o.tiene(Clave.porPista), isTrue);
+    expect(o.pista, '36');
+    expect(o.calles, ['D']);
+    expect(o.ingles, isFalse);
+    o = interpretar('dominican 537 line up and wait runway 36 via delta, taxi via the runway approved', activos);
+    expect(o.tiene(Clave.alinear), isTrue);
+    expect(o.tiene(Clave.porPista), isTrue);
+    expect(o.pista, '36');
+    expect(o.calles, ['D']);
+    expect(o.ingles, isTrue);
+    o = interpretar('jetblue 1164 welcome, vacate runway via charlie continue to position papa 14', activos);
+    expect(o.tiene(Clave.abandonar), isTrue);
+    expect(o.calles, ['C']);
+    expect(o.posicion, 'P14');
+    o = interpretar('jetblue 1164 bienvenido, abandone pista vía charlie, mantenga fuera de rampa', activos);
+    expect(o.tiene(Clave.mantengaFuera), isTrue);
+    expect(o.calles, ['C']);
+  });
 }

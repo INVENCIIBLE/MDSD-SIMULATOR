@@ -61,6 +61,12 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       expect(find.text('SALIDAS (1)'), findsOneWidget);
       expect(t.takeException(), isNull);
+      // Botón de la barra de parada de delta (en la 18 arranca apagada).
+      expect(find.text('BARRA D OFF'), findsOneWidget);
+      await t.tap(find.byKey(const Key('barraDelta')));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.text('BARRA D ON'), findsOneWidget);
+      expect(t.takeException(), isNull);
       await t.tap(find.byKey(const Key('pausa')));
       await t.pump(const Duration(milliseconds: 100));
       expect(find.byTooltip('Reanudar'), findsOneWidget);

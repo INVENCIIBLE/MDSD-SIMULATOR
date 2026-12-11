@@ -239,6 +239,8 @@ void main() {
       hasta(m, () => a.fase == Fase.puntoEspera);
       expect(a.nodoActual, 'D_H');
       textos(m);
+      expect(m.barraDelta, isTrue, reason: 'con la 36 en uso arranca encendida');
+      m.cambiarBarraDelta(false);
       m.ejecutar('arajet 537 backtrack pista 36 y mantenga');
       expect(textos(m).last, startsWith('Backtrack pista 36'));
       expect(hasta(m, () => a.fase == Fase.alineado), isTrue);
@@ -1009,6 +1011,159 @@ void main() {
       expect(v.any((x) => x.tipo == 'estacionado'), isTrue);
       final s = v.firstWhere((x) => x.tipo == 'salida');
       expect(Operaciones.respaldo('posición ${indicativoEscrito(s.id)}', m).texto, contains(posicionEscrita(s.posicion)));
+    });
+  });
+
+  group('pista 36 con barra de parada en delta', () {
+    Avion salida36(MotorTorre m) {
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'L5', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      textos(m);
+      return a;
+    }
+
+    test('rodaje a delta, entrar con la barra encendida es falta; apagada entra y despega', () {
+      final m = motor(pista: '36');
+      final a = salida36(m);
+      m.ejecutar('arajet 537 ruede al punto de espera delta pista 36 vía delta, mantenga fuera de pista');
+      expect(textos(m).last, 'Ruedo a punto de espera delta pista 36 vía delta, mantengo fuera de pista, Dominican 537.');
+      expect(hasta(m, () => a.fase == Fase.puntoEspera), isTrue);
+      expect(a.nodoActual, 'D_H');
+      final antes = m.puntos;
+      m.ejecutar('arajet 537 ruede a posición y mantenga pista 36 vía delta, rodaje vía pista aprobado');
+      expect(textos(m), contains('Negativo, barra de parada encendida en delta, Dominican 537.'));
+      expect(m.faltas, 1);
+      expect(m.puntos, antes - 50);
+      avanzar(m, 30);
+      expect(a.fase, Fase.puntoEspera, reason: 'no cruza la barra encendida');
+      m.cambiarBarraDelta();
+      expect(m.barraDelta, isFalse);
+      textos(m);
+      m.ejecutar('arajet 537 ruede a posición y mantenga pista 36 vía delta, rodaje vía pista aprobado');
+      expect(textos(m).last, 'Ruedo a posición y mantengo pista 36 vía delta, rodaje vía pista, Dominican 537.');
+      expect(hasta(m, () => a.fase == Fase.alineado), isTrue);
+      expect(a.pos.dist(m.grafo.nodos['T36']!), lessThan(1));
+      m.ejecutar('arajet 537 pista 36 autorizado a despegar');
+      expect(textos(m).last, 'Pista 36 autorizado a despegar, Dominican 537.');
+      expect(hasta(m, () => a.fase == Fase.enVuelo), isTrue);
+      expect(m.faltas, 1);
+    });
+
+    test('en inglés: line up and wait runway 36 via delta, taxi via the runway approved', () {
+      final m = motor(pista: '36');
+      final a = salida36(m);
+      m.cambiarBarraDelta(false);
+      m.ejecutar('dominican 537 taxi to holding point delta runway three six via delta, hold short of runway');
+      expect(textos(m).last, 'Taxi to holding point delta runway 36 via delta, holding short, Dominican 537.');
+      expect(hasta(m, () => a.fase == Fase.puntoEspera), isTrue);
+      m.ejecutar('dominican 537 line up and wait runway 36 via delta, taxi via the runway approved');
+      expect(textos(m).last, 'Line up and wait runway 36 via delta, taxi via the runway, Dominican 537.');
+      expect(hasta(m, () => a.fase == Fase.alineado), isTrue);
+      m.ejecutar('dominican 537 runway 36 cleared for takeoff');
+      expect(textos(m).last, 'Runway 36 cleared for takeoff, Dominican 537.');
+      expect(hasta(m, () => a.fase == Fase.enVuelo), isTrue);
+      expect(m.faltas, 0);
+    });
+
+    test('la barra encendida después de autorizar detiene al avión antes de la pista', () {
+      final m = motor(pista: '36');
+      final a = salida36(m);
+      m.cambiarBarraDelta(false);
+      m.ejecutar('arajet 537 ruede al punto de espera delta pista 36 vía delta');
+      m.ejecutar('arajet 537 ruede a posición y mantenga pista 36 vía delta, rodaje vía pista aprobado');
+      m.cambiarBarraDelta(true);
+      avanzar(m, 400);
+      expect(a.nodoActual, 'D_H');
+      expect(m.pistaOcupada(), isFalse);
+      m.cambiarBarraDelta(false);
+      expect(hasta(m, () => a.fase == Fase.alineado), isTrue);
+    });
+
+    test('llegada en la 36: tras cruzar delta, «bienvenido, abandone pista vía charlie, continúe a posición»', () {
+      final m = motor(pista: '36');
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 3000)!;
+      m.ejecutar('jetblue 1164 pista 36 autorizado a aterrizar');
+      hasta(m, () => a.fase == Fase.enPista);
+      expect(a.sPista, lessThan(a.pista.sOrdenLibrar));
+      textos(m);
+      expect(m.ejecutar('jetblue 1164 bienvenido, abandone pista vía charlie, continúe a posición papa 13'), isFalse);
+      expect(m.ultimoError, contains('aún no ha cruzado delta'));
+      hasta(m, () => a.sPista >= a.pista.sOrdenLibrar);
+      expect(a.fase, Fase.enPista);
+      expect(m.ejecutar('jetblue 1164 bienvenido, abandone pista vía charlie, continúe a posición papa 13'), isTrue);
+      expect(textos(m).last, 'Abandono pista vía charlie, continúo a posición P-13, JetBlue 1164.');
+      var paro = false;
+      hasta(m, () {
+        if (a.fase == Fase.pistaLibre) paro = true;
+        return a.fase == Fase.estacionado;
+      });
+      expect(paro, isFalse);
+      expect(a.fase, Fase.estacionado);
+    });
+
+    test('llegada en la 36 en inglés, mantenga fuera de rampa', () {
+      final m = motor(pista: '36');
+      final a = m.crearLlegada(aerolinea: jbu, puesto: 'L2', id: 'JBU1164', distancia: 3000)!;
+      m.ejecutar('jetblue 1164 runway 36 cleared to land');
+      expect(textos(m).last, 'Runway 36 cleared to land, JetBlue 1164.');
+      hasta(m, () => a.fase == Fase.enPista && a.sPista >= a.pista.sOrdenLibrar);
+      m.ejecutar('jetblue 1164 welcome, vacate runway via charlie, hold short of ramp');
+      expect(textos(m).last, 'Vacate runway via charlie, holding short of ramp, JetBlue 1164.');
+      hasta(m, () => a.fase == Fase.pistaLibre);
+      expect(a.nodoActual, 'C_1');
+      m.ejecutar('jetblue 1164 welcome, continue to position lima 2');
+      expect(textos(m).last, 'Taxi to position L-2, JetBlue 1164.');
+      expect(hasta(m, () => a.fase == Fase.estacionado), isTrue);
+    });
+  });
+
+  group('siga tránsito', () {
+    test('siga tránsito retrocedido desde C-16 a punto de espera alfa como número 2: no arranca hasta que el otro ruede', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'C16', id: 'DWI537')!;
+      final b = m.crearSalida(aerolinea: jbu, puesto: 'P15', id: 'JBU1164')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      m.ejecutar('jetblue 1164 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar && b.fase == Fase.listoRodar);
+      textos(m);
+      m.ejecutar('jetblue 1164 siga tránsito retrocedido desde charlie 16 a punto de espera alfa pista 18 como número 2 para la salida');
+      expect(textos(m).last, 'Sigo tránsito retrocedido desde C-16, ruedo a punto de espera alfa pista 18, número 2 para la salida, JetBlue 1164.');
+      final quieto = b.pos;
+      avanzar(m, 40);
+      expect(b.pos.dist(quieto), lessThan(1), reason: 'espera a que el otro ruede');
+      m.ejecutar('arajet 537 ruede a punto de espera alfa pista 18');
+      expect(hasta(m, () => a.fase == Fase.puntoEspera), isTrue);
+      expect(b.pos.dist(quieto), greaterThan(10), reason: 'ya lo sigue');
+      avanzar(m, 200);
+      expect(m.terminado, isFalse);
+      expect(b.nodoEspera, 'A_H');
+      expect(a.nodoActual, 'A_H');
+    });
+
+    test('siga tránsito sin nadie en frente: negativo', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
+      m.ejecutar('arajet 537 retroceso aprobado');
+      hasta(m, () => a.fase == Fase.listoRodar);
+      textos(m);
+      m.ejecutar('arajet 537 siga tránsito en frente');
+      expect(textos(m).last, startsWith('Negativo, no identificamos el tránsito a seguir'));
+    });
+
+    test('siga tránsito en frente: toma al que tiene delante', () {
+      final m = motor();
+      final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
+      final b = m.crearSalida(aerolinea: jbu, puesto: 'C16', id: 'JBU1164')!;
+      m.ejecutar('jetblue 1164 retroceso aprobado');
+      hasta(m, () => b.fase == Fase.listoRodar);
+      // Pone a Dominican justo delante de la nariz de JetBlue, rodando.
+      a.fase = Fase.rodandoSalida;
+      a.pos = b.pos + P(cos(b.rumbo), sin(b.rumbo)) * 120;
+      textos(m);
+      m.ejecutar('jetblue 1164 siga tránsito en frente al punto de espera alfa pista 18 como número 2 para la salida');
+      expect(textos(m).last, 'Sigo tránsito en frente, ruedo a punto de espera alfa pista 18, número 2 para la salida, JetBlue 1164.');
+      expect(b.sigueA, 'DWI537');
     });
   });
 }

@@ -65,8 +65,13 @@ void main() {
       expect(m.puestoOcupado(p), isTrue, reason: p);
     }
     expect(m.puestoOcupado('C1'), isFalse);
-    // Una llegada con puesto al azar no encuentra lugar en la terminal llena.
+    // En el aire se le puede dar una posición ocupada, pero no la de otra llegada.
+    final llega = m.ponerEnFinal(aerolinea: aerolineaPorCodigo('JBU'), puesto: 'P13');
+    expect(llega, isNotNull);
+    expect(llega!.puesto, 'P13');
     expect(m.ponerEnFinal(aerolinea: aerolineaPorCodigo('JBU'), puesto: 'P13'), isNull);
+    expect(m.asignarPuesto(llega.id, 'P14'), isNull, reason: 'P-14 está ocupada, pero la llegada está en el aire');
+    expect(m.puestoOcupado('P14'), isTrue);
     final quieto = m.aviones.firstWhere((a) => a.puesto == 'L4');
     final r = aplicarOrden(m, ordenInstructor('salida', {'id': quieto.id}));
     expect(r, contains('pide retroceso en L-4'));
@@ -77,7 +82,8 @@ void main() {
     aplicarOrden(m, ordenInstructor('vaciarTodo'));
     m.tick(0.25);
     // Queda solo el que pidió salida.
-    expect(m.aviones.where((a) => !a.fuera).map((a) => a.puesto), ['L4']);
+    expect(m.aviones.where((a) => !a.fuera && !a.esLlegada).map((a) => a.puesto), ['L4']);
+    expect(m.puestoComprometido('P14'), isTrue, reason: 'vaciar no le quita el puesto a la llegada');
   });
 
   test('la foto llega igual al motor espejo del instructor', () {

@@ -86,6 +86,7 @@ class FotoClase {
   final List<FilaAvion> aviones;
   final List<Tira> tiras;
   final P? choque;
+  final bool barraDelta;
   const FotoClase({
     required this.pista,
     required this.hora,
@@ -100,6 +101,7 @@ class FotoClase {
     required this.aviones,
     required this.tiras,
     this.choque,
+    this.barraDelta = true,
   });
 
   static FotoClase de(MotorTorre m, {bool pausa = false}) => FotoClase(
@@ -114,6 +116,7 @@ class FotoClase {
         motivoFin: m.motivoFin,
         tiempo: m.tiempo,
         choque: m.posChoque,
+        barraDelta: m.barraDelta,
         aviones: [
           for (final a in m.aviones)
             if (!a.fuera)
@@ -148,6 +151,7 @@ class FotoClase {
         'motivo': motivoFin,
         'tiempo': tiempo.round(),
         if (choque != null) 'choque': [choque!.x.round(), choque!.y.round()],
+        'barra': barraDelta,
         'av': [for (final a in aviones) a.aJson()],
         'ti': [
           for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora],
@@ -169,6 +173,7 @@ class FotoClase {
       motivoFin: '${j['motivo'] ?? ''}',
       tiempo: (j['tiempo'] as num?)?.toDouble() ?? 0,
       choque: c == null ? null : P((c[0] as num).toDouble(), (c[1] as num).toDouble()),
+      barraDelta: j['barra'] != false,
       aviones: [for (final a in (j['av'] as List? ?? const [])) FilaAvion.deJson(a as List)],
       tiras: [
         for (final t in (j['ti'] as List? ?? const []))
@@ -218,6 +223,7 @@ class FotoClase {
     m.vientoDir = vientoDir;
     m.vientoVel = vientoVel;
     m.posChoque = choque;
+    m.barraDelta = barraDelta;
     m.terminado = terminado;
     m.motivoFin = motivoFin;
   }

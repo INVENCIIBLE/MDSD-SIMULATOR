@@ -91,6 +91,15 @@ Cuando el analizador local no reconoce el avión o la instrucción de una frase 
 - Conexión: `web/sala.js` con PeerJS (`web/peerjs.min.js`, MIT). Señalización por el servidor público gratuito de PeerJS y, si las redes no se ven, sus servidores TURN públicos. No usa el Worker. Para probar en local: `?peerhost=127.0.0.1:9000` con un servidor `peer` propio.
 - Código: `lib/juego/torre/clase.dart` (foto y órdenes), `lib/screens/juego/instructor_screen.dart` (panel), `lib/services/sala/` (puente con JS).
 
+## Sexta tanda: siga tránsito y pista 36 con barra de parada
+
+- **Siga tránsito**: «JetBlue 1164, siga tránsito en frente», «…siga tránsito retrocedido desde P-16 a punto de espera alfa pista 18» o «…siga tránsito en frente al punto de espera alfa pista 18 como número 2 para la salida». El avión no arranca hasta que el otro ruede y luego va detrás (`Clave.siga`, `Orden.sigueDesde`, `Orden.numeroSalida`, `Avion.sigueA`). Si no hay a quién seguir, contesta «Negativo, no identificamos el tránsito a seguir, confirme».
+- **Pista 36**: «ruede al punto de espera delta pista 36 vía delta, mantenga fuera de pista»; «ruede a posición y mantenga pista 36 vía delta, rodaje vía pista aprobado» (o «line up and wait runway 36 via delta, taxi via the runway approved»); «pista 36 autorizado a despegar».
+- **Barra de parada de delta**: botón BARRA D arriba a la derecha. Roja = encendida: nadie entra a la pista por delta. Con la 36 arranca encendida (con la 18 apagada). Ordenar entrar o despegar por delta con la barra encendida es falta (−50) y el piloto contesta «Negativo, barra de parada encendida en delta».
+- **Llegadas por la 36**: después de cruzar delta, «bienvenido, abandone pista vía charlie, continúe a posición P-14» o «… mantenga fuera de rampa» (también «welcome, vacate runway via charlie, continue to position P-14»). Antes de delta no vale.
+- **Inglés**: runway, taxi, holding point, line up and wait, cleared for takeoff/to land, vacate, hold short, follow traffic, number two for departure. Si la orden es en inglés, la colación también.
+- **Instructor**: a una llegada en el aire se le puede dar una posición ocupada (sale «(ocupada)» en la lista); el que está ahí tendrá que salir antes de que entre. La de otra llegada no.
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
