@@ -101,6 +101,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
   // Menú
   Dificultad dificultad = Dificultad.facil;
+  bool idiomaPorAerolinea = true; // cada aerolínea habla su idioma (inglés o español)
   String pista = '18';
 
   // Prueba de micrófono
@@ -193,8 +194,9 @@ class _TorreScreenState extends State<TorreScreen> {
       if (ModalRoute.of(context)?.isCurrent == false) return false; // hay un diálogo abierto
     }
     if (e is KeyDownEvent) {
-      _pttAbajo('twr');
-    } else if (e is KeyUpEvent && pttCanal == 'twr') {
+      // Shift + barra: se habla en inglés (para las aerolíneas que operan en inglés).
+      _pttAbajo(HardwareKeyboard.instance.isShiftPressed ? 'twrEn' : 'twr');
+    } else if (e is KeyUpEvent && (pttCanal == 'twr' || pttCanal == 'twrEn')) {
       _pttArriba();
     }
     return true;
@@ -320,7 +322,7 @@ class _TorreScreenState extends State<TorreScreen> {
   Future<void> _pttAbajo(String canal) async {
     if (pttPulsado || motor == null || pausa) return;
     setState(() => pttCanal = canal);
-    await voz.pttInicio();
+    await voz.pttInicio(ingles: canal == 'twrEn');
   }
 
   Future<void> _pttArriba() async {
@@ -465,6 +467,7 @@ class _TorreScreenState extends State<TorreScreen> {
         semilla: semilla,
         traficoAutomatico: !clase, // en clase el tráfico lo pone el instructor
         horaInicio: ahora.hour * 3600 + ahora.minute * 60 + ahora.second,
+        idiomaPorAerolinea: idiomaPorAerolinea,
       ));
       ordenLlegadas
         ..clear()
@@ -566,17 +569,17 @@ class _TorreScreenState extends State<TorreScreen> {
       _anotar(_Linea('SISTEMA', 'Se oyó «$oido». Interpretado: «$r».', sistema: true));
       aprendizaje.anotarCorreccion(normalizar(oido), normalizar(r));
       aprendizaje.anotarNoEntendida(oido);
-      _ejecutarTorre(m, r);
+      _ejecutarTorre(m, r, oido: oido);
       _guardarAprendizaje();
     } else {
       _ejecutarTorre(m, oido);
     }
   }
 
-  void _ejecutarTorre(MotorTorre m, String t) {
+  void _ejecutarTorre(MotorTorre m, String t, {String? oido}) {
     final antes = aprendizaje.total + aprendizaje.noEntendidas.length;
     _vaciarCola(); // lo que ya estaba pendiente va detrás de la respuesta
-    m.ejecutar(t);
+    m.ejecutar(t, oido: oido);
     if (aprendizaje.total + aprendizaje.noEntendidas.length != antes) _guardarAprendizaje();
     _vaciarCola(respuesta: true);
     if (mounted) setState(() {});
@@ -634,6 +637,20 @@ class _TorreScreenState extends State<TorreScreen> {
               chip('Normal', Dificultad.normal, dificultad, (v) => dificultad = v),
               chip('Difícil', Dificultad.dificil, dificultad, (v) => dificultad = v),
             ]),
+            const SizedBox(height: 16),
+            const _Titulo('Idiomas'),
+            SwitchListTile(
+              key: const Key('idiomaPorAerolinea'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Cada aerolínea en su idioma', style: TextStyle(color: Colors.white)),
+              subtitle: const Text(
+                'Inglés: JetBlue, American, Dominican, Delta, United, Spirit, Frontier y las de carga. Español: Avianca, Copa, Air Europa, República, Sky High e Iberia. '
+                'Hablarle a un avión en el otro idioma es falta (−50) y no cumple. Para hablar en inglés mantenga Shift + barra espaciadora o el botón EN.',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+              value: idiomaPorAerolinea,
+              onChanged: (v) => setState(() => idiomaPorAerolinea = v),
+            ),
             const SizedBox(height: 16),
             const _Titulo('Voz de los pilotos'),
             SwitchListTile(
@@ -775,11 +792,13 @@ class _TorreScreenState extends State<TorreScreen> {
               ),
             const SizedBox(height: 18),
             const Text(
-              'Cómo se juega: mantenga pulsada la barra espaciadora (o el botón TWR) para hablar como torre y suéltela al terminar. La posición de cada llegada se le pide a Operaciones con el botón OPS («posición Dominican 754»). Ejemplos: «JetBlue 1164, pista 18, autorizado a aterrizar», '
+              'Cómo se juega: mantenga pulsada la barra espaciadora (o el botón TWR) para hablar como torre en español, o Shift + barra (o el botón EN) para hablar en inglés, y suéltela al terminar. '
+              'Cada aerolínea habla su idioma: a JetBlue, American, Dominican, Delta y United en inglés; a Avianca, Copa, Air Europa, República y Sky High en español. '
+              'La posición de cada llegada se le pide a Operaciones con el botón OPS («posición Dominican 754»). Ejemplos: «JetBlue 1164, runway 18, cleared to land», '
               '«Copa 242, efectúe giro de 180 en foxtrot, abandone pista vía delta a posición papa 15», '
-              '«Arajet 537, retroceso y encendido aprobado, retroceso largo», «Copa 2424, luego del tránsito por detrás, retroceso y encendido aprobado, pista 18», '
-              '«ruede a punto de espera pista 18», '
-              '«American 119, ¿tiene tránsito final corto a la vista?», «detrás del tránsito ruede a posición y mantenga», '
+              '«Dominican 537, push back and start up approved», «Copa 2424, luego del tránsito por detrás, retroceso y encendido aprobado, pista 18», '
+              '«Avianca 119, ruede a punto de espera pista 18», '
+              '«American 119, confirm, do you have traffic on short final in sight runway 18?», «detrás del tránsito ruede a posición y mantenga», '
               '«autorizado a despegar», «contacte salida $frecuenciaSalida». Puede llamar al avión por su signo OACI '
               '(«charlie mike papa 242») o solo por el número. Cada instrucción buena suma 1 punto. '
               'En el mapa puede mover los distintivos de llamada alrededor de cada avión. También puede escribir la orden.',
@@ -1347,7 +1366,7 @@ class _TorreScreenState extends State<TorreScreen> {
                   : voz.hablando
                   ? 'Piloto hablando…'
                   : (pttPulsado
-                      ? (voz.parcial.isNotEmpty ? voz.parcial : (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : 'Transmitiendo…'))
+                      ? (voz.parcial.isNotEmpty ? voz.parcial : (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : 'Transmitiendo…')))
                       : 'Mantenga ESPACIO para hablar'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -1540,7 +1559,7 @@ class _TorreScreenState extends State<TorreScreen> {
       return Tooltip(
         message: ayuda,
         child: Listener(
-          key: Key(canal == 'ops' ? 'ptt' : 'pttTwr'),
+          key: Key(canal == 'ops' ? 'ptt' : (canal == 'twrEn' ? 'pttTwrEn' : 'pttTwr')),
           onPointerDown: (_) => _pttAbajo(canal),
           onPointerUp: (_) => _pttArriba(),
           onPointerCancel: (_) => _pttArriba(),
@@ -1565,7 +1584,9 @@ class _TorreScreenState extends State<TorreScreen> {
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
       child: Row(children: [
         // Radios: mantener pulsado para transmitir (torre también con la barra espaciadora).
-        radio('twr', 'TWR', 'Radio de torre: mantenga pulsado (o la barra espaciadora) para hablar', const Color(0xFF1B5E20)),
+        radio('twr', 'TWR', 'Radio de torre en español: mantenga pulsado (o la barra espaciadora) para hablar', const Color(0xFF1B5E20)),
+        const SizedBox(width: 4),
+        radio('twrEn', 'EN', 'Radio de torre en inglés: mantenga pulsado (o Shift + barra espaciadora) para hablar en inglés', const Color(0xFF0D47A1)),
         const SizedBox(width: 4),
         radio('ops', opsPensando ? '…' : 'OPS', 'Radio de Operaciones: mantenga pulsado para hablar', const Color(0xFF37474F)),
         const SizedBox(width: 4),
@@ -1594,7 +1615,7 @@ class _TorreScreenState extends State<TorreScreen> {
             decoration: InputDecoration(
               isDense: true,
               hintText: pttPulsado
-                  ? (voz.parcial.isEmpty ? (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : 'Transmitiendo…') : voz.parcial)
+                  ? (voz.parcial.isEmpty ? (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : 'Transmitiendo…')) : voz.parcial)
                   : (canalOps ? 'A Operaciones: «posición American 1114»' : 'Escriba la orden: «JetBlue 1164 autorizado a aterrizar»'),
               hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
               border: InputBorder.none,

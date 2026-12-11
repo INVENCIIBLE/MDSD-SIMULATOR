@@ -19,11 +19,14 @@ const _nombresHombre = [
   'andres', 'andrés', 'miguel', 'pedro', 'luis', 'jose', 'josé', 'manuel', 'ramon', 'ramón', 'rodrigo', 'gerardo', 'alonso',
   'mateo', 'lorenzo', 'federico', 'elias', 'elías', 'arnau', 'dario', 'darío', 'saul', 'saúl', 'teo', 'nil', 'cecilio',
   'javier', 'liberto', 'pelayo', 'alex', 'eddy', 'reed', 'rocko', 'grandpa', 'male', 'hombre', 'masculin', '-esd-', '-eee-', '-eef-', 'es-us-x-esf', 'es-us-x-sfb#male', '#male',
+  // voces en inglés (pilotos que operan en inglés)
+  'david', 'mark', 'guy', 'george', 'daniel', 'james', 'ryan', 'thomas', 'christopher', 'roger', 'brian', 'andrew', 'aaron', 'arthur', 'oliver', 'fred', 'en-us-x-iol', 'en-us-x-iom', 'en-gb-x-rjs', 'en-gb-x-gbd',
 ];
 const _nombresMujer = [
   'helena', 'sabina', 'paulina', 'monica', 'mónica', 'elvira', 'laura', 'dalia', 'elena', 'ramona', 'camila', 'salome',
   'salomé', 'paola', 'marina', 'lupe', 'sofia', 'sofía', 'valentina', 'catalina', 'andrea', 'karla', 'belkys', 'maria',
   'maría', 'abril', 'ximena', 'female', 'mujer', 'femenin', 'flo', 'sandy', 'shelley', 'grandma', 'isabela', 'angelica',
+  'zira', 'aria', 'jenny', 'samantha', 'karen', 'susan', 'hazel', 'libby', 'sonia', 'emma', 'michelle', 'allison', 'victoria', 'moira', 'tessa', 'fiona',
 ];
 
 class VozTorre {
@@ -44,6 +47,7 @@ class VozTorre {
   String parcial = '';
   String idioma = '';
   List<Map<String, String>> voces = [];
+  List<Map<String, String>> vocesIngles = []; // para los pilotos que operan en inglés
   bool hayVocesHombre = false;
   Map<String, String>? vozElegida;
 
@@ -96,16 +100,19 @@ class VozTorre {
     try {
       final lista = await _tts.getVoices;
       if (lista is! List) return;
-      final r = <Map<String, String>>[];
+      final r = <Map<String, String>>[], en = <Map<String, String>>[];
       for (final v in lista) {
         if (v is! Map) continue;
         final nombre = '${v['name'] ?? ''}';
         final loc = '${v['locale'] ?? ''}';
-        if (!loc.toLowerCase().startsWith('es')) continue;
-        r.add({'name': nombre, 'locale': loc});
+        final l = loc.toLowerCase();
+        if (l.startsWith('es')) r.add({'name': nombre, 'locale': loc});
+        if (l.startsWith('en')) en.add({'name': nombre, 'locale': loc});
       }
       r.sort((a, b) => _prioridadLocale(a['locale']!).compareTo(_prioridadLocale(b['locale']!)));
+      en.sort((a, b) => _prioridadIngles(a['locale']!).compareTo(_prioridadIngles(b['locale']!)));
       voces = r;
+      vocesIngles = en;
       hayVocesHombre = voces.any(_esHombre);
     } catch (_) {}
   }
@@ -117,19 +124,28 @@ class VozTorre {
     return i < 0 ? orden.length : i;
   }
 
+  int _prioridadIngles(String l) {
+    final x = l.replaceAll('_', '-').toLowerCase();
+    const orden = ['en-us', 'en-gb', 'en-ca', 'en-au'];
+    final i = orden.indexOf(x);
+    return i < 0 ? orden.length : i;
+  }
+
   bool _esHombre(Map<String, String> v) {
     final n = v['name']!.toLowerCase();
     if (_nombresMujer.any(n.contains)) return false;
     return _nombresHombre.any(n.contains);
   }
 
-  Future<void> _prepararVoz(String quien) async {
+  Future<void> _prepararVoz(String quien, {bool ingles = false}) async {
     var h = 0;
     for (final c in quien.codeUnits) {
       h = (h * 31 + c) & 0x7fffffff;
     }
-    final hombres = voces.where(_esHombre).toList();
-    Map<String, String>? voz = vozElegida;
+    final lista = ingles ? vocesIngles : voces;
+    final hombres = lista.where(_esHombre).toList();
+    // La voz elegida en el menú es en español: con los que hablan inglés no vale.
+    Map<String, String>? voz = ingles ? null : vozElegida;
     double pitch;
     if (voz == null && hombres.isNotEmpty) {
       voz = hombres[h % hombres.length];
@@ -138,9 +154,10 @@ class VozTorre {
       pitch = 0.88 + (h % 13) / 100; // 0,88 a 1,0
     } else {
       pitch = 0.62 + (h % 13) / 100; // sin voz de hombre: más grave
-      voz ??= voces.isNotEmpty ? voces[h % voces.length] : null;
+      voz ??= lista.isNotEmpty ? lista[h % lista.length] : null;
     }
     try {
+      await _tts.setLanguage(ingles ? (voz?['locale'] ?? 'en-US') : (voz?['locale'] ?? 'es-ES'));
       if (voz != null) await _tts.setVoice(voz);
       await _tts.setPitch(pitch);
     } catch (_) {}
@@ -148,9 +165,9 @@ class VozTorre {
 
   Future<void> probarVoz() async {
     if (!activa) return;
-    await _prepararVoz('DWI537');
+    await _prepararVoz('AVA537');
     try {
-      await _tts.speak('$nombreTorre, Arajet 5 37, en final pista uno ocho.');
+      await _tts.speak('$nombreTorre, Avianca 5 37, en final pista uno ocho.');
     } catch (_) {}
   }
 
@@ -192,6 +209,7 @@ class VozTorre {
   // Pulsar para hablar (radio de Operaciones).
   bool ptt = false;
   String _pttAcum = '';
+  bool _pttIngles = false; // esta transmisión se reconoce en inglés
 
   Future<bool> _prepararStt() async {
     if (_sttListo) return true;
@@ -205,9 +223,11 @@ class VozTorre {
   }
 
   /// Se pulsó el botón del radio: calla a los pilotos y escucha.
-  Future<bool> pttInicio() async {
+  /// [ingles]: el controlador va a hablar en inglés (Shift + barra o TWR EN).
+  Future<bool> pttInicio({bool ingles = false}) async {
     if (!activa) return false;
     ptt = true;
+    _pttIngles = ingles;
     _pttAcum = '';
     _corte?.cancel();
     await _cancelarEscucha();
@@ -265,7 +285,7 @@ class VozTorre {
         if (_controladorHablando) break; // el controlador volvió a hablar: esperan
         final t = _cola.removeAt(0);
         if (_respuestas > 0) _respuestas--;
-        await _prepararVoz(t.quien);
+        await _prepararVoz(t.quien, ingles: t.ingles);
         await _tts.speak(t.hablado).timeout(const Duration(seconds: 14), onTimeout: () => null);
       }
     } catch (_) {}
@@ -366,6 +386,9 @@ class VozTorre {
     idioma = 'es_ES';
   }
 
+  /// Idioma del reconocedor: el de siempre (español) o inglés si se pulsó el radio en inglés.
+  String get _idiomaEscucha => ptt && _pttIngles ? (kIsWeb ? 'en-US' : 'en_US') : idioma;
+
   Future<void> _escuchar() async {
     if ((!micActivo && !ptt) || !_sttListo || _pausado || (hablando && !ptt) || _cerrado || _oyendo) return;
     parcial = '';
@@ -373,7 +396,7 @@ class VozTorre {
     if (_usaElegido) {
       final ok = await _elegido.escuchar(
         id: micId!,
-        idioma: idioma,
+        idioma: _idiomaEscucha,
         alResultado: _alTexto,
         alTerminar: () => _alEstado('done'),
         alError: (e) {
@@ -403,7 +426,7 @@ class VozTorre {
           cancelOnError: true,
           listenFor: const Duration(minutes: 2),
           pauseFor: const Duration(seconds: 8),
-          localeId: idioma,
+          localeId: _idiomaEscucha,
         ),
       );
       escuchando = true;

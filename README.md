@@ -103,6 +103,14 @@ Cuando el analizador local no reconoce el avión o la instrucción de una frase 
 - **Inglés**: runway, taxi, holding point, line up and wait, cleared for takeoff/to land, vacate, hold short, follow traffic, number two for departure. Si la orden es en inglés, la colación también.
 - **Instructor**: a una llegada en el aire se le puede dar una posición ocupada (sale «(ocupada)» en la lista); el que está ahí tendrá que salir antes de que entre. La de otra llegada no.
 
+## Cada aerolínea en su idioma
+
+- Inglés: JetBlue, American, Dominican, Delta y United (pedido); también Spirit, Frontier y las de carga (UPS, FedEx, Amerijet). Español: Avianca, Copa, Air Europa, República, Sky High e Iberia. Está en `Aerolinea.ingles` (`fraseologia.dart`).
+- Los pilotos llaman y colacionan en su idioma, con voz inglesa (`en-US`) si opera en inglés. Números cifra por cifra («runway one eight», «one one niner decimal three»).
+- Si la torre le habla a un avión en el otro idioma: falta (−50), el piloto no cumple y pide «Request instructions in English» / «Solicitamos las instrucciones en español». Un «recibido» o una frase sin idioma claro no cuenta.
+- Para hablar en inglés: Shift + barra espaciadora o el botón EN (el reconocedor escucha en inglés). La barra sola sigue en español.
+- Se apaga en el menú («Cada aerolínea en su idioma»): todos en español, como antes.
+
 ## Tiras de vuelo
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.

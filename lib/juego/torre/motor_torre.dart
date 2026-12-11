@@ -334,6 +334,7 @@ class Transmision {
   final bool controlador;
   final Sonido sonido;
   final double t;
+  final bool ingles; // la dice un piloto que opera en inglés (voz en inglés)
   const Transmision({
     required this.quien,
     required this.texto,
@@ -342,6 +343,7 @@ class Transmision {
     this.controlador = false,
     this.sonido = Sonido.ninguno,
     this.t = 0,
+    this.ingles = false,
   });
 }
 
@@ -415,6 +417,10 @@ class ConfigTorre {
   final bool traficoAutomatico;
   final int horaInicio; // segundos desde medianoche (UTC) al empezar el turno
   final bool posicionesOcultas; // la posición de las llegadas se pide a Operaciones
+  /// Cada aerolínea habla su idioma (inglés o español) y la torre debe usar
+  /// ese; si no, falta. Apagado: todos en español y colacionan en el idioma
+  /// en que se les habló.
+  final bool idiomaPorAerolinea;
   const ConfigTorre({
     this.dificultad = Dificultad.facil,
     this.pistaEnUso = '18',
@@ -422,6 +428,7 @@ class ConfigTorre {
     this.traficoAutomatico = true,
     this.horaInicio = 12 * 3600,
     this.posicionesOcultas = true,
+    this.idiomaPorAerolinea = true,
   });
 }
 
@@ -479,7 +486,7 @@ class MotorTorre {
   /// entra a la pista por delta; ordenarlo con ella encendida es falta.
   /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
   bool barraDelta = false;
-  bool _ingles = false; // la orden en curso se dijo en inglés
+  bool _ingles = false; // la orden en curso se dijo en inglés (con idiomaPorAerolinea apagado)
 
   double _etaLlegada = 5 + distEntrada / 68; // cuándo toca el umbral la próxima llegada
   double _tSalida = 25;
@@ -656,7 +663,13 @@ class MotorTorre {
     _sistema('Falta: $texto (−50)', sonido: Sonido.mareo);
   }
 
-  void _piloto(Avion a, String texto, [String? hablado]) {
+  /// Habla el piloto en el idioma de su aerolínea: [en] si opera en inglés.
+  void _piloto(Avion a, String texto, [String? hablado, String? en, bool colacion = false]) {
+    final ingles = config.idiomaPorAerolinea ? a.aerolinea.ingles : colacion && _ingles;
+    if (ingles && en != null) {
+      _cola.add(Transmision(quien: a.id, texto: en, hablado: habladoIngles(en), t: tiempo, ingles: true));
+      return;
+    }
     _cola.add(Transmision(quien: a.id, texto: texto, hablado: hablado ?? texto, t: tiempo));
   }
 
@@ -664,15 +677,10 @@ class MotorTorre {
   String _indH(Avion a) => indicativoHablado(a.id);
 
   /// Colación: muestra «texto, JetBlue 1164.» y lee con el número en pares.
-  /// [en]: la colación en inglés, si la orden se dijo en inglés.
+  /// [en]: la colación en inglés, para las aerolíneas que operan en inglés.
   void _colacion(Avion a, String texto, [String? hablado, String? en]) {
-    if (texto.startsWith('Negativo') || texto.startsWith('Hay un tránsito') || texto.startsWith('Negative')) _negada = true;
-    if (_ingles && en != null) {
-      if (en.startsWith('Negative')) _negada = true;
-      _piloto(a, '$en, ${_ind(a)}.', '$en, ${_indH(a)}.');
-      return;
-    }
-    _piloto(a, '$texto, ${_ind(a)}.', '${hablado ?? texto}, ${_indH(a)}.');
+    if (texto.startsWith('Negativo') || texto.startsWith('Hay un tránsito')) _negada = true;
+    _piloto(a, '$texto, ${_ind(a)}.', '${hablado ?? texto}, ${_indH(a)}.', en == null ? null : '$en, ${_ind(a)}.', true);
   }
 
   /// Enciende o apaga la barra de parada de delta.
@@ -875,6 +883,7 @@ class MotorTorre {
       a,
       '$nombreTorre, ${_ind(a)}, en final ${_pistaTxt(a.pista)}.',
       '$nombreTorre, ${_indH(a)}, en final ${_pistaH(a.pista)}.',
+      '$torreEn, ${_ind(a)}, on final ${_pistaEn(a.pista)}.',
     );
   }
 
@@ -930,6 +939,7 @@ class MotorTorre {
       a,
       '$nombreTorre, ${_ind(a)}, en posición ${posicionEscrita(p)}, listos para retroceso y encendido.',
       '$nombreTorre, ${_indH(a)}, en posición ${posicionHablada(p)}, listos para retroceso y encendido.',
+      '$torreEn, ${_ind(a)}, position ${posicionEscrita(p)}, ready for push back and start up.',
     );
     return a;
   }
@@ -1154,7 +1164,7 @@ class MotorTorre {
         a.altitud = max(0, a.distFinal * 0.0524 * 3.281);
         if (!a.avisoCorta && a.distFinal < distCortaFinal && !a.autAterrizar) {
           a.avisoCorta = true;
-          _piloto(a, '${_ind(a)}, corta final ${_pistaTxt(p)}.', '${_indH(a)}, corta final ${_pistaH(p)}.');
+          _piloto(a, '${_ind(a)}, final corto ${_pistaTxt(p)}.', '${_indH(a)}, final corto ${_pistaH(p)}.', '${_ind(a)}, short final ${_pistaEn(p)}.');
         }
         if (!a.revisado900 && a.distFinal < distFrustrada) {
           a.revisado900 = true;
@@ -1163,7 +1173,7 @@ class MotorTorre {
             return;
           }
           if (pistaOcupada(a)) {
-            _frustrar(a, 'pista ocupada con ${_ind(a)} en corta final');
+            _frustrar(a, 'pista ocupada con ${_ind(a)} en final corto');
             return;
           }
         }
@@ -1193,6 +1203,7 @@ class MotorTorre {
             a,
             '$nombreTorre, ${_ind(a)}, de nuevo en final ${_pistaTxt(p)}.',
             '$nombreTorre, ${_indH(a)}, de nuevo en final ${_pistaH(p)}.',
+            '$torreEn, ${_ind(a)}, back on final ${_pistaEn(p)}.',
           );
         }
         break;
@@ -1362,7 +1373,8 @@ class MotorTorre {
               a.avisoTrabado = true;
               final b = quien.first;
               _piloto(a, '$nombreTorre, ${_ind(a)}, seguimos en posición, tenemos al tránsito ${_ind(b)} detrás.',
-                  '$nombreTorre, ${_indH(a)}, seguimos en posición, tenemos al tránsito ${_indH(b)} detrás.');
+                  '$nombreTorre, ${_indH(a)}, seguimos en posición, tenemos al tránsito ${_indH(b)} detrás.',
+                  '$torreEn, ${_ind(a)}, still holding position, traffic ${_ind(b)} behind us.');
             }
           }
         }
@@ -1496,7 +1508,7 @@ class MotorTorre {
     _fase(a, Fase.frustrada);
     a.sPista = -a.distFinal;
     a.autAterrizar = false;
-    _colacion(a, 'Ida al aire, rumbo de pista, 3000 pies', 'Ida al aire, rumbo de pista, tres mil pies');
+    _colacion(a, 'Ida al aire, rumbo de pista, 3000 pies', 'Ida al aire, rumbo de pista, tres mil pies', 'Going around, runway heading, 3000 feet');
     if (falta != null) _falta(falta);
   }
 
@@ -1827,7 +1839,7 @@ class MotorTorre {
     a.dTramo = 0;
     _reservados.remove(a.puesto);
     _fase(a, Fase.listoRodar);
-    _piloto(a, '${_ind(a)}, retroceso completado, listos para rodar.', '${_indH(a)}, retroceso completado, listos para rodar.');
+    _piloto(a, '${_ind(a)}, retroceso completado, listos para rodar.', '${_indH(a)}, retroceso completado, listos para rodar.', '${_ind(a)}, push back completed, ready to taxi.');
   }
 
   /// El giro de 180° en su posición solo cabe en la rampa entre P-18 y L-6.
@@ -2255,12 +2267,13 @@ class MotorTorre {
 
   /// Ejecuta lo dicho por el controlador. Devuelve true si se entendió.
   /// Cada instrucción buena suma 1 punto (sin sonido). Además alimenta el
-  /// aprendizaje de frases.
-  bool ejecutar(String texto) {
+  /// aprendizaje de frases. [oido]: lo que oyó el micrófono, si la frase
+  /// viene corregida por el intérprete (el idioma se juzga por lo oído).
+  bool ejecutar(String texto, {String? oido}) {
     if (terminado) return false;
     _negada = false;
     _ultimaOrden = null;
-    final ok = _ejecutar(texto);
+    final ok = _ejecutar(texto, idiomaDe(oido ?? texto));
     final o = _ultimaOrden;
     if (ok) {
       if (!_negada) {
@@ -2278,7 +2291,19 @@ class MotorTorre {
     return ok;
   }
 
-  bool _ejecutar(String texto) {
+  /// Cada aerolínea opera en un idioma ([Aerolinea.ingles]). Si la torre le
+  /// habla en el otro, es falta y el piloto no cumple: pide la instrucción en
+  /// su idioma.
+  bool _idiomaEquivocado(Avion a, String? idioma) {
+    if (!config.idiomaPorAerolinea || idioma == null) return false; // apagado, o no se sabe en qué idioma se dijo
+    final enIngles = idioma == 'en';
+    if (enIngles == a.aerolinea.ingles) return false;
+    _falta('le habló en ${enIngles ? 'inglés' : 'español'} a ${_ind(a)}, que opera en ${a.aerolinea.ingles ? 'inglés' : 'español'}');
+    _colacion(a, 'Solicitamos las instrucciones en español', null, 'Request instructions in English');
+    return true;
+  }
+
+  bool _ejecutar(String texto, String? idioma) {
     _cola.add(Transmision(quien: 'TORRE', texto: texto, controlador: true, t: tiempo));
     final o = interpretar(texto, activos);
     _ultimaOrden = o;
@@ -2297,6 +2322,7 @@ class MotorTorre {
       _negada = true; // «Avianca 119, recibido»: acusa recibo y nada más
       return true;
     }
+    if (_idiomaEquivocado(a, idioma)) return true;
     final no = _noVale(acc, a);
     if (no != null) {
       _alerta(acc == Accion.ninguna ? '$no Falta la instrucción (aterrizar, rodar, retroceso, despegar…).' : no);
@@ -2315,32 +2341,33 @@ class MotorTorre {
         }
         if (transito != null && transito.distFinal <= distTransitoVista) {
           a.transitoVista = transito.id;
-          _colacion(a, 'Afirmativo, tránsito en final a la vista');
+          _colacion(a, 'Afirmativo, tránsito en final a la vista', null, 'Affirm, traffic on final in sight');
         } else {
           a.transitoVista = null;
-          _colacion(a, 'Negativo, tránsito no a la vista');
+          _colacion(a, 'Negativo, tránsito no a la vista', null, 'Negative, traffic not in sight');
         }
         break;
 
       case Accion.aterrizar:
         if (o.pista != null && o.pista != p.nombre) {
-          _colacion(a, 'Negativo, estamos en final ${_pistaTxt(p)}, confirme', 'Negativo, estamos en final ${_pistaH(p)}, confirme');
+          _colacion(a, 'Negativo, estamos en final ${_pistaTxt(p)}, confirme', 'Negativo, estamos en final ${_pistaH(p)}, confirme', 'Negative, we are on final ${_pistaEn(p)}, confirm');
           return true;
         }
         a.autAterrizar = true;
         if (_pideFueraRampa(o)) a.fueraRampa = true;
-        var extra = '', extraH = '';
+        var extra = '', extraH = '', extraEn = '';
         if (o.tiene(Clave.abandonar) && o.calles.isNotEmpty) {
           if (_pedirSalida(a, o.calles.last)) {
             extra = ', abandonaremos por ${calleHablada(o.calles.last)}';
             extraH = extra;
+            extraEn = ', will vacate via ${calleHablada(o.calles.last)}';
           }
         }
-        _colacion(a, '${_cap(_pistaTxt(p))} autorizado para aterrizar$extra', '${_cap(_pistaH(p))} autorizado para aterrizar$extraH', '${_cap(_pistaEn(p))} cleared to land');
+        _colacion(a, '${_cap(_pistaTxt(p))} autorizado para aterrizar$extra', '${_cap(_pistaH(p))} autorizado para aterrizar$extraH', '${_cap(_pistaEn(p))} cleared to land$extraEn');
         break;
 
       case Accion.continuarAprox:
-        _colacion(a, 'Continúo aproximación ${_pistaTxt(p)}', 'Continúo aproximación ${_pistaH(p)}');
+        _colacion(a, 'Continúo aproximación ${_pistaTxt(p)}', 'Continúo aproximación ${_pistaH(p)}', 'Continue approach ${_pistaEn(p)}');
         break;
 
       case Accion.idaAlAire:
@@ -2354,10 +2381,11 @@ class MotorTorre {
         }
         if (_pedirSalida(a, o.calles.last)) {
           if (_pideFueraRampa(o)) a.fueraRampa = true;
-          _colacion(a, 'Abandonaremos pista por ${calleHablada(o.calles.last)}${a.fueraRampa ? ', mantendremos fuera de rampa' : ''}');
+          _colacion(a, 'Abandonaremos pista por ${calleHablada(o.calles.last)}${a.fueraRampa ? ', mantendremos fuera de rampa' : ''}', null,
+              'Will vacate via ${calleHablada(o.calles.last)}${a.fueraRampa ? ', holding short of ramp' : ''}');
           if (a.fase == Fase.enPista) _elegirSalida(a);
         } else {
-          _colacion(a, 'Negativo, incapaz por ${calleHablada(o.calles.last)}');
+          _colacion(a, 'Negativo, incapaz por ${calleHablada(o.calles.last)}', null, 'Negative, unable ${calleHablada(o.calles.last)}');
         }
         break;
 
@@ -2379,15 +2407,17 @@ class MotorTorre {
           a.retrocesoPendiente = true;
           a.mantener = false;
           final cuando = o.trasTransitos == 1 ? 'Luego del tránsito' : (o.trasTransitos == 2 ? 'Luego del segundo tránsito' : 'Luego del tercer tránsito');
+          final cuandoEn = o.trasTransitos == 1 ? 'After the traffic' : (o.trasTransitos == 2 ? 'After the second traffic' : 'After the third traffic');
           final pt = o.pista == null ? '' : ', ${_pistaTxt(a.pista)}', ph = o.pista == null ? '' : ', ${_pistaH(a.pista)}';
-          _colacion(a, '$cuando, retroceso y encendido aprobado$pt', '$cuando, retroceso y encendido aprobado$ph');
+          final pe = o.pista == null ? '' : ', ${_pistaEn(a.pista)}';
+          _colacion(a, '$cuando, retroceso y encendido aprobado$pt', '$cuando, retroceso y encendido aprobado$ph', '$cuandoEn, push back and start up approved$pe');
           break;
         }
         a.retrocesoTras = 0;
         final estorbo = _conflictoRetroceso(a, _rutaRetroceso(a));
         if (estorbo != null) {
           a.retrocesoPendiente = true;
-          _colacion(a, 'Hay un tránsito por detrás, mantenemos posición hasta que pase');
+          _colacion(a, 'Hay un tránsito por detrás, mantenemos posición hasta que pase', null, 'Negative, traffic behind us, holding position until it passes');
           if (estorbo.esLlegada && !_seMueve(estorbo) || estorbo.esLlegada && estorbo.fase != Fase.rodandoLlegada) {
             _falta('aprobó el retroceso de ${_ind(a)} con ${_ind(estorbo)} en camino a ${posicionEscrita(estorbo.puesto)} por detrás');
           } else if (_seMueve(estorbo)) {
@@ -2396,19 +2426,21 @@ class MotorTorre {
         } else {
           final c = o.cara == null ? '' : (o.cara == 'N' ? ', cara norte' : ', cara sur');
           final l = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', retroceso largo' : ', retroceso corto');
-          _colacion(a, 'Retroceso y encendido aprobado$c$l');
+          final cEn = o.cara == null ? '' : (o.cara == 'N' ? ', facing north' : ', facing south');
+          final lEn = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', long push back' : ', short push back');
+          _colacion(a, 'Retroceso y encendido aprobado$c$l', null, 'Push back and start up approved$cEn$lEn');
           _iniciarRetroceso(a);
         }
         break;
 
       case Accion.giro180:
         if (!_puedeGirarEnRampa(a)) {
-          _colacion(a, 'Negativo, no hay espacio para girar 180 en esta posición');
+          _colacion(a, 'Negativo, no hay espacio para girar 180 en esta posición', null, 'Negative, unable to turn 180 at this position');
           break;
         }
         a.mantener = false;
         a.giroRampa = 15;
-        _colacion(a, 'Giro de 180 en presente posición');
+        _colacion(a, 'Giro de 180 en presente posición', null, 'Turning 180 at present position');
         break;
 
       case Accion.rodar:
@@ -2418,7 +2450,7 @@ class MotorTorre {
         if (a.esLlegada && _pideFueraRampa(o)) {
           a.tieneRodaje = false;
           a.fueraRampa = true;
-          _colacion(a, 'Mantengo fuera de rampa');
+          _colacion(a, 'Mantengo fuera de rampa', null, 'Holding short of ramp');
           if (a.fase == Fase.pistaLibre) {
             _irFueraRampa(a);
           } else if (a.fase == Fase.rodandoLlegada) {
@@ -2440,12 +2472,12 @@ class MotorTorre {
         }
         if (a.fase == Fase.alineado) {
           a.autDespegar = false;
-          _colacion(a, 'Mantengo en posición ${_pistaTxt(p)}', 'Mantengo en posición ${_pistaH(p)}');
+          _colacion(a, 'Mantengo en posición ${_pistaTxt(p)}', 'Mantengo en posición ${_pistaH(p)}', 'Holding in position ${_pistaEn(p)}');
           break;
         }
         if (a.fase == Fase.alineando) {
           a.autDespegar = false;
-          _colacion(a, 'Mantengo en posición ${_pistaTxt(p)}', 'Mantengo en posición ${_pistaH(p)}');
+          _colacion(a, 'Mantengo en posición ${_pistaTxt(p)}', 'Mantengo en posición ${_pistaH(p)}', 'Holding in position ${_pistaEn(p)}');
           break;
         }
         a.mantener = true;
@@ -2455,17 +2487,17 @@ class MotorTorre {
           a.autDespegar = false;
           a.detrasDe = null;
         }
-        _colacion(a, 'Mantengo posición');
+        _colacion(a, 'Mantengo posición', null, 'Holding position');
         break;
 
       case Accion.continuarRodaje:
         a.mantener = false;
-        _colacion(a, 'Continúo rodaje');
+        _colacion(a, 'Continúo rodaje', null, 'Continue taxi');
         break;
 
       case Accion.alinear:
         if (o.pista != null && o.pista != p.nombre) {
-          _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme');
+          _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme', 'Negative, we are planned for ${_pistaEn(p)}, confirm');
           return true;
         }
         if (_entraPorDelta(a) && _barraEncendidaPara(a)) return true;
@@ -2507,11 +2539,11 @@ class MotorTorre {
 
       case Accion.despegar:
         if (o.pista != null && o.pista != p.nombre) {
-          _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme');
+          _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme', 'Negative, we are planned for ${_pistaEn(p)}, confirm');
           return true;
         }
         if (a.fase == Fase.alineado && pistaOcupada(a)) {
-          _colacion(a, 'Negativo, pista ocupada');
+          _colacion(a, 'Negativo, pista ocupada', null, 'Negative, runway occupied');
           _falta('autorizó el despegue de ${_ind(a)} con la pista ocupada');
           return true;
         }
@@ -2530,13 +2562,13 @@ class MotorTorre {
 
       case Accion.expedite:
         a.expedite = true;
-        _colacion(a, 'Expedite, pista libre');
+        _colacion(a, 'Expedite, pista libre', null, 'Expediting, runway vacated');
         break;
 
       case Accion.contacte:
         a.transferido = true;
         a.tFase = 0;
-        _piloto(a, '$frecuenciaSalida, ${_ind(a)}, hasta luego.', '$frecuenciaSalida, ${_indH(a)}, hasta luego.');
+        _piloto(a, '$frecuenciaSalida, ${_ind(a)}, hasta luego.', '$frecuenciaSalida, ${_indH(a)}, hasta luego.', '$frecuenciaSalidaEn, ${_ind(a)}, good day.');
         break;
 
       case Accion.ninguna:
@@ -2561,7 +2593,7 @@ class MotorTorre {
     // Ya tiene la instrucción del giro: «expedite, pista libre» solo lo apura.
     if (a.giroVia != null && o.calles.isEmpty && o.posicion == null && !o.tiene(Clave.giro180) && !o.tiene(Clave.rodar) && !_pideFueraRampa(o)) {
       a.expedite = true;
-      _colacion(a, 'Expedite, pista libre');
+      _colacion(a, 'Expedite, pista libre', null, 'Expediting, runway vacated');
       return true;
     }
     if (_otraPosicion(a, o)) return true;
@@ -2579,18 +2611,22 @@ class MotorTorre {
     a.callesRodaje = [];
     if (a.tieneRodaje) _provocarConflicto(a);
     final f = calleHablada(p.giroEn!.substring(2));
-    var cola = '', colaH = '';
+    var cola = '', colaH = '', colaEn = '';
     if (a.tieneRodaje) {
       cola = ', a posición ${posicionEscrita(a.puesto)}';
       colaH = ', a posición ${posicionHablada(a.puesto)}';
+      colaEn = ', to position ${posicionEscrita(a.puesto)}';
     } else if (fuera) {
       cola = colaH = ', mantengo fuera de rampa';
+      colaEn = ', holding short of ramp';
     }
     if (a.expedite) {
       cola += ', expedito';
       colaH += ', expedito';
+      colaEn += ', expediting';
     }
-    _colacion(a, 'Giro de 180 en $f, abandono pista vía ${calleHablada(via)}$cola', 'Giro de ciento ochenta en $f, abandono pista vía ${calleHablada(via)}$colaH');
+    _colacion(a, 'Giro de 180 en $f, abandono pista vía ${calleHablada(via)}$cola', 'Giro de ciento ochenta en $f, abandono pista vía ${calleHablada(via)}$colaH',
+        'Turning 180 at $f, vacating via ${calleHablada(via)}$colaEn');
     return true;
   }
 
@@ -2671,6 +2707,7 @@ class MotorTorre {
         a,
         'Negativo, tenemos asignada la posición ${posicionEscrita(a.puesto)}, confirme',
         'Negativo, tenemos asignada la posición ${posicionHablada(a.puesto)}, confirme',
+        'Negative, we are assigned position ${posicionEscrita(a.puesto)}, confirm',
       );
     } else {
       _alerta('Esa no es la posición de ${_ind(a)}. Pídasela a Operaciones.');
@@ -2727,7 +2764,8 @@ class MotorTorre {
     final calles = o.calles.toList();
     for (final c in calles) {
       if (!callesNavegables.contains(c)) {
-        _colacion(a, 'Negativo, la calle ${calleHablada(c)} no conecta con la ${_pistaTxt(p)}', 'Negativo, la calle ${calleHablada(c)} no conecta con la ${_pistaH(p)}');
+        _colacion(a, 'Negativo, la calle ${calleHablada(c)} no conecta con la ${_pistaTxt(p)}', 'Negativo, la calle ${calleHablada(c)} no conecta con la ${_pistaH(p)}',
+            'Negative, taxiway ${calleHablada(c)} does not connect with ${_pistaEn(p)}');
         return true;
       }
     }
@@ -2773,7 +2811,7 @@ class MotorTorre {
       if (!puestoConocido(a)) {
         // El piloto no sabe su puesto: se lo tiene que dar la torre.
         _negada = true;
-        _colacion(a, 'Confirme posición de estacionamiento');
+        _colacion(a, 'Confirme posición de estacionamiento', null, 'Confirm parking position');
         return true;
       }
       a.fueraRampa = false;
@@ -2815,7 +2853,8 @@ class MotorTorre {
     if (lider != null && !lider.esLlegada && lider.nodoEspera != null && lider.pista == pp) espera = lider.nodoEspera!;
     if (o.esperaEn != null) {
       if (!callesNavegables.contains(o.esperaEn)) {
-        _colacion(a, 'Negativo, no hay punto de espera ${calleHablada(o.esperaEn!)} para la ${_pistaTxt(pp)}', 'Negativo, no hay punto de espera ${calleHablada(o.esperaEn!)} para la ${_pistaH(pp)}');
+        _colacion(a, 'Negativo, no hay punto de espera ${calleHablada(o.esperaEn!)} para la ${_pistaTxt(pp)}', 'Negativo, no hay punto de espera ${calleHablada(o.esperaEn!)} para la ${_pistaH(pp)}',
+            'Negative, no holding point ${calleHablada(o.esperaEn!)} for ${_pistaEn(pp)}');
         return true;
       }
       espera = '${o.esperaEn}_H';
@@ -2828,7 +2867,8 @@ class MotorTorre {
     ];
     if (a.fase == Fase.puntoEspera && a.nodoActual == espera) {
       _negada = true;
-      _colacion(a, 'Ya estamos en punto de espera ${calleHablada(espera[0])} ${_pistaTxt(pp)}', 'Ya estamos en punto de espera ${calleHablada(espera[0])} ${_pistaH(pp)}');
+      _colacion(a, 'Ya estamos en punto de espera ${calleHablada(espera[0])} ${_pistaTxt(pp)}', 'Ya estamos en punto de espera ${calleHablada(espera[0])} ${_pistaH(pp)}',
+          'Already at holding point ${calleHablada(espera[0])} ${_pistaEn(pp)}');
       return true;
     }
     final previa = List<String>.from(a.ruta), pi0 = a.iRuta, pd0 = a.dTramo, atras0 = a.nodoAtras;
@@ -2838,7 +2878,8 @@ class MotorTorre {
       a.dTramo = pd0;
       a.nodoAtras = atras0;
       final c = a.cara == null ? '' : ' con cara ${a.cara == 'N' ? 'norte' : 'sur'}';
-      _colacion(a, 'Negativo, incapaz por esa ruta$c, confirme');
+      final cEn = a.cara == null ? '' : ' facing ${a.cara == 'N' ? 'north' : 'south'}';
+      _colacion(a, 'Negativo, incapaz por esa ruta$c, confirme', null, 'Negative, unable that route$cEn, confirm');
       return true;
     }
     if (porPista && barraDelta && _cruzaDelta(a.ruta)) {

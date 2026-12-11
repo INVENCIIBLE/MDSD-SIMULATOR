@@ -13,7 +13,7 @@ import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
 import 'package:mdsd_simulator/juego/torre/operaciones.dart';
 import 'package:mdsd_simulator/screens/juego/torre_screen.dart';
 
-MotorTorre turnoClase() => MotorTorre(const ConfigTorre(pistaEnUso: '18', semilla: 3, traficoAutomatico: false));
+MotorTorre turnoClase() => MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, pistaEnUso: '18', semilla: 3, traficoAutomatico: false));
 
 void main() {
   test('el turno de clase empieza vacío', () {
@@ -95,7 +95,7 @@ void main() {
     final f = FotoClase.deJson(jsonDecode(texto) as Map<String, dynamic>);
     expect(f.pausa, isTrue);
     expect(f.aviones.length, m.aviones.length);
-    final espejo = MotorTorre(const ConfigTorre(traficoAutomatico: false));
+    final espejo = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, traficoAutomatico: false));
     f.aplicar(espejo);
     expect(espejo.aviones.map((a) => a.id), m.aviones.map((a) => a.id));
     final lleg = espejo.aviones.firstWhere((a) => a.esLlegada);

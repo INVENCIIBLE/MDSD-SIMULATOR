@@ -12,33 +12,43 @@ const String nombreTorre = 'Las Américas Torre';
 /// Frecuencia de salida para la transferencia (APP 119.300 del AD 2-15).
 const String frecuenciaSalida = '119 decimal 3';
 
+/// Lo mismo, para los pilotos que operan en inglés.
+const String torreEn = 'Las Americas Tower';
+const String frecuenciaSalidaEn = '119.3';
+
 class Aerolinea {
   final String codigo; // OACI
   final String nombre; // como se muestra y se dice
   final List<String> alias; // cómo la escribe el micrófono (normalizado)
   final bool carga;
   final bool pesada;
-  const Aerolinea(this.codigo, this.nombre, this.alias, {this.carga = false, this.pesada = false});
+  /// Sus pilotos hablan en inglés y la torre debe hablarles en inglés.
+  /// Si no, en español. Hablarles en el otro idioma es falta.
+  final bool ingles;
+  const Aerolinea(this.codigo, this.nombre, this.alias, {this.carga = false, this.pesada = false, this.ingles = false});
 }
 
 /// Aerolíneas que operan en MDSD (supuesto inicial, ajustable).
+/// Inglés (pedido por wellington): JetBlue, American, Dominican, Delta y
+/// United; además Spirit, Frontier y las de carga (decisión nuestra).
+/// Español: Avianca, Copa, Air Europa, República, Sky High e Iberia.
 const List<Aerolinea> aerolineas = [
-  Aerolinea('DWI', 'Dominican', ['dominican', 'dominicana', 'dominicano', 'dominica', 'dominiquen', 'dominikan', 'dominicain', 'domenican', 'arajet', 'ara jet', 'arayet', 'ara yet', 'arajed', 'araget', 'ara get', 'aragec', 'harajet', 'a rajet', 'aradjet', 'arachet']),
-  Aerolinea('JBU', 'JetBlue', ['jetblue', 'jet blue', 'yet blue', 'yetblue', 'yet blu', 'jet blu', 'jetblu', 'yetblu', 'chet blue', 'get blue', 'jed blue', 'yeblu', 'ye blu', 'yeblue', 'jetbull', 'jet bloom', 'llet blu', 'llet blue']),
-  Aerolinea('AAL', 'American', ['american', 'american airlines', 'american airline', 'americano', 'americana', 'america', 'americans', 'americam', 'amerikan']),
-  Aerolinea('DAL', 'Delta', ['delta', 'delta airlines', 'delta air lines', 'del ta', 'derta']),
-  Aerolinea('UAL', 'United', ['united', 'iunaited', 'yunaited', 'yunait', 'yunaite', 'yu naited', 'iu naited', 'unaited', 'you nighted', 'junaited', 'yunaitet', 'unite', 'yonaited']),
-  Aerolinea('NKS', 'Spirit', ['spirit', 'spirit wings', 'espirit', 'espiritu', 'espirit wings', 'espiri', 'spiri', 'espirid', 'spirid', 'esperit', 'espiritual']),
+  Aerolinea('DWI', 'Dominican', ['dominican', 'dominicana', 'dominicano', 'dominica', 'dominiquen', 'dominikan', 'dominicain', 'domenican', 'arajet', 'ara jet', 'arayet', 'ara yet', 'arajed', 'araget', 'ara get', 'aragec', 'harajet', 'a rajet', 'aradjet', 'arachet'], ingles: true),
+  Aerolinea('JBU', 'JetBlue', ['jetblue', 'jet blue', 'yet blue', 'yetblue', 'yet blu', 'jet blu', 'jetblu', 'yetblu', 'chet blue', 'get blue', 'jed blue', 'yeblu', 'ye blu', 'yeblue', 'jetbull', 'jet bloom', 'llet blu', 'llet blue'], ingles: true),
+  Aerolinea('AAL', 'American', ['american', 'american airlines', 'american airline', 'americano', 'americana', 'america', 'americans', 'americam', 'amerikan'], ingles: true),
+  Aerolinea('DAL', 'Delta', ['delta', 'delta airlines', 'delta air lines', 'del ta', 'derta'], ingles: true),
+  Aerolinea('UAL', 'United', ['united', 'iunaited', 'yunaited', 'yunait', 'yunaite', 'yu naited', 'iu naited', 'unaited', 'you nighted', 'junaited', 'yunaitet', 'unite', 'yonaited'], ingles: true),
+  Aerolinea('NKS', 'Spirit', ['spirit', 'spirit wings', 'espirit', 'espiritu', 'espirit wings', 'espiri', 'spiri', 'espirid', 'spirid', 'esperit', 'espiritual'], ingles: true),
   Aerolinea('CMP', 'Copa', ['copa', 'copa airlines', 'kopa', 'copas', 'cop a']),
   Aerolinea('AVA', 'Avianca', ['avianca', 'abianca', 'a vianca', 'avianka', 'abianka', 'avi anca', 'habianca', 'aviancas']),
   Aerolinea('SHH', 'Sky High', ['sky high', 'skyhigh', 'skay jai', 'eskay jai', 'escai jai', 'skai hai', 'sky hai', 'escay hay', 'eskai hai', 'sky jai', 'escai hai', 'eskay hay', 'skay hay', 'skaijai', 'sky hi', 'escaijai']),
   Aerolinea('RPB', 'República', ['republica', 'republic', 'republicas', 'la republica', 'repubica', 'republika', 'ripoblic', 'ripablic', 'republico']),
-  Aerolinea('FFT', 'Frontier', ['frontier', 'frontier flight', 'frontir', 'frontiar', 'frontera', 'fronter', 'front tier', 'frontier flag', 'frontiel']),
+  Aerolinea('FFT', 'Frontier', ['frontier', 'frontier flight', 'frontir', 'frontiar', 'frontera', 'fronter', 'front tier', 'frontier flag', 'frontiel'], ingles: true),
   Aerolinea('IBE', 'Iberia', ['iberia', 'i beria', 'hiberia', 'iveria', 'liberia', 'iberias'], pesada: true),
   Aerolinea('AEA', 'Europa', ['europa', 'air europa', 'er europa', 'aire europa', 'air uropa', 'eropa', 'aer europa', 'ir europa'], pesada: true),
-  Aerolinea('UPS', 'UPS', ['ups', 'u p s', 'iu pi es', 'yu pi es', 'yupies', 'iupies', 'upe ese', 'u pe ese', 'upese', 'yu pi s', 'you pee s', 'upies', 'u ps'], carga: true, pesada: true),
-  Aerolinea('AJT', 'Amerijet', ['amerijet', 'ameri jet', 'ameriyet', 'ameri yet', 'amerigen', 'ameriget', 'amery jet', 'amerijed', 'america jet', 'american jet', 'americhet'], carga: true, pesada: true),
-  Aerolinea('FDX', 'FedEx', ['fedex', 'fed ex', 'defex', 'de fex', 'defes', 'fedes', 'federex', 'fede ex', 'fe de ex', 'fedec', 'fedecs', 'fetex', 'fedx', 'feder ex'], carga: true, pesada: true),
+  Aerolinea('UPS', 'UPS', ['ups', 'u p s', 'iu pi es', 'yu pi es', 'yupies', 'iupies', 'upe ese', 'u pe ese', 'upese', 'yu pi s', 'you pee s', 'upies', 'u ps'], carga: true, pesada: true, ingles: true),
+  Aerolinea('AJT', 'Amerijet', ['amerijet', 'ameri jet', 'ameriyet', 'ameri yet', 'amerigen', 'ameriget', 'amery jet', 'amerijed', 'america jet', 'american jet', 'americhet'], carga: true, pesada: true, ingles: true),
+  Aerolinea('FDX', 'FedEx', ['fedex', 'fed ex', 'defex', 'de fex', 'defes', 'fedes', 'federex', 'fede ex', 'fe de ex', 'fedec', 'fedecs', 'fetex', 'fedx', 'feder ex'], carga: true, pesada: true, ingles: true),
 ];
 
 Aerolinea? aerolineaPorCodigo(String c) {
@@ -377,7 +387,7 @@ const List<List<String>> _uniones = [
   ['corta final', 'final'],
   ['mantenga fuera', 'mantengafuera'], ['mantenga corto', 'mantengafuera'], ['mantenga antes', 'mantengafuera'],
   ['por la pista', 'porpista'], ['por pista', 'porpista'], ['sobre la pista', 'porpista'], ['via pista', 'porpista'], ['via la pista', 'porpista'],
-  ['a la vista', 'vista'],
+  ['a la vista', 'vista'], ['in sight', 'vista'],
   ['cara al norte', 'caranorte'], ['cara norte', 'caranorte'], ['cara hacia el norte', 'caranorte'], ['cara a norte', 'caranorte'], ['hacia el norte', 'caranorte'], ['al norte', 'caranorte'],
   ['cara al sur', 'carasur'], ['cara sur', 'carasur'], ['cara hacia el sur', 'carasur'], ['cara a sur', 'carasur'], ['hacia el sur', 'carasur'], ['al sur', 'carasur'],
   ['media giro', 'giro 180'], ['ciento ochenta', '180'], ['uno ocho cero', '180'], ['1 8 0', '180'],
@@ -871,6 +881,37 @@ Orden interpretar(String texto, Iterable<String> activos) {
   );
 }
 
+const Set<String> _palabrasIngles = {
+  'runway', 'taxi', 'cleared', 'vacate', 'welcome', 'follow', 'holding', 'approved', 'line', 'up', 'takeoff', 'traffic', 'behind', 'hold', 'wait',
+  'ahead', 'number', 'position', 'land', 'contact', 'departure', 'push', 'back', 'start', 'short', 'approach', 'go', 'around', 'sight', 'in',
+  'turn', 'at', 'present', 'ramp', 'give', 'way', 'then', 'to', 'and', 'the', 'for', 'of', 'from', 'after', 'second', 'facing', 'north', 'south',
+  'long', 'wind', 'knots', 'confirm', 'affirm', 'negative', 'you', 'your', 'do', 'have', 'on', 'via', 'continue', 'pushed', 'point', 'good', 'day', 'roger', 'copied',
+};
+const Set<String> _palabrasEspanol = {
+  'pista', 'autorizado', 'autorizada', 'aterrizar', 'despegar', 'despegue', 'ruede', 'rodar', 'rodando', 'rodaje', 'retroceso', 'encendido', 'aprobado',
+  'mantenga', 'abandone', 'abandonar', 'alinee', 'posicion', 'punto', 'espera', 'contacte', 'salida', 'viento', 'nudos', 'detras', 'transito', 'giro',
+  'presente', 'siga', 'ceda', 'paso', 'rampa', 'fuera', 'luego', 'del', 'de', 'la', 'el', 'y', 'a', 'al', 'por', 'con', 'su', 'en', 'vista', 'tiene',
+  'bienvenido', 'numero', 'continue', 'aproximacion', 'efectue', 'prevea', 'cara', 'norte', 'sur', 'largo', 'corto', 'segundo', 'tras', 'frustrada',
+  'aire', 'ida', 'confirme', 'afirmativo', 'negativo', 'buenas', 'tardes', 'noches', 'hasta', 'via', 'recibido', 'copiado',
+};
+
+/// En qué idioma habló la torre: 'en', 'es', o null si no se sabe (cuentan
+/// las palabras propias de cada idioma; «vía» y «continue» valen en los dos).
+String? idiomaDe(String texto) {
+  var t = texto.toLowerCase();
+  _tildes.forEach((k, v) => t = t.replaceAll(k, v));
+  final palabras = t.split(RegExp(r'[^a-z]+')).where((p) => p.isNotEmpty).toList();
+  var en = 0, es = 0;
+  for (final p in palabras) {
+    final ingles = _palabrasIngles.contains(p), espanol = _palabrasEspanol.contains(p);
+    if (ingles && espanol) continue;
+    if (ingles) en++;
+    if (espanol) es++;
+  }
+  if (en == es) return null;
+  return en > es ? 'en' : 'es';
+}
+
 const Set<String> _marcasIngles = {
   'runway', 'taxi', 'cleared', 'vacate', 'welcome', 'follow', 'holding', 'approved', 'line', 'takeoff', 'traffic', 'behind', 'hold', 'wait', 'ahead', 'number', 'position', 'land',
 };
@@ -913,6 +954,25 @@ String numeroHablado(String n) {
 String indicativoHablado(String id) {
   final a = aerolineaPorCodigo(id.substring(0, 3));
   return '${a?.nombre ?? id.substring(0, 3)} ${numeroHablado(id.substring(3))}';
+}
+
+const List<String> _cifrasEn = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'niner'];
+const Map<String, String> _letrasEn = {
+  'A': 'alfa', 'B': 'bravo', 'C': 'charlie', 'D': 'delta', 'E': 'echo', 'F': 'foxtrot', 'G': 'golf', 'H': 'hotel', 'L': 'lima', 'P': 'papa',
+};
+
+/// Cómo lee la voz inglesa una frase escrita: números cifra por cifra
+/// («runway one eight», «JetBlue one one six four»), «three thousand»,
+/// «one one niner decimal three» y «P-13» como «papa one three».
+String habladoIngles(String texto) {
+  String cifras(String n) => [for (final c in n.split('')) _cifrasEn[int.parse(c)]].join(' ');
+  var t = texto.replaceAllMapped(RegExp(r'\b([ABCDEFGHLP])-(\d+)'), (m) => '${_letrasEn[m[1]]} ${m[2]}');
+  t = t.replaceAllMapped(RegExp(r'(\d+)\.(\d+)'), (m) => '${cifras(m[1]!)} decimal ${cifras(m[2]!)}');
+  return t.replaceAllMapped(RegExp(r'\d+'), (m) {
+    final n = m[0]!;
+    if (n.length == 4 && n.endsWith('000')) return '${_cifrasEn[int.parse(n[0])]} thousand';
+    return cifras(n);
+  });
 }
 
 /// «JBU1164» -> «JetBlue 1164».

@@ -10,7 +10,7 @@ import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
 import 'package:mdsd_simulator/juego/torre/operaciones.dart';
 
 MotorTorre motor({String pista = '18', bool ocultas = false}) =>
-    MotorTorre(ConfigTorre(pistaEnUso: pista, semilla: 7, traficoAutomatico: false, posicionesOcultas: ocultas));
+    MotorTorre(ConfigTorre(idiomaPorAerolinea: false, pistaEnUso: pista, semilla: 7, traficoAutomatico: false, posicionesOcultas: ocultas));
 
 void avanzar(MotorTorre m, double s) {
   for (var t = 0.0; t < s; t += 0.5) {
@@ -123,7 +123,7 @@ void main() {
       final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 4000)!;
       hasta(m, () => a.fase == Fase.frustrada, 120);
       final t = textos(m);
-      expect(t.any((x) => x.contains('corta final')), isTrue);
+      expect(t.any((x) => x.contains('final corto')), isTrue);
       expect(t.any((x) => x.startsWith('Ida al aire, rumbo de pista, 3000 pies')), isTrue);
       expect(m.faltas, 1);
       expect(m.puntos, -50);
@@ -370,7 +370,7 @@ void main() {
       expect(m.pausaParaCortar('jetblue 1164 autorizado a aterrizar'), 0.75);
     });
     test('tráfico automático: una hora a 3× sin errores internos', () {
-      final m = MotorTorre(const ConfigTorre(dificultad: Dificultad.dificil, semilla: 3));
+      final m = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, dificultad: Dificultad.dificil, semilla: 3));
       for (var i = 0; i < 7200 && !m.terminado; i++) {
         m.tick(0.5);
         for (final a in m.aviones) {
@@ -476,7 +476,7 @@ void main() {
       expect(textos(m).last, '119 decimal 3, Dominican 537, hasta luego.');
     });
     test('tiras: llegadas automáticas, salidas se imprimen con 30 minutos o más', () {
-      final m = MotorTorre(const ConfigTorre(semilla: 5, horaInicio: 23 * 3600 + 50 * 60));
+      final m = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, semilla: 5, horaInicio: 23 * 3600 + 50 * 60));
       avanzar(m, 10);
       final ll = m.tiras.where((t) => t.esLlegada).toList();
       final sa = m.tiras.where((t) => !t.esLlegada).toList();
@@ -614,7 +614,7 @@ void main() {
     final cmp = aerolineaPorCodigo('CMP')!;
 
     test('llegadas: tren con 15 millas, visibles desde 50, de varios cuadrantes', () {
-      final m = MotorTorre(const ConfigTorre(semilla: 9));
+      final m = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, semilla: 9));
       avanzar(m, 6);
       final ll = m.aviones.where((a) => a.esLlegada).toList()..sort((a, b) => a.distFinal.compareTo(b.distFinal));
       expect(ll.length, greaterThanOrEqualTo(2));
@@ -631,9 +631,9 @@ void main() {
     });
 
     test('difícil: todos los puestos ocupados; fácil: parte', () {
-      final d = MotorTorre(const ConfigTorre(dificultad: Dificultad.dificil, semilla: 4));
+      final d = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, dificultad: Dificultad.dificil, semilla: 4));
       expect(d.aviones.where((a) => a.residente).length, mdsdPuestosCarga.length + mdsdPuestosTerminal.length);
-      final f = MotorTorre(const ConfigTorre(semilla: 4));
+      final f = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, semilla: 4));
       expect(f.aviones.where((a) => a.residente).length, inInclusiveRange(8, 14));
       avanzar(d, 40);
       final sal = d.aviones.where((a) => a.fase == Fase.enPuesto).toList();
@@ -644,7 +644,7 @@ void main() {
     });
 
     test('carga también pide retroceso', () {
-      final m = MotorTorre(const ConfigTorre(dificultad: Dificultad.dificil, semilla: 11));
+      final m = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, dificultad: Dificultad.dificil, semilla: 11));
       var carga = false;
       for (var i = 0; i < 4000 && !carga; i++) {
         m.tick(0.5);
@@ -720,7 +720,7 @@ void main() {
     });
 
     test('el que llega se queda en el puesto y luego pide salida', () {
-      final m = MotorTorre(const ConfigTorre(semilla: 21));
+      final m = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, semilla: 21));
       avanzar(m, 6);
       final a = m.aviones.firstWhere((x) => x.esLlegada);
       final puesto = a.puesto;
@@ -1069,7 +1069,7 @@ void main() {
       expect(ops.historial.length, 8);
     });
     test('conoce también las salidas programadas y los estacionados', () {
-      final m = MotorTorre(const ConfigTorre(semilla: 5));
+      final m = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, semilla: 5));
       avanzar(m, 5);
       final v = Operaciones.vuelos(m);
       expect(v.any((x) => x.tipo == 'salida'), isTrue);
