@@ -22,6 +22,9 @@ class TorreScreen extends StatefulWidget {
   /// Se apaga en los tests (no hay plugins de voz ni de sonido).
   static bool sonidosActivos = true;
 
+  /// Servidor de Operaciones con que arranca la pantalla (las pruebas lo dejan vacío).
+  static String servidorOps = servidorOperacionesPorDefecto;
+
   @override
   State<TorreScreen> createState() => _TorreScreenState();
 }
@@ -104,7 +107,7 @@ class _TorreScreenState extends State<TorreScreen> {
   final TextEditingController _textoMic = TextEditingController();
 
   // Radio de Operaciones
-  final Operaciones ops = Operaciones();
+  final Operaciones ops = Operaciones(servidor: TorreScreen.servidorOps);
   final TextEditingController _textoServidor = TextEditingController();
   bool canalOps = false; // lo escrito va a Operaciones en vez de a los aviones
   String? pttCanal; // 'twr' u 'ops' mientras se mantiene pulsado el radio
@@ -284,7 +287,7 @@ class _TorreScreenState extends State<TorreScreen> {
   // ------------------------------------------------- radio de Operaciones
 
   Future<void> _guardarServidor(String url) async {
-    setState(() => ops.servidor = url.trim().isEmpty ? servidorOperacionesPorDefecto : url.trim());
+    setState(() => ops.servidor = url.trim().isEmpty ? TorreScreen.servidorOps : url.trim());
     try {
       final p = await SharedPreferences.getInstance();
       url.trim().isEmpty ? await p.remove('servidorOps') : await p.setString('servidorOps', url.trim());

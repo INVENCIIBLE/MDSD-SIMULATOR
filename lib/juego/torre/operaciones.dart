@@ -15,7 +15,7 @@ import 'motor_torre.dart';
 
 /// Dirección del servidor de Operaciones para todos los que abran la página.
 /// Vacía = solo modo de respaldo (cada quien puede poner la suya en el menú).
-const String servidorOperacionesPorDefecto = '';
+const String servidorOperacionesPorDefecto = 'https://operaciones-mdsd.nicejake2025.workers.dev';
 
 class VueloOps {
   final String id, tipo, posicion, aeronave, ruta, estado;
