@@ -13,11 +13,11 @@ JSObject? get _sala {
 
 bool get salaDisponible => _sala != null && globalContext['Peer'] != null;
 
-Future<String?> _promesa(String metodo, String codigo, String? micId) async {
+Future<String?> _promesa(String metodo, String codigo, String? micId, String nombre, [String? rol]) async {
   final s = _sala;
   if (s == null) return 'No cargó la conexión (sala.js).';
   try {
-    final p = s.callMethod<JSPromise<JSAny?>>(metodo.toJS, codigo.toJS, micId?.toJS);
+    final p = s.callMethodVarArgs<JSPromise<JSAny?>>(metodo.toJS, [codigo.toJS, micId?.toJS, nombre.toJS, rol?.toJS]);
     await p.toDart;
     return null;
   } catch (e) {
@@ -30,8 +30,8 @@ Future<String?> _promesa(String metodo, String codigo, String? micId) async {
   }
 }
 
-Future<String?> salaCrear(String codigo, {String? micId}) => _promesa('crear', codigo, micId);
-Future<String?> salaUnir(String codigo, {String? micId}) => _promesa('unir', codigo, micId);
+Future<String?> salaCrear(String codigo, {String? micId, String nombre = ''}) => _promesa('crear', codigo, micId, nombre);
+Future<String?> salaUnir(String codigo, {String? micId, String nombre = '', String rol = 'estudiante'}) => _promesa('unir', codigo, micId, nombre, rol);
 
 bool salaEnviar(String texto) {
   final s = _sala;

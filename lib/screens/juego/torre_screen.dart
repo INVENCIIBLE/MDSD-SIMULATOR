@@ -18,6 +18,7 @@ import '../../juego/torre/operaciones.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
 
+part 'cursores.dart';
 part 'diagnostico_voz.dart';
 part 'instructor_screen.dart';
 
@@ -126,6 +127,9 @@ class _TorreScreenState extends State<TorreScreen> {
   bool claseUniendo = false;
   bool claseSilenciado = false;
   bool turnoClase = false; // el turno lo maneja el instructor
+  final _Cursores cursores = _Cursores();
+  List<Map<String, dynamic>> genteClase = []; // quiénes están en la sala
+  final TextEditingController _textoNombre = TextEditingController();
   double _tFoto = 0;
   final TextEditingController _textoCodigo = TextEditingController();
   bool get enClase => claseCodigo != null;
@@ -226,6 +230,7 @@ class _TorreScreenState extends State<TorreScreen> {
     _textoMic.dispose();
     _textoServidor.dispose();
     _textoCodigo.dispose();
+    _textoNombre.dispose();
     if (enClase) salaCerrar();
     _foco.dispose();
     _scroll.dispose();
@@ -365,7 +370,7 @@ class _TorreScreenState extends State<TorreScreen> {
     }
     setState(() => claseUniendo = true);
     salaEscuchar(alEstado: _estadoClase, alMensaje: _mensajeClase);
-    final error = await salaUnir(codigo, micId: voz.micId);
+    final error = await salaUnir(codigo, micId: voz.micId, nombre: _textoNombre.text.trim());
     if (!mounted) return;
     setState(() {
       claseUniendo = false;
@@ -384,6 +389,8 @@ class _TorreScreenState extends State<TorreScreen> {
     salaCerrar();
     claseCodigo = null;
     claseEstado = 'cerrado';
+    genteClase = [];
+    cursores.porId.clear();
     turnoClase = false;
   }
 
@@ -410,6 +417,12 @@ class _TorreScreenState extends State<TorreScreen> {
       return;
     }
     switch (j['t']) {
+      case 'cursor':
+        cursores.recibir(j);
+      case 'cursores':
+        setState(() => cursores.visibles = j['v'] != false);
+      case 'gente':
+        setState(() => genteClase = [for (final p in (j['lista'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)]);
       case 'config':
         // El instructor abrió el turno: arranca (si ya estaba en uno de clase, sigue).
         if (motor == null || !turnoClase) _empezar(clase: true, pistaClase: '${j['pista'] ?? '18'}');
@@ -700,14 +713,15 @@ class _TorreScreenState extends State<TorreScreen> {
             const Text(
               'El instructor maneja el ejercicio desde su computadora: pone aviones en final, decide quién pide salida, '
               'asigna los puestos y llena o vacía las posiciones. Los dos se oyen siempre por el chat de voz; '
-              'solo cuando el estudiante mantiene ESPACIO le habla a las aeronaves. Usen audífonos.',
+              'solo cuando el estudiante mantiene ESPACIO le habla a las aeronaves. Pueden entrar más personas como invitados: '
+              've el mapa, hablan con todos y se ven los cursores. Usen audífonos.',
               style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.35),
             ),
             const SizedBox(height: 10),
             Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
               OutlinedButton.icon(
                 key: const Key('soyInstructor'),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId))),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId, nombre: _textoNombre.text.trim()))),
                 icon: const Icon(Icons.school),
                 label: const Text('Soy el instructor'),
               ),
@@ -722,11 +736,36 @@ class _TorreScreenState extends State<TorreScreen> {
                   onSubmitted: (_) => _unirClase(),
                 ),
               ),
+              SizedBox(
+                width: 150,
+                child: TextField(
+                  key: const Key('nombreClase'),
+                  controller: _textoNombre,
+                  maxLength: 24,
+                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                  decoration: const InputDecoration(hintText: 'Su nombre', hintStyle: TextStyle(color: Colors.white38), isDense: true, counterText: ''),
+                ),
+              ),
               FilledButton.tonalIcon(
                 key: const Key('entrarClase'),
                 onPressed: claseUniendo ? null : _unirClase,
                 icon: claseUniendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login),
                 label: Text(claseUniendo ? 'Conectando…' : 'Entrar como estudiante'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('entrarInvitado'),
+                onPressed: () {
+                  final codigo = limpiarCodigo(_textoCodigo.text);
+                  if (codigo.length < 4) {
+                    _avisarMenu('Escriba el código que le dio el instructor.');
+                    return;
+                  }
+                  Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: codigo, nombre: _textoNombre.text.trim()),
+                  ));
+                },
+                icon: const Icon(Icons.visibility),
+                label: const Text('Entrar como invitado'),
               ),
             ]),
             if (enClase && motor == null)
@@ -1326,11 +1365,11 @@ class _TorreScreenState extends State<TorreScreen> {
     final ok = claseEstado == 'conectado';
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Tooltip(
-        message: ok ? 'Conectado con el instructor${claseDetalle.isNotEmpty && claseDetalle != 'voz' ? ' ($claseDetalle)' : ''}' : (claseDetalle.isEmpty ? claseEstado : claseDetalle),
+        message: ok ? 'En la sala: ${genteClase.map((p) => p['nombre']).join(', ')}${claseDetalle.isNotEmpty && claseDetalle != 'voz' ? ' ($claseDetalle)' : ''}' : (claseDetalle.isEmpty ? claseEstado : claseDetalle),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(color: ok ? const Color(0xFF1B5E20) : const Color(0xFF8D6E00), borderRadius: BorderRadius.circular(10)),
-          child: Text('Clase $claseCodigo', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+          child: Text('Clase $claseCodigo${genteClase.length > 2 ? ' · ${genteClase.length}' : ''}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
         ),
       ),
       _botonDiagnostico(context),
@@ -1612,6 +1651,7 @@ class _TorreScreenState extends State<TorreScreen> {
             ),
           ),
         ),
+        if (enClase) _capaCursores(cursores: cursores, tam: tam, k: base * zoom, giro: giroTotal, centro: centro, enviar: salaEnviar),
         Positioned(
           right: 6,
           bottom: 4,
