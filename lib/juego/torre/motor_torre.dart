@@ -1555,10 +1555,11 @@ class MotorTorre {
     }
 
     final mio = _puntosRuta(ruta, 1);
-    double cerca(Iterable<P> otros) {
+    final todo = _puntosRuta(ruta, 0); // con su propia posición
+    double cerca(Iterable<P> otros, [List<P>? pts]) {
       var m = double.infinity;
       for (final q in otros) {
-        for (final x in mio) {
+        for (final x in pts ?? mio) {
           final d = q.dist(x);
           if (d < m) m = d;
         }
@@ -1577,6 +1578,12 @@ class MotorTorre {
         if (cerca(_puntosRuta(b.ruta, min(b.iRuta + 1, b.ruta.length - 1))) < 40) pon(b);
       } else if (_seMueve(b) && cerca(_caminoDelante(b, 170)) < 35) {
         pon(b);
+      } else if (b.fase == Fase.rodandoLlegada && b.ruta.isNotEmpty && b.ruta.last.startsWith('P_')) {
+        // Llegada que se mete en una posición vecina: hasta que no esté
+        // estacionada (parada del todo) su entrada, que puede pasar a pocos
+        // metros de la cola del que retrocede, sigue estorbando.
+        final resto = _puntosRuta(b.ruta, min(b.iRuta + 1, b.ruta.length - 1));
+        if (cerca([b.pos, ...resto], todo) < 50) pon(b);
       }
     }
     // Una llegada que todavía viene, pero cuyo rodaje pasa por detrás.
@@ -1598,8 +1605,37 @@ class MotorTorre {
   bool _seMueve(Avion b) =>
       b.giroRampa <= 0 && !b.mantener && (b.fase == Fase.rodandoLlegada || b.fase == Fase.rodandoSalida || b.fase == Fase.retrocediendo || b.fase == Fase.librando || b.fase == Fase.alineando);
 
+  /// Avión que el retroceso en marcha de [a] iría a golpear si sigue: alguien
+  /// en tierra fuera de su puesto que quedaría a menos de 50 m y más cerca que
+  /// ahora (el que se aleja no lo detiene).
+  Avion? _estorboEnRetroceso(Avion a) {
+    if (a.ruta.length < 2 || a.iRuta >= a.ruta.length - 1) return null;
+    final n0 = grafo.nodos[a.ruta[a.iRuta]]!, n1 = grafo.nodos[a.ruta[a.iRuta + 1]]!;
+    final l = n0.dist(n1);
+    final d = min(l, a.dTramo + 6);
+    final sig = l == 0 ? n1 : n0 + (n1 - n0) * (d / l);
+    for (final b in aviones) {
+      if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
+      final ahora = a.pos.dist(b.pos), luego = sig.dist(b.pos);
+      if (luego < 50 && luego < ahora - 0.5) return b;
+    }
+    return null;
+  }
+
   void _moverRetroceso(Avion a, double dt) {
     a.vel = a.mantener ? 0 : velRetroceso;
+    if (a.vel > 0) {
+      final b = _estorboEnRetroceso(a);
+      if (b != null) {
+        a.vel = 0;
+        if (!a.avisoBloqueo) {
+          a.avisoBloqueo = true;
+          _sistema('${_ind(a)} detiene el retroceso: tránsito ${_ind(b)} por detrás.');
+        }
+        return;
+      }
+      a.avisoBloqueo = false;
+    }
     var resto = a.vel * dt;
     while (resto > 0 && a.iRuta < a.ruta.length - 1) {
       final l = grafo.nodos[a.ruta[a.iRuta]]!.dist(grafo.nodos[a.ruta[a.iRuta + 1]]!);
