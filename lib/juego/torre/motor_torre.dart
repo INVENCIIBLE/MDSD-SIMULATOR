@@ -5,6 +5,7 @@
 
 import 'dart:math';
 
+import 'aproximacion_rnav.dart';
 import 'fraseologia.dart';
 import 'mdsd_datos.dart';
 
@@ -256,6 +257,7 @@ class Avion {
   // Aproximación y pista
   double distFinal = 0; // distancia por recorrer hasta el umbral
   double radial = 0; // de qué cuadrante viene antes de establecerse (rad)
+  RamaRnav? rama; // pista 18 con la RNAV encendida: rama por la que entra
   bool llamo = false; // ya llamó en final
   bool residente = false; // estacionado, ocupa el puesto hasta que le toque salir
   double tListo = 0; // desde cuándo puede pedir retroceso
@@ -486,6 +488,10 @@ class MotorTorre {
   /// entra a la pista por delta; ordenarlo con ella encendida es falta.
   /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
   bool barraDelta = false;
+
+  /// Aproximación RNAV (GNSS) pista 18: lo que se dibuja y por dónde entran
+  /// las llegadas. Todo encendido por defecto.
+  late final AproximacionRnav rnav = AproximacionRnav(grafo.nodos['T18']!);
   bool _ingles = false; // la orden en curso se dijo en inglés
 
   double _etaLlegada = 5 + distEntrada / 68; // cuándo toca el umbral la próxima llegada
@@ -870,7 +876,15 @@ class MotorTorre {
     }
   }
 
-  P _posAprox(Pista p, double d, double radial) {
+  /// Rama RNAV al azar (solo con la 18 en uso). Las llegadas siempre siguen
+  /// la RNAV; el menú solo decide qué se dibuja.
+  RamaRnav? _ramaAlAzar(Pista p) {
+    if (p.nombre != '18') return null;
+    return RamaRnav.values[_rnd.nextInt(RamaRnav.values.length)];
+  }
+
+  P _posAprox(Pista p, double d, double radial, [RamaRnav? rama]) {
+    if (rama != null && p.nombre == '18') return rnav.posicion(rama, d);
     if (d <= distEntrada) return p.punto(-d);
     final base = p.punto(-distEntrada);
     final ang = atan2(-p.dir.y, -p.dir.x) + radial;
@@ -893,6 +907,7 @@ class MotorTorre {
     if (p == null) return null;
     if (p.isNotEmpty) _paraLlegada.add(p);
     final d = distancia ?? distEntrada;
+    final rama = _ramaAlAzar(enUso);
     final a = Avion(
       id: id ?? _idNuevo(al),
       aerolinea: al,
@@ -900,13 +915,14 @@ class MotorTorre {
       esLlegada: true,
       orden: _orden++,
       fase: Fase.enFinal,
-      pos: _posAprox(enUso, d, radial),
-      rumbo: enUso.angulo,
+      pos: _posAprox(enUso, d, radial, rama),
+      rumbo: rama != null ? rnav.rumbo(rama, d) : enUso.angulo,
       puesto: p,
       pista: enUso,
     )
       ..distFinal = d
       ..radial = radial
+      ..rama = rama
       ..vel = enUso.velAproximacion;
     aviones.add(a);
     final t15 = distEntrada / enUso.velAproximacion;
@@ -1151,7 +1167,7 @@ class MotorTorre {
           a.vel = velLejos;
           a.distFinal -= a.vel * dt;
           final antes = a.pos;
-          a.pos = _posAprox(p, a.distFinal, a.radial);
+          a.pos = _posAprox(p, a.distFinal, a.radial, a.rama);
           if (a.distFinal > distEntrada) a.rumbo = atan2(a.pos.y - antes.y, a.pos.x - antes.x);
           a.altitud = min(12000, a.distFinal * 0.0524 * 3.281);
           break;
@@ -1159,8 +1175,14 @@ class MotorTorre {
         if (!a.llamo) _llamarEnFinal(a);
         a.vel = p.velAproximacion;
         a.distFinal -= a.vel * dt;
-        a.pos = p.punto(-a.distFinal);
-        a.rumbo = p.angulo;
+        if (a.rama != null && p.nombre == '18' && a.distFinal > 0) {
+          // Sigue la RNAV: rama, SD150, SD182 y umbral.
+          a.pos = rnav.posicion(a.rama!, a.distFinal);
+          a.rumbo = rnav.rumbo(a.rama!, a.distFinal);
+        } else {
+          a.pos = p.punto(-a.distFinal);
+          a.rumbo = p.angulo;
+        }
         a.altitud = max(0, a.distFinal * 0.0524 * 3.281);
         if (!a.avisoCorta && a.distFinal < distCortaFinal && !a.autAterrizar) {
           a.avisoCorta = true;
@@ -1198,7 +1220,8 @@ class MotorTorre {
           a.avisoCorta = false;
           a.revisado900 = false;
           a.salidaPedida = null;
-          a.pos = p.punto(-a.distFinal);
+          a.pos = _posAprox(p, a.distFinal, 0, a.rama);
+          if (a.rama != null && p.nombre == '18') a.rumbo = rnav.rumbo(a.rama!, a.distFinal);
           _piloto(
             a,
             '$nombreTorre, ${_ind(a)}, de nuevo en final ${_pistaTxt(p)}.',
