@@ -1457,6 +1457,7 @@ class _TorreScreenState extends State<TorreScreen> {
           dato('Faltas', '${m.faltas}', m.faltas > 0 ? Colors.orangeAccent : null),
           dato('Pista', m.enUso.nombre),
           dato('Viento', '${m.vientoDir.toString().padLeft(3, '0')}°/${m.vientoVel} kt'),
+          dato('QNH', m.qnhTexto),
           dato('Hora', hora()),
           _botonRnav(m),
         ]),

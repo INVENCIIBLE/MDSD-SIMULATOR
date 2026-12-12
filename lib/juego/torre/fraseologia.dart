@@ -209,6 +209,7 @@ class Orden {
   final int? numeroSalida; // «como número 2 para la salida»
   final bool ingles; // la frase se dijo en inglés: la colación también
   final int? altitud; // ida al aire: «3000 pies» / «two thousand feet»
+  final int? qnh; // «QNH 2995» / «QNH two niner niner five» -> 2995
   const Orden({
     required this.texto,
     required this.normalizado,
@@ -229,6 +230,7 @@ class Orden {
     this.numeroSalida,
     this.ingles = false,
     this.altitud,
+    this.qnh,
   });
   bool tiene(Clave c) => claves.contains(c);
 }
@@ -296,6 +298,9 @@ const Map<String, String> _fijo = {
   'ramp': 'rampa', 'thousand': 'mil', 'tousand': 'mil', 'feet': 'pies', 'pie': 'pies', 'heading': 'rumbo',
   'expediting': 'expedite', 'expedited': 'expedite', 'expediate': 'expedite', 'expedait': 'expedite', 'ekspedite': 'expedite', 'agilizando': 'expedite', 'agilize': 'expedite',
   'lainap': 'alinear',
+  'turn': 'giro', 'trun': 'giro', 'turns': 'giro', 'tern': 'giro', 'torn': 'giro', 'tarn': 'giro', 'turning': 'giro', 'turnin': 'giro', 'uturn': 'giro',
+  'qnh': 'qnh', 'qnhs': 'qnh', 'kuneh': 'qnh',
+  'foxtrop': 'foxtrot', 'foxtrott': 'foxtrot', 'foxtrok': 'foxtrot',
   'gire': 'giro', 'gira': 'giro', 'girar': 'giro', 'giros': 'giro', 'vire': 'giro', 'viraje': 'giro', 'vuelta': 'giro',
   'nariz': 'cara', 'morro': 'cara', 'mirando': 'cara', 'apuntando': 'cara', 'frente': 'cara', 'kara': 'cara',
 };
@@ -412,6 +417,12 @@ const List<List<String>> _uniones = [
   ['cara al norte', 'caranorte'], ['cara norte', 'caranorte'], ['cara hacia el norte', 'caranorte'], ['cara a norte', 'caranorte'], ['hacia el norte', 'caranorte'], ['al norte', 'caranorte'],
   ['cara al sur', 'carasur'], ['cara sur', 'carasur'], ['cara hacia el sur', 'carasur'], ['cara a sur', 'carasur'], ['hacia el sur', 'carasur'], ['al sur', 'carasur'],
   ['media giro', 'giro 180'], ['ciento ochenta', '180'], ['uno ocho cero', '180'], ['1 8 0', '180'],
+  // «Make 180 degrees turn at foxtrot» y lo que entiende el micrófono.
+  ['one hundred and eighty', '180'], ['one hundred eighty', '180'], ['a hundred and eighty', '180'], ['a hundred eighty', '180'],
+  ['hundred eighty', '180'], ['one eighty', '180'], ['one eight zero', '180'], ['wan eighty', '180'], ['won eighty', '180'], ['1 eighty', '180'],
+  ['180 degree', '180'], ['180 degrees', '180'], ['180 degress', '180'], ['180 grados', '180'], ['u turn', 'giro 180'],
+  ['fox trot', 'foxtrot'], ['fox trop', 'foxtrot'],
+  ['q n h', 'qnh'], ['cu ene hache', 'qnh'], ['qu ene hache', 'qnh'], ['kiu en eich', 'qnh'], ['q en h', 'qnh'], ['k n h', 'qnh'],
 ];
 
 String _numeros(List<String> t) {
@@ -546,6 +557,21 @@ Orden interpretar(String texto, Iterable<String> activos) {
     while (j < t.length && (_esNumero(t[j]) || const {'grados', 'nudos', 'con', 'de', 'a', 'en', 'calma', 'rafagas', 'los', 'del'}.contains(t[j]))) {
       j++;
     }
+    t.removeRange(i, j);
+    i--;
+  }
+  // El QNH («QNH 2995», «QNH 29.95») tampoco: se guarda aparte.
+  int? qnh;
+  for (var i = 0; i < t.length; i++) {
+    if (t[i] != 'qnh') continue;
+    var j = i + 1;
+    final cifras = StringBuffer();
+    while (j < t.length && cifras.length < 4 && (RegExp(r'^[\d.,]+$').hasMatch(t[j]) || const {'point', 'decimal', 'punto', 'de'}.contains(t[j]))) {
+      cifras.write(t[j].replaceAll(RegExp(r'[^\d]'), ''));
+      j++;
+    }
+    final c = cifras.toString();
+    if (c.length == 4) qnh = int.parse(c);
     t.removeRange(i, j);
     i--;
   }
@@ -914,6 +940,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
     numeroSalida: numeroSalida,
     ingles: esIngles(texto),
     altitud: altitud,
+    qnh: qnh,
   );
 }
 

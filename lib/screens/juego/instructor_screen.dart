@@ -335,6 +335,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
           dato('Faltas', '${f.faltas}', f.faltas > 0 ? Colors.orangeAccent : null),
           dato('Pista', f.pista),
           dato('Viento', '${f.vientoDir.toString().padLeft(3, '0')}°/${f.vientoVel} kt'),
+          dato('QNH', (f.qnh / 100).toStringAsFixed(2)),
           dato('Hora', '${f.hora.substring(0, 2)}:${f.hora.substring(2)}'),
           if (!invitado)
             IconButton(
