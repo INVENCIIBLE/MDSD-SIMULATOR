@@ -12,11 +12,14 @@ class InstructorScreen extends StatefulWidget {
   /// Si no es null, se entra como invitado a esa sala (solo mirar y hablar).
   final String? invitadoCodigo;
 
+  /// Entró desde «En línea ahora» a mirar: el micrófono arranca apagado.
+  final bool espectador;
+
   /// Para pruebas: sala ya abierta con este código, sin red.
   final String? codigoPrueba;
   final void Function(String texto)? enviarPrueba;
   final Stream<String>? entradaPrueba;
-  const InstructorScreen({super.key, this.micId, this.nombre = '', this.invitadoCodigo, this.codigoPrueba, this.enviarPrueba, this.entradaPrueba});
+  const InstructorScreen({super.key, this.micId, this.nombre = '', this.invitadoCodigo, this.espectador = false, this.codigoPrueba, this.enviarPrueba, this.entradaPrueba});
 
   @override
   State<InstructorScreen> createState() => _InstructorScreenState();
@@ -35,6 +38,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
   bool get invitado => widget.invitadoCodigo != null;
   final _Cursores cursores = _Cursores();
   List<Map<String, dynamic>> gente = []; // quiénes están en la sala
+  final _Lapiz lapiz = _Lapiz();
+  bool dejarMirar = false; // la sala aparece en «En línea ahora» para espectadores
 
   // Turno del estudiante
   FotoClase? foto;
@@ -65,7 +70,9 @@ class _InstructorScreenState extends State<InstructorScreen> {
         if (mounted) setState(() {});
       };
     voz.iniciar();
+    if (widget.espectador) silenciado = true;
     if (invitado) _unirInvitado();
+    _publicarEstado();
     if (widget.codigoPrueba != null) {
       codigo = widget.codigoPrueba;
       estado = 'conectado';
@@ -84,8 +91,18 @@ class _InstructorScreenState extends State<InstructorScreen> {
     return salaEnviar(texto);
   }
 
+  /// Le cuento al vestíbulo qué hago (y, si dejo mirar, el código de la sala).
+  void _publicarEstado() {
+    if (invitado) {
+      vestibuloEstado('mirando', nombre: widget.nombre);
+    } else {
+      vestibuloEstado('instructor', nombre: widget.nombre, sala: codigo, espectadores: dejarMirar && codigo != null, pista: foto?.pista ?? pista);
+    }
+  }
+
   @override
   void dispose() {
+    vestibuloEstado('menu', nombre: widget.nombre);
     _entrada?.cancel();
     salaEscuchar();
     salaCerrar();
@@ -112,6 +129,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
       if (error == null) codigo = c;
       aviso = error ?? '';
     });
+    _publicarEstado();
   }
 
   Future<void> _unirInvitado() async {
@@ -121,6 +139,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
     final error = await salaUnir(widget.invitadoCodigo!, micId: widget.micId, nombre: widget.nombre, rol: 'invitado');
     if (!mounted) return;
     if (error != null) setState(() => aviso = error);
+    if (error == null && widget.espectador) salaSilenciar(true);
   }
 
   void _alEstado(String e, String d) {
@@ -149,6 +168,10 @@ class _InstructorScreenState extends State<InstructorScreen> {
     } catch (_) {
       return;
     }
+    if (lapiz.recibir(j, soyDueno: !invitado, duenoId: _duenoDe(gente))) {
+      setState(() {});
+      return;
+    }
     switch (j['t']) {
       case 'hola':
         if (!invitado) _mandarConfig();
@@ -160,6 +183,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
         final nueva = [for (final p in (j['lista'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)];
         // A quien entra le llega si los cursores están prendidos.
         if (!invitado && nueva.length != gente.length) _enviar(jsonEncode({'t': 'cursores', 'v': cursores.visibles}));
+        // Y el dibujo que ya hay (con el permiso).
+        if (!invitado && nueva.length > gente.length) _enviar(jsonEncode(lapiz.pizarra.todo()));
         setState(() => gente = nueva);
       case 'foto':
         final f = FotoClase.deJson(j);
@@ -300,7 +325,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
           decoration: BoxDecoration(color: ok ? const Color(0xFF1B5E20) : const Color(0xFF8D6E00), borderRadius: BorderRadius.circular(10)),
           child: Text(
             invitado
-                ? 'Invitado en sala $codigo · ${ok ? 'conectado' : estado}${gente.length > 1 ? ' · ${gente.length} personas' : ''}'
+                ? '${widget.espectador ? 'Espectador' : 'Invitado'} en sala $codigo · ${ok ? 'conectado' : estado}${gente.length > 1 ? ' · ${gente.length} personas' : ''}'
                 : 'Sala $codigo${gente.length > 2 ? ' (${gente.length} personas)' : ''} · ${ok ? (detalle == 'voz' ? 'estudiante conectado, voz activa' : 'estudiante conectado${detalle.isNotEmpty ? ' ($detalle)' : ''}') : (estado == 'esperando' ? 'esperando estudiante' : estado)}',
             style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
           ),
@@ -368,7 +393,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
           Chip(
             visualDensity: VisualDensity.compact,
             avatar: Icon(
-              p['rol'] == 'instructor' ? Icons.school : (p['rol'] == 'estudiante' ? Icons.headset_mic : Icons.visibility),
+              p['rol'] == 'instructor' ? Icons.school : (p['rol'] == 'estudiante' || p['rol'] == 'anfitrion' ? Icons.headset_mic : Icons.visibility),
               size: 16,
               color: _colorRol('${p['rol']}'),
             ),
@@ -380,6 +405,22 @@ class _InstructorScreenState extends State<InstructorScreen> {
           padding: EdgeInsets.only(top: 4),
           child: Text('Para invitar a alguien más: que escriba el código y pulse «Entrar como invitado». Ve el mapa y habla con todos.',
               style: TextStyle(color: Colors.white38, fontSize: 12)),
+        ),
+      if (!invitado)
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            key: const Key('dejarMirar'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Mostrar la sala en «En línea ahora»', style: TextStyle(color: Colors.white, fontSize: 13.5)),
+            subtitle: const Text('Cualquiera con el simulador abierto la ve en el menú y puede entrar a mirar sin el código.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+            value: dejarMirar,
+            onChanged: (v) {
+              setState(() => dejarMirar = v);
+              _publicarEstado();
+            },
+          ),
         ),
     ]);
   }
@@ -719,11 +760,22 @@ class _InstructorScreenState extends State<InstructorScreen> {
                 _giroIni = giro;
                 _centroIni = centro;
                 _focoIni = d.localFocalPoint;
+                if (lapiz.activo && d.pointerCount == 1 && lapiz.puede(!invitado)) {
+                  setState(() => lapiz.empezar(_aMundo(d.localFocalPoint, tam, base * zoom, giro + giroBase, centro), _enviar));
+                  return;
+                }
                 _arrastra = d.pointerCount == 1 ? etiquetas.enPunto(d.localFocalPoint) : null;
                 if (_arrastra != null) setState(() => seleccionado = _arrastra);
               },
-              onScaleEnd: (_) => _arrastra = null,
+              onScaleEnd: (_) {
+                _arrastra = null;
+                if (lapiz.pizarra.dibujando) setState(() => lapiz.terminar(_enviar));
+              },
               onScaleUpdate: (d) {
+                if (lapiz.pizarra.dibujando) {
+                  setState(() => lapiz.seguir(_aMundo(d.localFocalPoint, tam, base * zoom, giro + giroBase, centro), base * zoom, _enviar));
+                  return;
+                }
                 if (_arrastra != null) {
                   setState(() => etiquetas.mover(_arrastra!, d.localFocalPoint));
                   return;
@@ -739,13 +791,22 @@ class _InstructorScreenState extends State<InstructorScreen> {
                   centro = Offset(_centroIni.dx - cx, _centroIni.dy + cy);
                 });
               },
-              child: CustomPaint(
-                key: const Key('mapaInstructor'),
-                painter: _MapaPainter(m, base * zoom, giro + giroBase, centro, seleccionado, etiquetas),
-                size: tam,
+              child: MouseRegion(
+                cursor: lapiz.activo ? SystemMouseCursors.precise : MouseCursor.defer,
+                child: CustomPaint(
+                  key: const Key('mapaInstructor'),
+                  painter: _MapaPainter(m, base * zoom, giro + giroBase, centro, seleccionado, etiquetas),
+                  size: tam,
+                ),
               ),
             ),
           ),
+        ),
+        _capaDibujo(lapiz, tam, base * zoom, giro + giroBase, centro),
+        Positioned(
+          left: 6,
+          bottom: 4,
+          child: _barraDibujo(lapiz: lapiz, soyDueno: !invitado, enSala: true, enviar: _enviar, cambiar: setState),
         ),
         _capaCursores(cursores: cursores, tam: tam, k: base * zoom, giro: giro + giroBase, centro: centro, enviar: _enviar),
         Positioned(

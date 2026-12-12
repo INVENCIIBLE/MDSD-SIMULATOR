@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:flutter/foundation.dart';
+
 import 'sala_tipos.dart';
 
 JSObject? get _sala {
@@ -30,7 +32,9 @@ Future<String?> _promesa(String metodo, String codigo, String? micId, String nom
   }
 }
 
-Future<String?> salaCrear(String codigo, {String? micId, String nombre = ''}) => _promesa('crear', codigo, micId, nombre);
+/// [anfitrion]: la sala es de quien practica solo; los que entran solo miran.
+Future<String?> salaCrear(String codigo, {String? micId, String nombre = '', bool anfitrion = false}) =>
+    _promesa('crear', codigo, micId, nombre, anfitrion ? 'anfitrion' : null);
 Future<String?> salaUnir(String codigo, {String? micId, String nombre = '', String rol = 'estudiante'}) => _promesa('unir', codigo, micId, nombre, rol);
 
 bool salaEnviar(String texto) {
@@ -66,3 +70,35 @@ Map<String, dynamic>? salaDiagnostico() {
 
 void salaReintentarVoz() => _sala?.callMethod<JSAny?>('reintentarVoz'.toJS);
 void salaActivarSonido() => _sala?.callMethod<JSAny?>('activarSonido'.toJS);
+
+// ------------------------------------------------------------- vestíbulo
+
+JSObject? get _vestibulo {
+  final v = globalContext['vestibuloMdsd'];
+  return v.isA<JSObject>() ? v as JSObject : null;
+}
+
+/// Quiénes tienen el simulador abierto ahora (se actualiza sola).
+final ValueNotifier<Vestibulo> vestibulo = ValueNotifier(const Vestibulo([]));
+
+/// Se conecta al vestíbulo (una vez, al abrir la página).
+void vestibuloIniciar() {
+  final v = _vestibulo;
+  if (v == null || globalContext['Peer'] == null) return;
+  v['alLista'] = ((JSString t) {
+    try {
+      final l = jsonDecode(t.toDart) as List;
+      vestibulo.value = Vestibulo([for (final p in l) EnLinea.deJson(Map<String, dynamic>.from(p as Map))]);
+    } catch (_) {}
+  }).toJS;
+  v.callMethod<JSAny?>('iniciar'.toJS);
+}
+
+/// Mi estado en el vestíbulo: 'menu', 'practicando', 'instructor' o 'mirando'.
+/// [sala] solo se publica si [espectadores] es true.
+void vestibuloEstado(String estado, {String nombre = '', String? sala, bool espectadores = false, String pista = ''}) {
+  _vestibulo?.callMethod<JSAny?>(
+    'estado'.toJS,
+    jsonEncode({'estado': estado, 'nombre': nombre, 'sala': sala, 'espectadores': espectadores && sala != null, 'pista': pista}).toJS,
+  );
+}

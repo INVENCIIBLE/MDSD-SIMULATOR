@@ -20,9 +20,12 @@
   var PREFIJO = 'mdsd-sim-';
   var SOLO_ESTUDIANTE = { orden: 1, config: 1 };
   var DEL_ESTUDIANTE = { foto: 1, radio: 1, resultado: 1 };
+  // Lo que cualquiera manda y les llega a todos (con quién lo mandó).
+  var DE_TODOS = { cursor: 1, trazo: 1, borrarDibujo: 1 };
 
   var s = {
     rol: null, // 'instructor' | 'estudiante' | 'invitado'
+    anfitrion: false, // la sala es de alguien que practica solo y deja mirar
     nombre: '',
     codigo: '',
     peer: null,
@@ -79,7 +82,7 @@
   }
 
   function conectado() {
-    if (s.rol === 'instructor') {
+    if (s.rol === 'instructor' && !s.anfitrion) {
       var e = estudiante();
       return !!(e && e.conn.open);
     }
@@ -311,7 +314,7 @@
 
   /// Lista de la sala (la arma el instructor y se la manda a todos).
   function listaSala() {
-    var l = [{ id: miId(), rol: 'instructor', nombre: s.nombre }];
+    var l = [{ id: miId(), rol: s.anfitrion ? 'anfitrion' : 'instructor', nombre: s.nombre }];
     for (var id in s.conns) {
       var c = s.conns[id];
       if (c.conn.open) l.push({ id: id, rol: c.rol, nombre: c.nombre });
@@ -363,7 +366,7 @@
       ponerGente(j.lista || []);
       return;
     }
-    if (t === 'cursor') {
+    if (DE_TODOS[t]) {
       if (s.rol === 'instructor') {
         var quien = s.conns[c.peer];
         j.de = c.peer;
@@ -422,7 +425,8 @@
       if (s.rol === 'instructor') {
         quitarPersona(id);
         repartirGente();
-        if (rol === 'estudiante') estado('esperando', 'El estudiante se desconectó.');
+        if (rol === 'estudiante' && !s.anfitrion) estado('esperando', 'El estudiante se desconectó.');
+        else avisarEstado();
         aDart({ t: 'cursor', de: id, x: null, y: null });
       } else {
         for (var p in s.gente) quitarPersona(p);
@@ -590,8 +594,9 @@
     });
   }
 
-  function empezar(rol, codigo, micId, nombre) {
+  function empezar(rol, codigo, micId, nombre, anfitrion) {
     s.rol = rol;
+    s.anfitrion = !!anfitrion;
     s.codigo = codigo;
     s.micId = micId || null;
     s.nombre = String(nombre || '').slice(0, 24) || (rol === 'instructor' ? 'Instructor' : rol === 'estudiante' ? 'Estudiante' : 'Invitado');
@@ -611,10 +616,11 @@
     get estado() { return s.estadoActual || 'cerrado'; },
 
     /// Instructor: abre la sala con ese código. Resuelve 'ok' o rechaza con
-    /// 'ocupado' (código en uso) u otro motivo.
-    crear: function (codigo, micId, nombre) {
+    /// 'ocupado' (código en uso) u otro motivo. Con tipo 'anfitrion' la sala
+    /// es de quien practica solo: los que entran son espectadores (invitados).
+    crear: function (codigo, micId, nombre, tipo) {
       this.cerrar();
-      empezar('instructor', codigo, micId, nombre);
+      empezar('instructor', codigo, micId, nombre, tipo === 'anfitrion');
       return new Promise(function (ok, mal) {
         var p;
         try {
@@ -639,7 +645,7 @@
         );
         p.on('connection', function (c) {
           var md = c.metadata || {};
-          var rol = md.rol === 'invitado' ? 'invitado' : 'estudiante';
+          var rol = md.rol === 'invitado' || s.anfitrion ? 'invitado' : 'estudiante';
           usarConexion(c, rol, String(md.nombre || '').slice(0, 24) || (rol === 'invitado' ? 'Invitado' : 'Estudiante'));
         });
       });
@@ -699,11 +705,11 @@
         for (var id in s.conns) ok = mandar(s.conns[id].conn, texto) || ok;
         return ok;
       }
-      if (t === 'cursor') {
+      if (DE_TODOS[t]) {
         var j = JSON.parse(texto);
         j.de = miId();
         j.nombre = s.nombre;
-        j.rol = 'instructor';
+        j.rol = s.anfitrion ? 'anfitrion' : 'instructor';
         texto = JSON.stringify(j);
       }
       if (SOLO_ESTUDIANTE[t]) {
