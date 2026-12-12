@@ -257,7 +257,7 @@ class Avion {
   // Aproximación y pista
   double distFinal = 0; // distancia por recorrer hasta el umbral
   double radial = 0; // de qué cuadrante viene antes de establecerse (rad)
-  RamaRnav? rama; // pista 18 con la RNAV encendida: rama por la que entra
+  String? rama; // rama RNAV por la que entra (HAGED, SUSUS…), según la pista
   bool llamo = false; // ya llamó en final
   bool residente = false; // estacionado, ocupa el puesto hasta que le toque salir
   double tListo = 0; // desde cuándo puede pedir retroceso
@@ -290,6 +290,7 @@ class Avion {
   double giroRampa = 0; // s que faltan del giro de 180° en rampa
   String? giroVia; // calle por la que abandona tras el giro de 180° en pista
   bool expedite = false;
+  double altitudFrustrada = 3000; // pies de la ida al aire ordenada
   String? largoRetroceso; // 'L' o 'C'
   String? transitoVista; // tránsito en final que dijo tener a la vista
   int retrocesoTras = 0; // retroceso condicionado: tránsitos que deben pasar antes
@@ -397,6 +398,10 @@ const Map<String, List<String>> destinosPorAerolinea = {
 
 enum Dificultad { facil, normal, dificil }
 
+/// Idioma del ejercicio, elegido antes de empezar: cada aerolínea en el suyo
+/// (mixto), todos en inglés o todos en español.
+enum IdiomaPractica { mixto, ingles, espanol }
+
 class AjustesDificultad {
   final double intervaloLlegadas, intervaloSalidas;
   final int maxActivos, maxSalidas, premio;
@@ -423,6 +428,9 @@ class ConfigTorre {
   /// ese; si no, falta. Apagado: todos en español y colacionan en el idioma
   /// en que se les habló.
   final bool idiomaPorAerolinea;
+  /// Con [idiomaPorAerolinea]: mixto (cada aerolínea en el suyo), solo
+  /// inglés o solo español.
+  final IdiomaPractica idioma;
   const ConfigTorre({
     this.dificultad = Dificultad.facil,
     this.pistaEnUso = '18',
@@ -431,6 +439,7 @@ class ConfigTorre {
     this.horaInicio = 12 * 3600,
     this.posicionesOcultas = true,
     this.idiomaPorAerolinea = true,
+    this.idioma = IdiomaPractica.mixto,
   });
 }
 
@@ -489,9 +498,26 @@ class MotorTorre {
   /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
   bool barraDelta = false;
 
-  /// Aproximación RNAV (GNSS) pista 18: lo que se dibuja y por dónde entran
-  /// las llegadas. Todo encendido por defecto.
-  late final AproximacionRnav rnav = AproximacionRnav(grafo.nodos['T18']!);
+  /// Aproximaciones RNAV (GNSS) pistas 18 y 36: lo que se dibuja y por dónde
+  /// entran las llegadas. Todo encendido por defecto.
+  late final AproximacionRnav rnav = AproximacionRnav(cartaRnav18, grafo.nodos['T18']!);
+  late final AproximacionRnav rnav36 = AproximacionRnav(cartaRnav36, grafo.nodos['T36']!);
+
+  /// RNAV de la pista [p] (o null si no tiene).
+  AproximacionRnav? rnavDe(Pista p) => switch (p.nombre) {
+        '18' => rnav,
+        '36' => rnav36,
+        _ => null,
+      };
+
+  /// RNAV de la pista en uso.
+  AproximacionRnav? get rnavEnUso => rnavDe(enUso);
+
+  /// RNAV de la pista [p] si [rama] es una de sus ramas.
+  AproximacionRnav? _rnavRama(Pista p, String? rama) {
+    final r = rnavDe(p);
+    return rama != null && r != null && r.ramas.contains(rama) ? r : null;
+  }
   bool _ingles = false; // la orden en curso se dijo en inglés
 
   double _etaLlegada = 5 + distEntrada / 68; // cuándo toca el umbral la próxima llegada
@@ -669,9 +695,22 @@ class MotorTorre {
     _sistema('Falta: $texto (−50)', sonido: Sonido.mareo);
   }
 
+  /// ¿Opera en inglés este avión? Depende del idioma del ejercicio: mixto
+  /// (el de su aerolínea), solo inglés o solo español.
+  bool hablaIngles(Avion a) {
+    switch (config.idioma) {
+      case IdiomaPractica.ingles:
+        return true;
+      case IdiomaPractica.espanol:
+        return false;
+      case IdiomaPractica.mixto:
+        return a.aerolinea.ingles;
+    }
+  }
+
   /// Habla el piloto en el idioma de su aerolínea: [en] si opera en inglés.
   void _piloto(Avion a, String texto, [String? hablado, String? en, bool colacion = false]) {
-    final ingles = config.idiomaPorAerolinea ? a.aerolinea.ingles : colacion && _ingles;
+    final ingles = config.idiomaPorAerolinea ? hablaIngles(a) : colacion && _ingles;
     if (ingles && en != null) {
       _cola.add(Transmision(quien: a.id, texto: en, hablado: habladoIngles(en), t: tiempo, ingles: true));
       return;
@@ -876,15 +915,17 @@ class MotorTorre {
     }
   }
 
-  /// Rama RNAV al azar (solo con la 18 en uso). Las llegadas siempre siguen
-  /// la RNAV; el menú solo decide qué se dibuja.
-  RamaRnav? _ramaAlAzar(Pista p) {
-    if (p.nombre != '18') return null;
-    return RamaRnav.values[_rnd.nextInt(RamaRnav.values.length)];
+  /// Rama RNAV al azar de la pista [p]. Las llegadas siempre siguen la RNAV;
+  /// el menú solo decide qué se dibuja.
+  String? _ramaAlAzar(Pista p) {
+    final r = rnavDe(p);
+    if (r == null) return null;
+    return r.ramas[_rnd.nextInt(r.ramas.length)];
   }
 
-  P _posAprox(Pista p, double d, double radial, [RamaRnav? rama]) {
-    if (rama != null && p.nombre == '18') return rnav.posicion(rama, d);
+  P _posAprox(Pista p, double d, double radial, [String? rama]) {
+    final r = _rnavRama(p, rama);
+    if (r != null) return r.posicion(rama!, d);
     if (d <= distEntrada) return p.punto(-d);
     final base = p.punto(-distEntrada);
     final ang = atan2(-p.dir.y, -p.dir.x) + radial;
@@ -916,7 +957,7 @@ class MotorTorre {
       orden: _orden++,
       fase: Fase.enFinal,
       pos: _posAprox(enUso, d, radial, rama),
-      rumbo: rama != null ? rnav.rumbo(rama, d) : enUso.angulo,
+      rumbo: rama != null ? rnavDe(enUso)!.rumbo(rama, d) : enUso.angulo,
       puesto: p,
       pista: enUso,
     )
@@ -1149,6 +1190,9 @@ class MotorTorre {
   void _fase(Avion a, Fase f) {
     a.fase = f;
     a.tFase = 0;
+    // «Expedite» vale hasta que se detiene donde iba.
+    const paradas = {Fase.puntoEspera, Fase.estacionado, Fase.alineado, Fase.pistaLibre, Fase.enPuesto, Fase.despegando};
+    if (paradas.contains(f)) a.expedite = false;
   }
 
   void _mover(Avion a, double dt) {
@@ -1175,10 +1219,11 @@ class MotorTorre {
         if (!a.llamo) _llamarEnFinal(a);
         a.vel = p.velAproximacion;
         a.distFinal -= a.vel * dt;
-        if (a.rama != null && p.nombre == '18' && a.distFinal > 0) {
-          // Sigue la RNAV: rama, SD150, SD182 y umbral.
-          a.pos = rnav.posicion(a.rama!, a.distFinal);
-          a.rumbo = rnav.rumbo(a.rama!, a.distFinal);
+        final rn = _rnavRama(p, a.rama);
+        if (rn != null && a.distFinal > 0) {
+          // Sigue la RNAV: rama, punto intermedio, punto de final y umbral.
+          a.pos = rn.posicion(a.rama!, a.distFinal);
+          a.rumbo = rn.rumbo(a.rama!, a.distFinal);
         } else {
           a.pos = p.punto(-a.distFinal);
           a.rumbo = p.angulo;
@@ -1211,17 +1256,19 @@ class MotorTorre {
         a.vel = min(90, a.vel + 2 * dt);
         a.sPista += a.vel * dt;
         a.pos = p.punto(a.sPista);
-        a.altitud = min(3000, a.altitud + 30 * dt);
+        a.altitud = min(a.altitudFrustrada, a.altitud + 30 * dt);
         if (a.sPista > p.largo + 5000) {
-          // Vuelve a entrar en final.
+          // Vuelve a entrar en final. Si se transfirió a salida (119.3), la
+          // aproximación lo vectoriza más largo y lo devuelve a la torre.
           _fase(a, Fase.enFinal);
-          a.distFinal = 6 * nm;
+          a.distFinal = a.transferido ? 10 * nm : 6 * nm;
+          a.transferido = false;
           a.autAterrizar = false;
           a.avisoCorta = false;
           a.revisado900 = false;
           a.salidaPedida = null;
           a.pos = _posAprox(p, a.distFinal, 0, a.rama);
-          if (a.rama != null && p.nombre == '18') a.rumbo = rnav.rumbo(a.rama!, a.distFinal);
+          if (_rnavRama(p, a.rama) != null) a.rumbo = _rnavRama(p, a.rama)!.rumbo(a.rama!, a.distFinal);
           _piloto(
             a,
             '$nombreTorre, ${_ind(a)}, de nuevo en final ${_pistaTxt(p)}.',
@@ -1527,18 +1574,31 @@ class MotorTorre {
     a.salida = s; // null = sigue por la pista, giro de 180° y backtrack
   }
 
-  void _frustrar(Avion a, String? falta, {bool sinAutorizacion = false}) {
+  void _frustrar(Avion a, String? falta, {bool sinAutorizacion = false, int altitud = 3000, bool contacto = false}) {
     _fase(a, Fase.frustrada);
     a.sPista = -a.distFinal;
     a.autAterrizar = false;
+    a.altitudFrustrada = altitud.toDouble();
+    a.transferido = contacto;
     if (sinAutorizacion) {
       // Nadie lo autorizó: lo avisa él mismo.
       _piloto(a, '${_ind(a)}, efectuando ida al aire, no teníamos instrucción de aterrizaje.', '${_indH(a)}, efectuando ida al aire, no teníamos instrucción de aterrizaje.',
           '${_ind(a)}, going around, we had no landing clearance.');
     } else {
-      _colacion(a, 'Ida al aire, rumbo de pista, 3000 pies', 'Ida al aire, rumbo de pista, tres mil pies', 'Going around, runway heading, 3000 feet');
+      final miles = _milesHablado(altitud);
+      final c = contacto ? ', contacto $frecuenciaSalida' : '', cEn = contacto ? ', contact $frecuenciaSalidaEn' : '';
+      _colacion(a, 'Ida al aire, rumbo de pista, $altitud pies$c', 'Ida al aire, rumbo de pista, $miles pies$c', 'Going around, runway heading, $altitud feet$cEn');
     }
     if (falta != null) _falta(falta);
+  }
+
+  /// 3000 -> «tres mil», 2500 -> «dos mil quinientos».
+  String _milesHablado(int n) {
+    const u = ['', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+    const c = ['', 'cien', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos'];
+    final m = n ~/ 1000, r = (n % 1000) ~/ 100;
+    final miles = m == 1 ? 'mil' : '${u[m]} mil';
+    return r == 0 ? miles : '$miles ${c[r]}';
   }
 
   bool _transitoPaso(Avion a) {
@@ -1926,8 +1986,11 @@ class MotorTorre {
         if (a.expedite) return e.calle == 'RWY' ? velExpedito : velLibrando + 4;
         return e.calle == 'RWY' ? velBacktrack : velLibrando;
       case Fase.alineando:
+        if (a.expedite) return e.calle == 'RWY' && e.largo > 100 ? velExpedito : velAlinear * 1.6;
         return e.calle == 'RWY' && e.largo > 100 ? velBacktrack : velAlinear;
       default:
+        // «Expedite taxi»: rueda un poco más rápido que de costumbre.
+        if (a.expedite) return e.calle == 'RWY' ? velExpedito : velRodaje * 1.5;
         return e.calle == 'RWY' ? velBacktrack : velRodaje;
     }
   }
@@ -2155,6 +2218,11 @@ class MotorTorre {
     if (o.tiene(Clave.vista) && !o.tiene(Clave.alinear) && !o.tiene(Clave.rodar) && !enAire) return Accion.transitoVista;
     if (o.tiene(Clave.giro180) && !enAire) return Accion.giro180;
     if (o.tiene(Clave.expedite) && (f == Fase.enPista || f == Fase.librando) && !(_libra36(a) && (o.calles.isNotEmpty || o.posicion != null))) return Accion.expedite;
+    // «Expedite taxi (due to traffic 7 miles on final)»: rodando, solo apura.
+    if (o.tiene(Clave.expedite) && _rodando.contains(f) && o.calles.isEmpty && o.posicion == null && o.esperaEn == null && !o.tiene(Clave.puntoEspera) &&
+        !o.tiene(Clave.alinear) && !o.tiene(Clave.despegar) && !o.tiene(Clave.backtrack) && !o.tiene(Clave.porPista) && !o.tiene(Clave.siga) && !_pideFueraRampa(o)) {
+      return Accion.expedite;
+    }
     // Pista 36, tras cruzar delta: «bienvenido, abandone pista vía charlie,
     // continúe a posición X | mantenga fuera de rampa».
     if (_libra36(a) && (o.tiene(Clave.abandonar) || o.tiene(Clave.rodar) || o.tiene(Clave.continuar) || o.posicion != null || _pideFueraRampa(o))) {
@@ -2164,6 +2232,11 @@ class MotorTorre {
     if (o.tiene(Clave.siga) && !enAire && !o.tiene(Clave.alinear) && !o.tiene(Clave.despegar)) return Accion.rodar;
     // En el punto de espera, «ruede a posición… mantenga» es entrar a la pista.
     if (f == Fase.puntoEspera && o.posicion == null && o.tiene(Clave.rodar) && (o.tiene(Clave.mantener) || o.normalizado.contains('posicion')) && !o.tiene(Clave.puntoEspera)) {
+      return Accion.alinear;
+    }
+    // En el punto de espera, «taxi via the runway (approved)» o «backtrack
+    // approved» es entrar a la pista y rodar por ella hasta la cabecera.
+    if (f == Fase.puntoEspera && o.posicion == null && o.esperaEn == null && !o.tiene(Clave.puntoEspera) && !o.tiene(Clave.despegar) && (o.tiene(Clave.porPista) || o.tiene(Clave.backtrack))) {
       return Accion.alinear;
     }
     if (o.tiene(Clave.contacte)) return Accion.contacte;
@@ -2228,8 +2301,9 @@ class MotorTorre {
         const ok = {Fase.rodandoSalida, Fase.puntoEspera, Fase.alineando, Fase.alineado};
         return ok.contains(f) ? null : '$ind no está listo para despegar.';
       case Accion.contacte:
-        return (f == Fase.enVuelo || (f == Fase.despegando && a.vel > 50)) ? null : '$ind aún no está en el aire.';
+        return (f == Fase.enVuelo || f == Fase.frustrada || (f == Fase.despegando && a.vel > 50)) ? null : '$ind aún no está en el aire.';
       case Accion.expedite:
+        if (_rodando.contains(f)) return a.vel > 0 || !a.mantener ? null : '$ind está detenido: primero dígale que continúe.';
         return a.giroVia != null || a.salida != null || f == Fase.librando ? null : '$ind todavía no tiene instrucciones para abandonar la pista.';
       case Accion.transitoVista:
         return (f == Fase.enPuesto || _enTierraFuera.contains(f)) && !a.esLlegada ? null : '$ind no es una salida en tierra.';
@@ -2241,6 +2315,9 @@ class MotorTorre {
         return 'No se entendió la instrucción para $ind.';
     }
   }
+
+  /// Fases en las que rueda y un «expedite taxi» lo apura.
+  static const Set<Fase> _rodando = {Fase.rodandoSalida, Fase.rodandoLlegada, Fase.alineando};
 
   /// En pista tras aterrizar, rumbo a foxtrot para el giro de 180°.
   bool _esperaGiroPista(Avion a) => a.fase == Fase.enPista && a.pista.giroEn != null && a.salida == null && a.giro <= 0;
@@ -2273,7 +2350,8 @@ class MotorTorre {
     if (!config.idiomaPorAerolinea) return null;
     final o = interpretar(oido, activos);
     if (o.indicativo == null) return null;
-    return avion(o.indicativo!)?.aerolinea.ingles;
+    final a = avion(o.indicativo!);
+    return a == null ? null : hablaIngles(a);
   }
 
   /// true si la frase trae un avión y una instrucción reconocibles (aunque
@@ -2335,8 +2413,8 @@ class MotorTorre {
   bool _idiomaEquivocado(Avion a, String? idioma) {
     if (!config.idiomaPorAerolinea || idioma == null) return false; // apagado, o no se sabe en qué idioma se dijo
     final enIngles = idioma == 'en';
-    if (enIngles == a.aerolinea.ingles) return false;
-    _falta('le habló en ${enIngles ? 'inglés' : 'español'} a ${_ind(a)}, que opera en ${a.aerolinea.ingles ? 'inglés' : 'español'}');
+    if (enIngles == hablaIngles(a)) return false;
+    _falta('le habló en ${enIngles ? 'inglés' : 'español'} a ${_ind(a)}, que opera en ${hablaIngles(a) ? 'inglés' : 'español'}');
     _colacion(a, 'Solicitamos las instrucciones en español', null, 'Request instructions in English');
     return true;
   }
@@ -2395,10 +2473,15 @@ class MotorTorre {
         if (_pideFueraRampa(o)) a.fueraRampa = true;
         var extra = '', extraH = '', extraEn = '';
         if (o.tiene(Clave.abandonar) && o.calles.isNotEmpty) {
+          if (_otraPosicion(a, o)) return true;
           if (_pedirSalida(a, o.calles.last)) {
             extra = ', abandonaremos por ${calleHablada(o.calles.last)}';
             extraH = extra;
             extraEn = ', will vacate via ${calleHablada(o.calles.last)}';
+            final (c, cH, cEn) = _trasLibrar(a, o);
+            extra += c;
+            extraH += cH;
+            extraEn += cEn;
           }
         }
         _colacion(a, '${_cap(_pistaTxt(p))} autorizado para aterrizar$extra', '${_cap(_pistaH(p))} autorizado para aterrizar$extraH', '${_cap(_pistaEn(p))} cleared to land$extraEn');
@@ -2409,7 +2492,8 @@ class MotorTorre {
         break;
 
       case Accion.idaAlAire:
-        _frustrar(a, null);
+        // «Ida al aire, continúe rumbo de pista, 3000 pies[, contacte 119.3]».
+        _frustrar(a, null, altitud: o.altitud ?? 3000, contacto: o.tiene(Clave.contacte));
         break;
 
       case Accion.abandonar:
@@ -2417,10 +2501,11 @@ class MotorTorre {
           _alerta('Falta la calle por la que debe abandonar ${_ind(a)}.');
           return false;
         }
+        if (_otraPosicion(a, o)) return true;
         if (_pedirSalida(a, o.calles.last)) {
-          if (_pideFueraRampa(o)) a.fueraRampa = true;
-          _colacion(a, 'Abandonaremos pista por ${calleHablada(o.calles.last)}${a.fueraRampa ? ', mantendremos fuera de rampa' : ''}', null,
-              'Will vacate via ${calleHablada(o.calles.last)}${a.fueraRampa ? ', holding short of ramp' : ''}');
+          final (c, cH, cEn) = _trasLibrar(a, o);
+          _colacion(a, 'Abandonaremos pista por ${calleHablada(o.calles.last)}$c', 'Abandonaremos pista por ${calleHablada(o.calles.last)}$cH',
+              'Will vacate via ${calleHablada(o.calles.last)}$cEn');
           if (a.fase == Fase.enPista) _elegirSalida(a);
         } else {
           _colacion(a, 'Negativo, incapaz por ${calleHablada(o.calles.last)}', null, 'Negative, unable ${calleHablada(o.calles.last)}');
@@ -2559,6 +2644,7 @@ class MotorTorre {
         final porDelta = _entraPorDelta(a) || o.calles.contains('D');
         final viaD = porDelta ? ' vía delta' : '';
         final viaDEn = porDelta ? ' via delta' : '';
+        if (o.tiene(Clave.expedite)) a.expedite = true;
         if (bt && o.tiene(Clave.porPista)) {
           // «Ruede a posición y mantenga pista 36 vía delta, rodaje vía pista aprobado».
           _colacion(
@@ -2568,7 +2654,8 @@ class MotorTorre {
             'Line up and wait ${_pistaEn(p)}$viaDEn, taxi via the runway',
           );
         } else if (bt) {
-          _colacion(a, 'Backtrack ${_pistaTxt(p)}, ruedo a posición y mantengo', 'Backtrack ${_pistaH(p)}, ruedo a posición y mantengo', 'Backtrack ${_pistaEn(p)}, line up and wait');
+          _colacion(a, 'Ruedo a posición y mantengo ${_pistaTxt(p)}$viaD, backtrack aprobado', 'Ruedo a posición y mantengo ${_pistaH(p)}$viaD, backtrack aprobado',
+              'Line up and wait ${_pistaEn(p)}$viaDEn, backtrack approved');
         } else {
           _colacion(a, 'Ruedo a posición y mantengo ${_pistaTxt(p)}', 'Ruedo a posición y mantengo ${_pistaH(p)}', 'Line up and wait ${_pistaEn(p)}');
         }
@@ -2590,7 +2677,17 @@ class MotorTorre {
         a.detrasDe = null;
         a.autPista = true;
         a.autDespegar = true;
-        _colacion(a, '${_cap(_pistaTxt(p))} autorizado a despegar', '${_cap(_pistaH(p))} autorizado a despegar', '${_cap(_pistaEn(p))} cleared for takeoff');
+        if (a.fase != Fase.alineado && a.fase != Fase.alineando && _necesitaBacktrack(a) && (o.tiene(Clave.backtrack) || o.tiene(Clave.porPista))) {
+          // Rodar por la pista y despegar: «vía delta, backtrack aprobado,
+          // pista 36 autorizado a despegar».
+          final d = _entraPorDelta(a) || o.calles.contains('D');
+          final bt = o.tiene(Clave.porPista) ? 'rodaje vía pista' : 'backtrack aprobado';
+          final btEn = o.tiene(Clave.porPista) ? 'taxi via the runway' : 'backtrack approved';
+          _colacion(a, '${_cap(_pistaTxt(p))}${d ? ' vía delta' : ''}, $bt, autorizado a despegar', '${_cap(_pistaH(p))}${d ? ' vía delta' : ''}, $bt, autorizado a despegar',
+              '${_cap(_pistaEn(p))}${d ? ' via delta' : ''}, $btEn, cleared for takeoff');
+        } else {
+          _colacion(a, '${_cap(_pistaTxt(p))} autorizado a despegar', '${_cap(_pistaH(p))} autorizado a despegar', '${_cap(_pistaEn(p))} cleared for takeoff');
+        }
         if (a.fase == Fase.alineado) {
           _rodarDespegue(a);
         } else if (a.fase == Fase.puntoEspera) {
@@ -2600,11 +2697,21 @@ class MotorTorre {
 
       case Accion.expedite:
         a.expedite = true;
+        if (_rodando.contains(a.fase)) {
+          a.mantener = false;
+          _colacion(a, 'Expedito rodaje', null, 'Expediting taxi');
+          break;
+        }
         _colacion(a, 'Expedite, pista libre', null, 'Expediting, runway vacated');
         break;
 
       case Accion.contacte:
         a.transferido = true;
+        if (a.fase == Fase.frustrada) {
+          // Ida al aire: pasa a la aproximación, que lo devolverá a final.
+          _piloto(a, '$frecuenciaSalida, ${_ind(a)}.', '$frecuenciaSalida, ${_indH(a)}.', '$frecuenciaSalidaEn, ${_ind(a)}.');
+          break;
+        }
         a.tFase = 0;
         _piloto(a, '$frecuenciaSalida, ${_ind(a)}, hasta luego.', '$frecuenciaSalida, ${_indH(a)}, hasta luego.', '$frecuenciaSalidaEn, ${_ind(a)}, good day.');
         break;
@@ -2711,6 +2818,25 @@ class MotorTorre {
       'Vacate runway via ${calleHablada(via)}$colaEn',
     );
     return true;
+  }
+
+  /// Llegada (en final o en pista): lo que hará tras abandonar la pista.
+  /// «… and hold short of the ramp» o «… and taxi to position L-6».
+  /// Devuelve la cola de la colación en español escrito, hablado e inglés.
+  (String, String, String) _trasLibrar(Avion a, Orden o) {
+    if (_pideFueraRampa(o)) {
+      a.fueraRampa = true;
+      a.tieneRodaje = false;
+      return (', mantendremos fuera de rampa', ', mantendremos fuera de rampa', ', holding short of ramp');
+    }
+    if (o.posicion != null && a.puesto.isNotEmpty) {
+      revelarPuesto(a.id); // la dijo bien (_otraPosicion ya revisó)
+      a.fueraRampa = false;
+      a.tieneRodaje = true;
+      a.callesRodaje = [];
+      return (', luego a posición ${posicionEscrita(a.puesto)}', ', luego a posición ${posicionHablada(a.puesto)}', ', then to position ${posicionEscrita(a.puesto)}');
+    }
+    return ('', '', '');
   }
 
   bool _pideFueraRampa(Orden o) => o.tiene(Clave.mantengaFuera) || (o.tiene(Clave.rampa) && o.tiene(Clave.mantener));
@@ -2855,6 +2981,7 @@ class MotorTorre {
       a.fueraRampa = false;
       a.callesRodaje = dictadas;
       a.mantener = false;
+      if (o.tiene(Clave.expedite)) a.expedite = true;
       final pre = siga.isEmpty ? '' : '$siga, ';
       final preEn = sigaEn.isEmpty ? '' : '$sigaEn, ';
       _colacion(
@@ -2930,6 +3057,7 @@ class MotorTorre {
     }
     a.nodoEspera = espera;
     a.mantener = false;
+    if (o.tiene(Clave.expedite)) a.expedite = true;
     a.autPista = porPista; // dictar la pista autoriza a entrar a ella
     a.autDespegar = false;
     a.detrasDe = null;

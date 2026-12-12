@@ -242,7 +242,7 @@ void main() {
       expect(m.barraDelta, isTrue, reason: 'con la 36 en uso arranca encendida');
       m.cambiarBarraDelta(false);
       m.ejecutar('arajet 537 backtrack pista 36 y mantenga');
-      expect(textos(m).last, startsWith('Backtrack pista 36'));
+      expect(textos(m).last, startsWith('Ruedo a posición y mantengo pista 36 vía delta, backtrack aprobado'));
       expect(hasta(m, () => a.fase == Fase.alineado), isTrue);
       expect(a.pos.dist(m.grafo.nodos['T36']!), lessThan(1));
       m.ejecutar('arajet 537 autorizado a despegar');
