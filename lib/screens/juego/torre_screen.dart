@@ -102,7 +102,8 @@ class _TorreScreenState extends State<TorreScreen> {
 
   // Menú
   Dificultad dificultad = Dificultad.facil;
-  bool idiomaPorAerolinea = true; // cada aerolínea habla su idioma (inglés o español)
+  bool idiomaPorAerolinea = true; // la torre debe hablarle a cada avión en su idioma
+  IdiomaPractica idioma = IdiomaPractica.mixto; // mixto, solo inglés o solo español
   String pista = '18';
 
   // Prueba de micrófono
@@ -330,7 +331,7 @@ class _TorreScreenState extends State<TorreScreen> {
     for (final l in registro.reversed) {
       if (l.sistema || l.controlador) continue;
       final a = m.avion(l.quien);
-      if (a != null) return a.aerolinea.ingles;
+      if (a != null) return m.hablaIngles(a);
     }
     return false;
   }
@@ -374,10 +375,10 @@ class _TorreScreenState extends State<TorreScreen> {
   // ------------------------------------------- clase con instructor
 
   /// Toda línea del registro pasa por aquí: en clase también le llega al instructor.
-  void _anotar(_Linea l, {String hablado = ''}) {
+  void _anotar(_Linea l, {String hablado = '', bool ingles = false}) {
     registro.add(l);
     if (turnoClase && claseEstado == 'conectado') {
-      salaEnviar(jsonEncode({'t': 'radio', 'quien': l.quien, 'texto': l.texto, 'hablado': hablado, 'sistema': l.sistema, 'controlador': l.controlador}));
+      salaEnviar(jsonEncode({'t': 'radio', 'quien': l.quien, 'texto': l.texto, 'hablado': hablado, 'sistema': l.sistema, 'controlador': l.controlador, 'ingles': ingles}));
     }
   }
 
@@ -485,6 +486,7 @@ class _TorreScreenState extends State<TorreScreen> {
         traficoAutomatico: !clase, // en clase el tráfico lo pone el instructor
         horaInicio: ahora.hour * 3600 + ahora.minute * 60 + ahora.second,
         idiomaPorAerolinea: idiomaPorAerolinea,
+        idioma: idioma,
       ));
       ordenLlegadas
         ..clear()
@@ -544,7 +546,7 @@ class _TorreScreenState extends State<TorreScreen> {
     final nuevas = m.tomarTransmisiones();
     if (nuevas.isEmpty) return;
     for (final t in nuevas) {
-      _anotar(_Linea(t.quien, t.texto, sistema: t.sistema, controlador: t.controlador), hablado: t.hablado);
+      _anotar(_Linea(t.quien, t.texto, sistema: t.sistema, controlador: t.controlador), hablado: t.hablado, ingles: t.ingles);
       voz.recibir(t, respuesta: respuesta);
     }
     while (registro.length > 200) {
@@ -655,18 +657,24 @@ class _TorreScreenState extends State<TorreScreen> {
               chip('Difícil', Dificultad.dificil, dificultad, (v) => dificultad = v),
             ]),
             const SizedBox(height: 16),
-            const _Titulo('Idiomas'),
-            SwitchListTile(
-              key: const Key('idiomaPorAerolinea'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Cada aerolínea en su idioma', style: TextStyle(color: Colors.white)),
-              subtitle: const Text(
-                'Inglés: JetBlue, American, Dominican, Delta, United, Spirit, Frontier y las de carga. Español: Avianca, Copa, Air Europa, República, Sky High e Iberia. '
-                'Hablarle a un avión en el otro idioma es falta (−50) y no cumple. Con la barra espaciadora el micrófono escucha en el idioma del avión que nombra (empieza en el del último que llamó). Shift + barra o el botón EN fuerzan inglés.',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
-              ),
-              value: idiomaPorAerolinea,
-              onChanged: (v) => setState(() => idiomaPorAerolinea = v),
+            const _Titulo('Idioma del ejercicio'),
+            Wrap(children: [
+              chip('Mixto', IdiomaPractica.mixto, idioma, (v) => idioma = v),
+              chip('Solo inglés', IdiomaPractica.ingles, idioma, (v) => idioma = v),
+              chip('Solo español', IdiomaPractica.espanol, idioma, (v) => idioma = v),
+            ]),
+            Text(
+              switch (idioma) {
+                IdiomaPractica.mixto => 'Cada aerolínea en su idioma. Inglés: JetBlue, American, Dominican, Delta, United, Spirit, Frontier y las de carga. '
+                    'Español: Avianca, Copa, Air Europa, República, Sky High e Iberia.',
+                IdiomaPractica.ingles => 'Todos los pilotos hablan inglés: la torre les habla en inglés.',
+                IdiomaPractica.espanol => 'Todos los pilotos hablan español: la torre les habla en español.',
+              },
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const Text(
+              'Hablarle a un avión en el otro idioma es falta (−50) y no cumple. Con la barra espaciadora el micrófono escucha en el idioma del avión que nombra (empieza en el del último que llamó). Shift + barra o el botón EN fuerzan inglés.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
             ),
             const SizedBox(height: 16),
             const _Titulo('Voz de los pilotos'),
