@@ -493,6 +493,10 @@ class MotorTorre {
   late int vientoDir;
   late int vientoVel;
 
+  /// QNH del turno en centésimas de pulgada (2990 a 3000 = 29.90 a 30.00).
+  late int qnh;
+  String get qnhTexto => (qnh / 100).toStringAsFixed(2);
+
   /// Barra de parada roja en el punto de espera delta. Encendida, nadie
   /// entra a la pista por delta; ordenarlo con ella encendida es falta.
   /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
@@ -654,9 +658,11 @@ class MotorTorre {
     vientoDir = ((base + _rnd.nextInt(5) * 10 - 20) % 360);
     if (vientoDir == 0) vientoDir = 360;
     vientoVel = 5 + _rnd.nextInt(9);
+    // Aparte de _rnd, para no cambiar el tráfico de las semillas de siempre.
+    qnh = 2990 + Random(config.semilla == 0 ? null : config.semilla * 31 + 7).nextInt(11);
     _etaLlegada = 5 + distEntrada / enUso.velAproximacion;
     _poblar();
-    _sistema('Turno iniciado. Pista en uso ${enUso.nombre}. Viento ${vientoDir.toString().padLeft(3, '0')}° a $vientoVel nudos.');
+    _sistema('Turno iniciado. Pista en uso ${enUso.nombre}. Viento ${vientoDir.toString().padLeft(3, '0')}° a $vientoVel nudos. QNH $qnhTexto.');
   }
 
   // ------------------------------------------------------------ utilidades
@@ -725,6 +731,16 @@ class MotorTorre {
   /// [en]: la colación en inglés, para las aerolíneas que operan en inglés.
   void _colacion(Avion a, String texto, [String? hablado, String? en]) {
     if (texto.startsWith('Negativo') || texto.startsWith('Hay un tránsito')) _negada = true;
+    // Si la torre le dio el QNH, el piloto lo colaciona tal como lo oyó.
+    final q = _ultimaOrden?.qnh;
+    if (q != null && !_negada && !_qnhColacionado) {
+      _qnhColacionado = true;
+      final cifras = '$q'.split('');
+      hablado = '${hablado ?? texto}, QNH ${cifras.map((c) => _cifrasEs[int.parse(c)]).join(' ')}';
+      texto = '$texto, QNH $q';
+      if (en != null) en = '$en, QNH ${cifras.map((c) => _cifrasIn[int.parse(c)]).join(' ')}';
+      if (q != qnh) _sistema('Ojo: dio QNH $q a ${_ind(a)}; el QNH del turno es $qnh.');
+    }
     _piloto(a, '$texto, ${_ind(a)}.', '${hablado ?? texto}, ${_indH(a)}.', en == null ? null : '$en, ${_ind(a)}.', true);
   }
 
@@ -2385,9 +2401,14 @@ class MotorTorre {
   /// Cada instrucción buena suma 1 punto (sin sonido). Además alimenta el
   /// aprendizaje de frases. [oido]: lo que oyó el micrófono, si la frase
   /// viene corregida por el intérprete (el idioma se juzga por lo oído).
+  bool _qnhColacionado = false;
+  static const _cifrasEs = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+  static const _cifrasIn = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'niner'];
+
   bool ejecutar(String texto, {String? oido}) {
     if (terminado) return false;
     _negada = false;
+    _qnhColacionado = false;
     _ultimaOrden = null;
     final ok = _ejecutar(texto, idiomaDe(oido ?? texto));
     final o = _ultimaOrden;

@@ -80,6 +80,7 @@ class FilaAvion {
 class FotoClase {
   final String pista, hora;
   final int puntos, faltas, vientoDir, vientoVel;
+  final int qnh; // centésimas de pulgada
   final bool pausa, terminado;
   final String motivoFin;
   final double tiempo;
@@ -96,6 +97,7 @@ class FotoClase {
     required this.faltas,
     required this.vientoDir,
     required this.vientoVel,
+    this.qnh = 2992,
     required this.pausa,
     required this.terminado,
     required this.motivoFin,
@@ -115,6 +117,7 @@ class FotoClase {
         faltas: m.faltas,
         vientoDir: m.vientoDir,
         vientoVel: m.vientoVel,
+        qnh: m.qnh,
         pausa: pausa,
         terminado: m.terminado,
         motivoFin: m.motivoFin,
@@ -152,6 +155,7 @@ class FotoClase {
         'puntos': puntos,
         'faltas': faltas,
         'viento': [vientoDir, vientoVel],
+        'qnh': qnh,
         'pausa': pausa,
         'fin': terminado,
         'motivo': motivoFin,
@@ -176,6 +180,7 @@ class FotoClase {
       faltas: (j['faltas'] as num?)?.toInt() ?? 0,
       vientoDir: (v[0] as num).toInt(),
       vientoVel: (v[1] as num).toInt(),
+      qnh: (j['qnh'] as num?)?.toInt() ?? 2992,
       pausa: j['pausa'] == true,
       terminado: j['fin'] == true,
       motivoFin: '${j['motivo'] ?? ''}',
@@ -232,6 +237,7 @@ class FotoClase {
     m.faltas = faltas;
     m.vientoDir = vientoDir;
     m.vientoVel = vientoVel;
+    m.qnh = qnh;
     m.posChoque = choque;
     m.barraDelta = barraDelta;
     m.rnav.mascara = rnav;

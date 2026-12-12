@@ -1231,4 +1231,58 @@ void main() {
       expect(b.sigueA, 'DWI537');
     });
   });
+
+  group('giro de 180 en foxtrot (inglés y español)', () {
+    final fft = aerolineaPorCodigo('FFT')!;
+    final cmp = aerolineaPorCodigo('CMP')!;
+    for (final frase in [
+      'frontier 188 make 180 degrees turn in foxtrot, vacate runway via delta to position L2',
+      'frontier 188 make 180 degress trun at foxtrop, vacate runway via delta to position lima 2',
+      'frontier one eight eight make one eighty degrees turn at fox trot vacate runway via delta to position lima two',
+    ]) {
+      test(frase, () {
+        final m = motor();
+        final a = m.crearLlegada(aerolinea: fft, puesto: 'L2', id: 'FFT188', distancia: 3000)!;
+        m.ejecutar('frontier 188 runway 18 cleared to land');
+        hasta(m, () => a.fase == Fase.enPista && a.sPista >= a.pista.sOrdenGiro);
+        expect(m.ejecutar(frase), isTrue);
+        expect(textos(m).last, startsWith('Turning 180 at foxtrot, vacating via delta, to position L-2'));
+        hasta(m, () => a.fase == Fase.estacionado, 1500);
+        expect(a.fase, Fase.estacionado);
+        expect(a.puesto, 'L2');
+      });
+    }
+    test('cmp242 efectúe giro de 180 grados en foxtrop abandone pista vía delta a posición l2', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: cmp, puesto: 'L2', id: 'CMP242', distancia: 3000)!;
+      m.ejecutar('copa 242 pista 18 autorizado a aterrizar');
+      hasta(m, () => a.fase == Fase.enPista && a.sPista >= a.pista.sOrdenGiro);
+      expect(m.ejecutar('cmp242 efectúe giro de 180 grados en foxtrop abandone pista vía delta a posición l2'), isTrue);
+      expect(textos(m).last, startsWith('Giro de 180 en foxtrot, abandono pista vía delta, a posición L-2'));
+      hasta(m, () => a.fase == Fase.estacionado, 1500);
+      expect(a.fase, Fase.estacionado);
+    });
+  });
+
+  group('QNH', () {
+    test('entre 29.90 y 30.00 y fijo con la semilla', () {
+      for (var i = 0; i < 40; i++) {
+        final m = motor();
+        expect(m.qnh, inInclusiveRange(2990, 3000));
+        expect(m.qnhTexto, matches(RegExp(r'^(29\.9\d|30\.00)$')));
+      }
+    });
+    test('el piloto colaciona el QNH dado', () {
+      final m = motor();
+      final a = m.crearLlegada(aerolinea: aerolineaPorCodigo('CMP')!, puesto: 'L2', id: 'CMP242', distancia: 3000)!;
+      expect(m.ejecutar('copa 242 pista 18 autorizado a aterrizar viento 170 grados 8 nudos QNH ${m.qnh}'), isTrue);
+      expect(textos(m).last, contains('QNH ${m.qnh}'));
+      expect(a.fase, isNot(Fase.estacionado));
+      final o = interpretar('frontier 188 runway 18 cleared to land QNH two niner niner five', ['FFT188']);
+      expect(o.qnh, 2995);
+      expect(o.indicativo, 'FFT188');
+      expect(o.tiene(Clave.aterrizar), isTrue);
+      expect(interpretar('copa 242 QNH 29.98 pista 18 autorizado a aterrizar', ['CMP242']).qnh, 2998);
+    });
+  });
 }
