@@ -6,7 +6,7 @@ name: Worker de Operaciones
 
 on:
   push:
-    branches: [main, claude/project-thread-yzc1dt, claude/project-thread-1jhlx6]
+    branches: [main, claude/project-thread-yzc1dt]
     paths:
       - 'servidor/operaciones/**'
       - '.github/workflows/worker.yml'
