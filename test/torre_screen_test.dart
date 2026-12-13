@@ -59,6 +59,13 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       await t.tap(find.byIcon(Icons.print).first);
       await t.pump(const Duration(milliseconds: 300));
+      // La hora no viene puesta: sin escribirla no imprime y dice un ejemplo.
+      expect(t.widget<TextField>(find.byKey(const Key('horaTira'))).controller!.text, isEmpty);
+      await t.tap(find.byKey(const Key('imprimir')));
+      await t.pump(const Duration(milliseconds: 100));
+      final aviso = t.widget<TextField>(find.byKey(const Key('horaTira'))).decoration!.errorText!;
+      final ejemplo = RegExp(r'\d{4}').firstMatch(aviso)!.group(0)!;
+      await t.enterText(find.byKey(const Key('horaTira')), ejemplo);
       await t.tap(find.byKey(const Key('imprimir')));
       await t.pump(const Duration(milliseconds: 300));
       expect(find.text('SALIDAS (1)'), findsOneWidget);

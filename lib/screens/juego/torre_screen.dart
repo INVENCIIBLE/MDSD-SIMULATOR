@@ -1378,12 +1378,15 @@ class _TorreScreenState extends State<TorreScreen> {
 
   // ------------------------------------------------------------------ tiras
 
-  /// Las tiras nuevas entran al final de su panel; las que se van, salen.
+  /// Las tiras nuevas entran en la primera casilla vacía desde la 4 (la 1
+  /// está abajo), para que se vean sin mover el tablero; las que se van, salen.
+  static const int casillaInicial = 3; // índice de la casilla 4
   void _sincronizarTiras(MotorTorre m) {
     final vivas = {for (final t in m.tiras) t.id: t};
     void poner(List<String?> casillas, String id) {
       if (casillas.contains(id)) return;
-      final i = casillas.indexOf(null);
+      var i = casillas.indexOf(null, casillaInicial);
+      if (i < 0) i = casillas.indexOf(null);
       i < 0 ? casillas.add(id) : casillas[i] = id;
     }
 
@@ -1428,10 +1431,7 @@ class _TorreScreenState extends State<TorreScreen> {
   Future<void> _imprimir(Tira t) async {
     final m = motor;
     if (m == null) return;
-    final sugerida = m.minutosReloj + 30;
-    final ctrl = TextEditingController(
-      text: '${((sugerida ~/ 60) % 24).toString().padLeft(2, '0')}${(sugerida % 60).toString().padLeft(2, '0')}',
-    );
+    final ctrl = TextEditingController(); // la hora se escribe a mano
     String? error;
     await showDialog<void>(
       context: context,
@@ -1457,7 +1457,7 @@ class _TorreScreenState extends State<TorreScreen> {
               autofocus: true,
               keyboardType: TextInputType.number,
               maxLength: 5,
-              decoration: InputDecoration(labelText: 'Hora (HHMM)', errorText: error, errorMaxLines: 3),
+              decoration: InputDecoration(labelText: 'Hora (HHMM)', hintText: 'HHMM', errorText: error, errorMaxLines: 3),
               onSubmitted: (_) => aceptar(),
             ),
           ]),
@@ -1590,7 +1590,7 @@ class _TorreScreenState extends State<TorreScreen> {
           constraints: const BoxConstraints(minHeight: 42),
           decoration: BoxDecoration(
             color: entrando.isNotEmpty ? const Color(0x3329B6F6) : null,
-            border: const Border(bottom: BorderSide(color: Colors.white10)),
+            border: const Border(top: BorderSide(color: Colors.white10)),
           ),
           child: Row(children: [
             SizedBox(width: 16, child: Text('${i + 1}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white24, fontSize: 10, fontFamily: 'monospace'))),
@@ -1605,6 +1605,7 @@ class _TorreScreenState extends State<TorreScreen> {
           thumbVisibility: true,
           child: ListView.builder(
             controller: ctrl,
+            reverse: true, // la casilla 1 abajo y el tablero empieza abajo
             padding: EdgeInsets.zero,
             itemCount: casillas.length,
             itemBuilder: (_, i) => casilla(casillas, i),
