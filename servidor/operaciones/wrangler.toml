@@ -4,4 +4,3 @@ name = "operaciones-mdsd"
 main = "dist/worker.js"
 compatibility_date = "2026-12-10"
 account_id = "51d9c195d1c3a577dfde97d3342d8e5b"
-workers_dev = true

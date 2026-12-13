@@ -30,8 +30,13 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: Desplegar en Cloudflare
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          workingDirectory: servidor/operaciones
-          command: deploy --keep-vars
+        # versions upload + versions deploy: el token solo puede tocar este
+        # Worker, no la configuración de workers.dev (que ya está encendida).
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npx --yes wrangler@4 versions upload --tag "${GITHUB_SHA::12}" | tee subida.txt
+          id=$(grep -oE 'Worker Version ID: [0-9a-f-]{36}' subida.txt | grep -oE '[0-9a-f-]{36}$')
+          test -n "$id"
+          npx --yes wrangler@4 versions deploy "$id@100%" --yes
