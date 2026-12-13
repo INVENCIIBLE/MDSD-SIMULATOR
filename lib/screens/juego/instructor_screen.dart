@@ -39,7 +39,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
   final _Cursores cursores = _Cursores();
   List<Map<String, dynamic>> gente = []; // quiénes están en la sala
   final _Lapiz lapiz = _Lapiz();
-  bool dejarMirar = false; // la sala aparece en «En línea ahora» para espectadores
+  bool dejarMirar = false; // sala pública: aparece en el menú de todos
 
   // Turno del estudiante
   FotoClase? foto;
@@ -96,7 +96,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
     if (invitado) {
       vestibuloEstado('mirando', nombre: widget.nombre);
     } else {
-      vestibuloEstado('instructor', nombre: widget.nombre, sala: codigo, espectadores: dejarMirar && codigo != null, pista: foto?.pista ?? pista);
+      vestibuloEstado('instructor',
+          nombre: widget.nombre, sala: codigo, espectadores: dejarMirar && codigo != null, libre: estado == 'esperando', pista: foto?.pista ?? pista);
     }
   }
 
@@ -150,6 +151,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
       detalle = d;
     });
     if (!invitado && e == 'conectado' && antes != 'conectado') _mandarConfig();
+    if (!invitado && e != antes) _publicarEstado(); // si espera estudiante o ya lo tiene
   }
 
   void _mandarConfig() => _enviar(jsonEncode({'t': 'config', 'pista': pista}));
@@ -241,6 +243,25 @@ class _InstructorScreenState extends State<InstructorScreen> {
           const SizedBox(height: 14),
           const _Titulo('Pista en uso'),
           Wrap(children: [chip('Pista 18', '18'), chip('Pista 36', '36')]),
+          const SizedBox(height: 18),
+          const _Titulo('Sala'),
+          SegmentedButton<bool>(
+            key: const Key('salaPublica'),
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, icon: Icon(Icons.lock_outline, size: 18), label: Text('Privada')),
+              ButtonSegment(value: true, icon: Icon(Icons.public, size: 18), label: Text('Pública')),
+            ],
+            selected: {dejarMirar},
+            onSelectionChanged: (s) => setState(() => dejarMirar = s.first),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              dejarMirar ? 'Aparece en el menú de todos: pueden entrar como estudiante o a mirar.' : 'Solo entra quien tenga el código.',
+              style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+            ),
+          ),
           const SizedBox(height: 18),
           const Text(
             'Al abrir la sala sale un código. El estudiante lo escribe en su menú, en «Clase con instructor», '
@@ -414,8 +435,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
             key: const Key('dejarMirar'),
             dense: true,
             contentPadding: EdgeInsets.zero,
-            title: const Text('Mostrar la sala en «En línea ahora»', style: TextStyle(color: Colors.white, fontSize: 13.5)),
-            subtitle: const Text('Cualquiera con el simulador abierto la ve en el menú y puede entrar a mirar sin el código.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+            title: const Text('Sala pública', style: TextStyle(color: Colors.white, fontSize: 13.5)),
+            subtitle: const Text('Aparece en el menú de todos.', style: TextStyle(color: Colors.white38, fontSize: 12)),
             value: dejarMirar,
             onChanged: (v) {
               setState(() => dejarMirar = v);

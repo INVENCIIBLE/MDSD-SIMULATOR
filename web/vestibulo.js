@@ -61,6 +61,7 @@
       nombre: String(info.nombre || '').slice(0, 24),
       sala: esp ? info.sala : null,
       espectadores: esp,
+      libre: esp && !!info.libre,
       pista: String(info.pista || '').slice(0, 4),
     };
   }

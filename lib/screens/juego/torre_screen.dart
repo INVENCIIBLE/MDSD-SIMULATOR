@@ -143,6 +143,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
   // Sala propia para que otros miren mi turno (practicando solo).
   bool permitirEspectadores = false;
+  bool? vistaAncha; // menú: null = según el ancho; true = computadora; false = celular
   bool salaPropia = false; // la sala en la que estoy es mía (claseCodigo)
   final _Lapiz lapiz = _Lapiz();
 
@@ -234,7 +235,11 @@ class _TorreScreenState extends State<TorreScreen> {
       if (s != null && s.isNotEmpty) ops.servidor = s;
       _textoServidor.text = ops.servidor;
       permitirEspectadores = p.getBool('espectadores') ?? false;
-      _textoNombre.text = p.getString('nombre') ?? _textoNombre.text;
+      final vista = p.getString('vistaMenu');
+      vistaAncha = vista == null ? null : vista == 'pc';
+      final guardado = p.getString('nombre') ?? '';
+      _textoNombre.text = guardado.isNotEmpty ? guardado : nombreAlAzar();
+      if (guardado.isEmpty) await p.setString('nombre', _textoNombre.text);
       if (mounted) setState(() {});
       _publicarEstado();
     } catch (_) {}
@@ -702,262 +707,452 @@ class _TorreScreenState extends State<TorreScreen> {
 
   // ------------------------------------------------------------------ menú
 
-  Widget _menu() {
-    Widget chip<T>(String t, T valor, T actual, void Function(T) alElegir) => Padding(
-          padding: const EdgeInsets.only(right: 8, bottom: 8),
-          child: ChoiceChip(label: Text(t), selected: valor == actual, onSelected: (_) => setState(() => alElegir(valor))),
-        );
-    final nombresVoz = voz.voces;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const SizedBox(height: 12),
-            const Text('Torre MDSD', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
-            const Text('Las Américas · control de aeródromo por voz', style: TextStyle(color: Colors.white70, fontSize: 15)),
-            const SizedBox(height: 22),
-            const _Titulo('Pista en uso'),
-            Wrap(children: [
-              chip('Pista 18', '18', pista, (v) => pista = v),
-              chip('Pista 36', '36', pista, (v) => pista = v),
-            ]),
-            Text(
-              pista == '18'
-                  ? 'Salidas por la calle A. Las llegadas pasan de D, giran 180 frente a F y abandonan por D o C.'
-                  : 'Salidas: punto de espera D, ruede a posición y mantenga vía delta (rodaje vía pista). La barra de parada roja de D arranca encendida: apáguela con BARRA D antes de que entren. Llegadas: tras cruzar delta, abandone vía C a la posición o fuera de rampa.',
-              style: const TextStyle(color: Colors.white54, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            const _Titulo('Dificultad'),
-            Wrap(children: [
-              chip('Fácil', Dificultad.facil, dificultad, (v) => dificultad = v),
-              chip('Normal', Dificultad.normal, dificultad, (v) => dificultad = v),
-              chip('Difícil', Dificultad.dificil, dificultad, (v) => dificultad = v),
-            ]),
-            const SizedBox(height: 16),
-            const _Titulo('Idioma del ejercicio'),
-            Wrap(children: [
-              chip('Mixto', IdiomaPractica.mixto, idioma, (v) => idioma = v),
-              chip('Solo inglés', IdiomaPractica.ingles, idioma, (v) => idioma = v),
-              chip('Solo español', IdiomaPractica.espanol, idioma, (v) => idioma = v),
-            ]),
-            Text(
-              switch (idioma) {
-                IdiomaPractica.mixto => 'Cada aerolínea en su idioma. Inglés: JetBlue, American, Dominican, Delta, United, Spirit, Frontier y las de carga. '
-                    'Español: Avianca, Copa, Air Europa, República, Sky High e Iberia.',
-                IdiomaPractica.ingles => 'Todos los pilotos hablan inglés: la torre les habla en inglés.',
-                IdiomaPractica.espanol => 'Todos los pilotos hablan español: la torre les habla en español.',
-              },
-              style: const TextStyle(color: Colors.white54, fontSize: 12),
-            ),
-            const Text(
-              'Hablarle a un avión en el otro idioma es falta (−50) y no cumple. Con la barra espaciadora el micrófono escucha en el idioma del avión que nombra (empieza en el del último que llamó). Shift + barra o el botón EN fuerzan inglés.',
-              style: TextStyle(color: Colors.white54, fontSize: 12),
-            ),
-            const SizedBox(height: 16),
-            const _Titulo('Voz de los pilotos'),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Pilotos con voz', style: TextStyle(color: Colors.white)),
-              value: voz.vocesActivas,
-              onChanged: (v) => setState(() => voz.vocesActivas = v),
-            ),
-            Row(children: [
-              Expanded(
-                child: DropdownButton<String>(
-                  isExpanded: true,
-                  dropdownColor: const Color(0xFF1B2A30),
-                  style: const TextStyle(color: Colors.white),
-                  value: voz.vozElegida?['name'],
-                  hint: Text(
-                    nombresVoz.isEmpty ? 'Buscando voces en español…' : 'Automática (una voz distinta por piloto)',
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                  items: [
-                    const DropdownMenuItem<String>(value: null, child: Text('Automática (una voz distinta por piloto)')),
-                    for (final v in nombresVoz)
-                      DropdownMenuItem<String>(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis)),
-                  ],
-                  onChanged: (n) => setState(() {
-                    voz.vozElegida = n == null ? null : nombresVoz.firstWhere((v) => v['name'] == n);
-                  }),
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton(onPressed: voz.probarVoz, child: const Text('Probar')),
-            ]),
-            if (kIsWeb)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'En la computadora use Chrome o Edge. Edge trae voces naturales en español, incluso dominicanas.',
-                  style: TextStyle(color: Colors.white54, fontSize: 13),
-                ),
-              ),
-            const SizedBox(height: 16),
-            const _Titulo('Micrófono'),
-            OutlinedButton.icon(
-              key: const Key('configMic'),
-              onPressed: _abrirMic,
-              icon: const Icon(Icons.mic),
-              label: const Text('Configurar y probar el micrófono'),
-            ),
-            const SizedBox(height: 16),
-            const _Titulo('Radio de Operaciones e intérprete de voz'),
-            Text(
-              ops.conHaiku
-                  ? 'Operaciones contesta con Claude Haiku por su servidor, y Haiku también arregla las frases de torre que el micrófono oye mal.'
-                  : 'Sin servidor: Operaciones contesta en modo de respaldo, con respuestas fijas (da la posición de cada vuelo).',
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            TextField(
-              key: const Key('servidorOps'),
-              controller: _textoServidor,
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-              decoration: const InputDecoration(
-                hintText: 'Dirección del servidor (https://…workers.dev), opcional',
-                hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
-                isDense: true,
-              ),
-              onChanged: _guardarServidor,
-            ),
-            const SizedBox(height: 18),
-            FilledButton(
-              key: const Key('empezar'),
-              onPressed: _empezar,
-              style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-              child: const Text('Empezar turno', style: TextStyle(fontSize: 18)),
-            ),
-            const SizedBox(height: 22),
-            _SeccionEnVivo(
-              permitir: permitirEspectadores,
-              alCambiar: (v) {
-                setState(() => permitirEspectadores = v);
-                _guardarPreferencia('espectadores', v);
-              },
-              alMirar: (p) => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: p.sala, nombre: _textoNombre.text.trim(), espectador: true),
-              )),
-            ),
-            const SizedBox(height: 22),
-            const _Titulo('Clase con instructor'),
-            const Text(
-              'El instructor maneja el ejercicio desde su computadora: pone aviones en final, decide quién pide salida, '
-              'asigna los puestos y llena o vacía las posiciones. Los dos se oyen siempre por el chat de voz; '
-              'solo cuando el estudiante mantiene ESPACIO le habla a las aeronaves. Pueden entrar más personas como invitados: '
-              've el mapa, hablan con todos y se ven los cursores. Usen audífonos.',
-              style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.35),
-            ),
-            const SizedBox(height: 10),
-            Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              OutlinedButton.icon(
-                key: const Key('soyInstructor'),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId, nombre: _textoNombre.text.trim()))),
-                icon: const Icon(Icons.school),
-                label: const Text('Soy el instructor'),
-              ),
-              SizedBox(
-                width: 150,
-                child: TextField(
-                  key: const Key('codigoClase'),
-                  controller: _textoCodigo,
-                  textCapitalization: TextCapitalization.characters,
-                  style: const TextStyle(color: Colors.white, fontSize: 18, letterSpacing: 3, fontWeight: FontWeight.w700),
-                  decoration: const InputDecoration(hintText: 'CÓDIGO', hintStyle: TextStyle(color: Colors.white38, letterSpacing: 2), isDense: true),
-                  onSubmitted: (_) => _unirClase(),
-                ),
-              ),
-              SizedBox(
-                width: 150,
-                child: TextField(
-                  key: const Key('nombreClase'),
-                  controller: _textoNombre,
-                  maxLength: 24,
-                  style: const TextStyle(color: Colors.white, fontSize: 15),
-                  decoration: const InputDecoration(hintText: 'Su nombre', hintStyle: TextStyle(color: Colors.white38), isDense: true, counterText: ''),
-                  onChanged: (v) {
-                    _guardarPreferencia('nombre', v.trim());
-                    _publicarEstado();
-                  },
-                ),
-              ),
-              FilledButton.tonalIcon(
-                key: const Key('entrarClase'),
-                onPressed: claseUniendo ? null : _unirClase,
-                icon: claseUniendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login),
-                label: Text(claseUniendo ? 'Conectando…' : 'Entrar como estudiante'),
-              ),
-              OutlinedButton.icon(
-                key: const Key('entrarInvitado'),
-                onPressed: () {
-                  final codigo = limpiarCodigo(_textoCodigo.text);
-                  if (codigo.length < 4) {
-                    _avisarMenu('Escriba el código que le dio el instructor.');
-                    return;
-                  }
-                  Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: codigo, nombre: _textoNombre.text.trim()),
-                  ));
-                },
-                icon: const Icon(Icons.visibility),
-                label: const Text('Entrar como invitado'),
-              ),
-            ]),
-            if (enClase && motor == null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text('Conectado a la clase $claseCodigo. Esperando que el instructor empiece…', style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 13)),
-              ),
-            const SizedBox(height: 18),
-            const Text(
-              'Cómo se juega: mantenga pulsada la barra espaciadora (o el botón TWR) para hablar como torre y suéltela al terminar: el micrófono escucha en el idioma del avión que nombra. Shift + barra (o el botón EN) fuerzan inglés. '
-              'Cada aerolínea habla su idioma: a JetBlue, American, Dominican, Delta y United en inglés; a Avianca, Copa, Air Europa, República y Sky High en español. '
-              'La posición de cada llegada se le pide a Operaciones con el botón OPS («posición Dominican 754»). Ejemplos: «JetBlue 1164, runway 18, cleared to land», '
-              '«Copa 242, efectúe giro de 180 en foxtrot, abandone pista vía delta a posición papa 15», '
-              '«Dominican 537, push back and start up approved», «Copa 2424, luego del tránsito por detrás, retroceso y encendido aprobado, pista 18», '
-              '«Avianca 119, ruede a punto de espera pista 18», '
-              '«American 119, confirm, do you have traffic on short final in sight runway 18?», «detrás del tránsito ruede a posición y mantenga», '
-              '«autorizado a despegar», «contacte salida $frecuenciaSalida». Puede llamar al avión por su signo OACI '
-              '(«charlie mike papa 242») o solo por el número. Cada instrucción buena suma 1 punto. '
-              'En el mapa puede mover los distintivos de llamada alrededor de cada avión. También puede escribir la orden.',
-              style: TextStyle(color: Colors.white60, fontSize: 13, height: 1.4),
-            ),
-            const SizedBox(height: 16),
-            const _Titulo('Aprendizaje de frases'),
-            Text(
-              'El simulador aprende de cómo usted habla: ${aprendizaje.total} palabras aprendidas, '
-              '${aprendizaje.noEntendidas.length} frases no entendidas guardadas.',
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            Wrap(spacing: 8, children: [
-              TextButton(
-                onPressed: aprendizaje.noEntendidas.isEmpty
-                    ? null
-                    : () {
-                        Clipboard.setData(ClipboardData(text: aprendizaje.noEntendidas.join('\n')));
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Frases copiadas. Péguelas en el chat para mejorar el simulador.')));
-                      },
-                child: const Text('Copiar frases no entendidas'),
-              ),
-              TextButton(
-                onPressed: aprendizaje.total + aprendizaje.noEntendidas.length == 0
-                    ? null
-                    : () => setState(() {
-                          aprendizaje.borrar();
-                          _guardarAprendizaje();
-                        }),
-                child: const Text('Borrar lo aprendido'),
-              ),
-            ]),
-            const SizedBox(height: 14),
-            const Text(
-              'Estos simuladores son con fines de ocio y no sustituyen los oficiales de ninguna institución.',
-              style: TextStyle(color: Colors.white38, fontSize: 12),
-            ),
-          ],
+  // ------------------------------------------------------------------ menú
+
+  static const _fondoTarjeta = Color(0xFF15242A);
+
+  Widget _tarjeta({required IconData icono, required String titulo, Widget? accion, required List<Widget> hijos}) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        decoration: BoxDecoration(
+          color: _fondoTarjeta,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white10),
         ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(icono, size: 18, color: Colors.white60),
+            const SizedBox(width: 8),
+            Expanded(child: Text(titulo, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600))),
+            ?accion,
+          ]),
+          if (hijos.isNotEmpty) const SizedBox(height: 12),
+          ...hijos,
+        ]),
+      );
+
+  Widget _segmentos<T>(String etiqueta, List<(String, T)> opciones, T actual, void Function(T) alElegir) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(etiqueta, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+          const SizedBox(height: 6),
+          SegmentedButton<T>(
+            showSelectedIcon: false,
+            segments: [for (final (t, v) in opciones) ButtonSegment<T>(value: v, label: Text(t))],
+            selected: {actual},
+            onSelectionChanged: (s) => setState(() => alElegir(s.first)),
+          ),
+        ]),
+      );
+
+  Widget _menu() {
+    return LayoutBuilder(builder: (context, c) {
+      final ancha = vistaAncha ?? c.maxWidth >= 900;
+      final titulo = const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Torre MDSD', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
+        Text('Las Américas · MDSD', style: TextStyle(color: Colors.white60, fontSize: 14)),
+      ]);
+      final nombre = ActionChip(
+        key: const Key('nombreUsuario'),
+        avatar: const Icon(Icons.person_outline, size: 18),
+        label: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 200),
+          child: Text(_textoNombre.text.isEmpty ? 'Su nombre' : _textoNombre.text, overflow: TextOverflow.ellipsis),
+        ),
+        tooltip: 'Cambiar su nombre',
+        onPressed: _cambiarNombre,
+      );
+      final selectorVista = SegmentedButton<bool>(
+        key: const Key('vistaMenu'),
+        showSelectedIcon: false,
+        segments: [
+          ButtonSegment(value: true, icon: const Icon(Icons.desktop_windows_outlined, size: 18), label: ancha ? const Text('Computadora') : null, tooltip: 'Vista de computadora'),
+          ButtonSegment(value: false, icon: const Icon(Icons.smartphone, size: 18), label: ancha ? const Text('Celular') : null, tooltip: 'Vista de celular'),
+        ],
+        selected: {ancha},
+        onSelectionChanged: (s) {
+          setState(() => vistaAncha = s.first);
+          _guardarPreferencia('vistaMenu', s.first ? 'pc' : 'movil');
+        },
+      );
+      final cabecera = ancha
+          ? Row(children: [Expanded(child: titulo), nombre, const SizedBox(width: 10), selectorVista])
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [Expanded(child: titulo), selectorVista]),
+              const SizedBox(height: 10),
+              nombre,
+            ]);
+
+      final turno = _tarjeta(icono: Icons.flight_takeoff, titulo: 'Nuevo turno', hijos: [
+        _segmentos('Pista en uso', [('18', '18'), ('36', '36')], pista, (v) => pista = v),
+        _segmentos('Dificultad', [('Fácil', Dificultad.facil), ('Normal', Dificultad.normal), ('Difícil', Dificultad.dificil)], dificultad, (v) => dificultad = v),
+        _segmentos('Idioma', [('Mixto', IdiomaPractica.mixto), ('Inglés', IdiomaPractica.ingles), ('Español', IdiomaPractica.espanol)], idioma, (v) => idioma = v),
+        const SizedBox(height: 4),
+        FilledButton(
+          key: const Key('empezar'),
+          onPressed: _empezar,
+          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 18)),
+          child: const Text('Empezar turno', style: TextStyle(fontSize: 18)),
+        ),
+        const SizedBox(height: 8),
+        Wrap(alignment: WrapAlignment.center, spacing: 4, children: [
+          TextButton.icon(key: const Key('comoSeJuega'), onPressed: _ayuda, icon: const Icon(Icons.help_outline, size: 18), label: const Text('Cómo se juega')),
+          TextButton.icon(onPressed: _frasesAprendidas, icon: const Icon(Icons.school_outlined, size: 18), label: Text('Frases aprendidas (${aprendizaje.total})')),
+        ]),
+      ]);
+
+      final nombresVoz = voz.voces;
+      final audio = _tarjeta(icono: Icons.tune, titulo: 'Audio', hijos: [
+        Row(children: [
+          const Expanded(child: Text('Voz de pilotos', style: TextStyle(color: Colors.white))),
+          Switch(value: voz.vocesActivas, onChanged: (v) => setState(() => voz.vocesActivas = v)),
+        ]),
+        Row(children: [
+          Expanded(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              underline: const SizedBox.shrink(),
+              dropdownColor: const Color(0xFF1B2A30),
+              style: const TextStyle(color: Colors.white70, fontSize: 14),
+              value: voz.vozElegida?['name'],
+              hint: Text(nombresVoz.isEmpty ? 'Buscando voces…' : 'Automática', style: const TextStyle(color: Colors.white70, fontSize: 14)),
+              items: [
+                const DropdownMenuItem<String>(value: null, child: Text('Automática')),
+                for (final v in nombresVoz)
+                  DropdownMenuItem<String>(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (n) => setState(() {
+                voz.vozElegida = n == null ? null : nombresVoz.firstWhere((v) => v['name'] == n);
+              }),
+            ),
+          ),
+          IconButton(onPressed: voz.probarVoz, icon: const Icon(Icons.volume_up_outlined), tooltip: 'Probar voz'),
+        ]),
+        const Divider(color: Colors.white10, height: 16),
+        Row(children: [
+          const Expanded(child: Text('Micrófono', style: TextStyle(color: Colors.white))),
+          OutlinedButton.icon(
+            key: const Key('configMic'),
+            onPressed: _abrirMic,
+            icon: const Icon(Icons.mic, size: 18),
+            label: const Text('Probar'),
+          ),
+        ]),
+      ]);
+
+      final conHaiku = ops.conHaiku;
+      final operaciones = _tarjeta(
+        icono: Icons.cell_tower,
+        titulo: 'Operaciones',
+        accion: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: (conHaiku ? const Color(0xFF2E7D32) : const Color(0xFF8D6E63)).withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(conHaiku ? 'Haiku conectado' : 'Respaldo', style: TextStyle(color: conHaiku ? const Color(0xFFA5D6A7) : const Color(0xFFD7CCC8), fontSize: 12)),
+          ),
+          IconButton(key: const Key('configOps'), onPressed: _configurarOps, icon: const Icon(Icons.settings_outlined, size: 20), tooltip: 'Servidor de Operaciones'),
+        ]),
+        hijos: const [],
+      );
+
+      final clase = _tarjeta(icono: Icons.school, titulo: 'Clase con instructor', hijos: [
+        Row(children: [
+          Expanded(
+            child: TextField(
+              key: const Key('codigoClase'),
+              controller: _textoCodigo,
+              textCapitalization: TextCapitalization.characters,
+              style: const TextStyle(color: Colors.white, fontSize: 16, letterSpacing: 3, fontWeight: FontWeight.w700),
+              decoration: const InputDecoration(hintText: 'CÓDIGO', hintStyle: TextStyle(color: Colors.white38, letterSpacing: 2), isDense: true),
+              onSubmitted: (_) => _unirClase(),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.tonalIcon(
+            key: const Key('entrarClase'),
+            onPressed: claseUniendo ? null : _unirClase,
+            icon: claseUniendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login, size: 18),
+            label: Text(claseUniendo ? 'Conectando…' : 'Entrar'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('entrarInvitado'),
+            onPressed: () {
+              final codigo = limpiarCodigo(_textoCodigo.text);
+              if (codigo.length < 4) {
+                _avisarMenu('Escriba el código que le dio el instructor.');
+                return;
+              }
+              Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: codigo, nombre: _textoNombre.text.trim()),
+              ));
+            },
+            icon: const Icon(Icons.visibility, size: 18),
+            label: const Text('Invitado'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('soyInstructor'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId, nombre: _textoNombre.text.trim()))),
+            icon: const Icon(Icons.co_present_outlined, size: 18),
+            label: const Text('Soy instructor'),
+          ),
+        ]),
+        if (enClase && motor == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text('Conectado a $claseCodigo. Esperando al instructor…', style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 13)),
+          ),
+      ]);
+
+      final publicas = ValueListenableBuilder<Vestibulo>(
+        valueListenable: vestibulo,
+        builder: (context, v, _) {
+          final clases = v.clasesPublicas;
+          return _tarjeta(icono: Icons.public, titulo: 'Clases públicas', hijos: [
+            if (!salaDisponible)
+              const Text('Solo en la página web (Chrome o Edge).', style: TextStyle(color: Colors.white54, fontSize: 13))
+            else if (clases.isEmpty)
+              const Text('No hay clases públicas ahora.', key: Key('sinClasesPublicas'), style: TextStyle(color: Colors.white54, fontSize: 13))
+            else
+              for (final p in clases)
+                Padding(
+                  key: Key('clase_${p.sala}'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(children: [
+                    const Icon(Icons.co_present_outlined, size: 20, color: Colors.white60),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(p.nombre.isEmpty ? 'Instructor' : p.nombre, style: const TextStyle(color: Colors.white), overflow: TextOverflow.ellipsis),
+                        Text(
+                          '${p.pista.isNotEmpty ? 'Pista ${p.pista} · ' : ''}${p.libre ? 'Busca estudiante' : 'Con estudiante'}',
+                          style: TextStyle(color: p.libre ? const Color(0xFFA5D6A7) : Colors.white54, fontSize: 12),
+                        ),
+                      ]),
+                    ),
+                    if (p.libre)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: FilledButton.tonal(
+                          onPressed: claseUniendo
+                              ? null
+                              : () {
+                                  _textoCodigo.text = p.sala!;
+                                  _unirClase();
+                                },
+                          child: const Text('Unirse'),
+                        ),
+                      ),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: p.sala, nombre: _textoNombre.text.trim(), espectador: true),
+                      )),
+                      child: const Text('Mirar'),
+                    ),
+                  ]),
+                ),
+          ]);
+        },
+      );
+
+      final enVivo = _tarjeta(icono: Icons.podcasts, titulo: 'En vivo', hijos: [
+        _SeccionEnVivo(
+          permitir: permitirEspectadores,
+          alCambiar: (v) {
+            setState(() => permitirEspectadores = v);
+            _guardarPreferencia('espectadores', v);
+          },
+          alMirar: (p) => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: p.sala, nombre: _textoNombre.text.trim(), espectador: true),
+          )),
+        ),
+      ]);
+
+      const pie = Text(
+        'Simulador de ocio. No sustituye los oficiales de ninguna institución.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: Colors.white30, fontSize: 11),
+      );
+      const sep = SizedBox(height: 12);
+
+      if (!ancha) {
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
+              children: [cabecera, const SizedBox(height: 18), turno, sep, publicas, sep, clase, sep, audio, sep, operaciones, sep, enVivo, const SizedBox(height: 16), pie],
+            ),
+          ),
+        );
+      }
+      return SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1040),
+            child: Column(children: [
+              cabecera,
+              const SizedBox(height: 22),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(flex: 11, child: Column(children: [turno, sep, publicas])),
+                const SizedBox(width: 16),
+                Expanded(flex: 10, child: Column(children: [clase, sep, audio, sep, operaciones, sep, enVivo])),
+              ]),
+              const SizedBox(height: 20),
+              pie,
+            ]),
+          ),
+        ),
+      );
+    });
+  }
+
+  void _ayuda() {
+    const estilo = TextStyle(color: Colors.white70, fontSize: 14, height: 1.45);
+    Widget seccion(String t, String cuerpo) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text(cuerpo, style: estilo),
+          ]),
+        );
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cómo se juega'),
+        content: SizedBox(
+          width: 620,
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              seccion('Hablar',
+                  'Mantenga la barra espaciadora (o el botón TWR) para hablar como torre y suéltela al terminar. El micrófono escucha en el idioma del avión que nombra. Shift + barra (o el botón EN) fuerzan inglés. También puede escribir la orden.'),
+              seccion('Pista 18', 'Salidas por la calle A. Las llegadas pasan de D, giran 180 frente a F y abandonan por D o C.'),
+              seccion('Pista 36',
+                  'Salidas: punto de espera D, ruede a posición y mantenga vía delta (rodaje vía pista). La barra de parada roja de D arranca encendida: apáguela con BARRA D antes de que entren. Llegadas: tras cruzar delta, abandone vía C a la posición o fuera de rampa.'),
+              seccion('Idioma',
+                  'Mixto: cada aerolínea en su idioma. Inglés: JetBlue, American, Dominican, Delta, United, Spirit, Frontier y las de carga. Español: Avianca, Copa, Air Europa, República, Sky High e Iberia. Hablarle a un avión en el otro idioma es falta (−50) y no cumple.'),
+              seccion('Operaciones',
+                  'La posición de cada llegada se le pide a Operaciones con el botón OPS («posición Dominican 754»). Con servidor contesta Claude Haiku, que también arregla las frases que el micrófono oye mal; sin servidor responde en modo de respaldo.'),
+              seccion('Frases de ejemplo',
+                  '«JetBlue 1164, runway 18, cleared to land»\n«Copa 242, efectúe giro de 180 en foxtrot, abandone pista vía delta a posición papa 15»\n«Dominican 537, push back and start up approved»\n«Copa 2424, luego del tránsito por detrás, retroceso y encendido aprobado, pista 18»\n«Avianca 119, ruede a punto de espera pista 18»\n«detrás del tránsito ruede a posición y mantenga»\n«autorizado a despegar», «contacte salida $frecuenciaSalida»\nPuede llamar al avión por su signo OACI («charlie mike papa 242») o solo por el número.'),
+              seccion('Puntos', 'Cada instrucción buena suma 1 punto. Un choque termina el turno. En el mapa puede mover los distintivos alrededor de cada avión.'),
+              seccion('Clase con instructor',
+                  'El instructor maneja el ejercicio desde su computadora: pone aviones en final, decide quién pide salida, asigna los puestos y llena o vacía las posiciones. Se oyen siempre por el chat de voz; solo con ESPACIO el estudiante le habla a las aeronaves. Los invitados ven el mapa y hablan con todos. Usen audífonos.'),
+              if (kIsWeb) seccion('Navegador', 'Use Chrome o Edge en la computadora. Edge trae voces naturales en español, incluso dominicanas.'),
+            ]),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))],
+      ),
+    );
+  }
+
+  void _frasesAprendidas() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Frases aprendidas'),
+        content: Text(
+          '${aprendizaje.total} palabras aprendidas.\n${aprendizaje.noEntendidas.length} frases no entendidas guardadas.',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: aprendizaje.total + aprendizaje.noEntendidas.length == 0
+                ? null
+                : () {
+                    setState(() {
+                      aprendizaje.borrar();
+                      _guardarAprendizaje();
+                    });
+                    Navigator.pop(ctx);
+                  },
+            child: const Text('Borrar lo aprendido'),
+          ),
+          TextButton(
+            onPressed: aprendizaje.noEntendidas.isEmpty
+                ? null
+                : () {
+                    Clipboard.setData(ClipboardData(text: aprendizaje.noEntendidas.join('\n')));
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Frases copiadas. Péguelas en el chat para mejorar el simulador.')));
+                  },
+            child: const Text('Copiar no entendidas'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar')),
+        ],
+      ),
+    );
+  }
+
+  void _cambiarNombre() {
+    final campo = TextEditingController(text: _textoNombre.text);
+    void guardar(BuildContext ctx) {
+      final n = campo.text.trim();
+      setState(() => _textoNombre.text = n.isEmpty ? nombreAlAzar() : n);
+      _guardarPreferencia('nombre', _textoNombre.text);
+      _publicarEstado();
+      Navigator.pop(ctx);
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Su nombre'),
+        content: SizedBox(
+          width: 360,
+          child: TextField(
+            key: const Key('nombreClase'),
+            controller: campo,
+            autofocus: true,
+            maxLength: 24,
+            style: const TextStyle(color: Colors.white, fontSize: 16),
+            decoration: InputDecoration(
+              hintText: 'Su nombre',
+              hintStyle: const TextStyle(color: Colors.white38),
+              suffixIcon: IconButton(
+                tooltip: 'Otro al azar',
+                icon: const Icon(Icons.casino_outlined),
+                onPressed: () => campo.text = nombreAlAzar(),
+              ),
+            ),
+            onSubmitted: (_) => guardar(ctx),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(key: const Key('guardarNombre'), onPressed: () => guardar(ctx), child: const Text('Guardar')),
+        ],
+      ),
+    );
+  }
+
+  void _configurarOps() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Servidor de Operaciones'),
+        content: SizedBox(
+          width: 460,
+          child: TextField(
+            key: const Key('servidorOps'),
+            controller: _textoServidor,
+            autofocus: true,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            decoration: const InputDecoration(hintText: 'https://…workers.dev', hintStyle: TextStyle(color: Colors.white38)),
+            onChanged: (v) {
+              _guardarServidor(v);
+              setState(() {});
+            },
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Listo'))],
       ),
     );
   }
@@ -2251,7 +2446,8 @@ class _MapaPainter extends CustomPainter {
     for (final p in [...mdsdPuestosCarga, ...mdsdPuestosTerminal]) {
       final o = pt(g.nodos['P_$p']!);
       c.drawCircle(o, max(2, 5 * k), Paint()..color = const Color(0xFF90A4AE));
-      if (k > 0.33) {
+      // Los ocupados se rotulan después, encima del avión.
+      if (k > 0.33 && !ocupados.contains(p)) {
         _texto(c, p, o + Offset(0, -max(7.0, 12 * k)), color: const Color(0xFFB0BEC5), tam: 8.5, peso: FontWeight.w500);
       }
     }
@@ -2300,6 +2496,15 @@ class _MapaPainter extends CustomPainter {
       var et = a.etiqueta;
       if (a.fase == Fase.enFinal && fuera) et = '$et  ${(a.distFinal / nm).toStringAsFixed(1)} NM';
       if (!a.residente) pendientes.add((a, o, escala, et));
+    }
+
+    // Nombre de los puestos ocupados, encima del avión y con fondo para que se lea.
+    if (k > 0.33) {
+      for (final p in ocupados) {
+        final n = g.nodos['P_$p'];
+        if (n == null) continue;
+        _texto(c, p, pt(n) + Offset(0, -max(7.0, 12 * k)), color: const Color(0xFFECEFF1), tam: 8.5, peso: FontWeight.w600, fondo: true, colorFondo: const Color(0xCC263238));
+      }
     }
 
     // Distintivos: una línea sale del avión y al final va el distintivo. Los

@@ -96,9 +96,9 @@ void vestibuloIniciar() {
 
 /// Mi estado en el vestíbulo: 'menu', 'practicando', 'instructor' o 'mirando'.
 /// [sala] solo se publica si [espectadores] es true.
-void vestibuloEstado(String estado, {String nombre = '', String? sala, bool espectadores = false, String pista = ''}) {
+void vestibuloEstado(String estado, {String nombre = '', String? sala, bool espectadores = false, bool libre = false, String pista = ''}) {
   _vestibulo?.callMethod<JSAny?>(
     'estado'.toJS,
-    jsonEncode({'estado': estado, 'nombre': nombre, 'sala': sala, 'espectadores': espectadores && sala != null, 'pista': pista}).toJS,
+    jsonEncode({'estado': estado, 'nombre': nombre, 'sala': sala, 'espectadores': espectadores && sala != null, 'libre': libre, 'pista': pista}).toJS,
   );
 }

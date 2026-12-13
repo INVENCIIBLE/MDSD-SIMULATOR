@@ -303,3 +303,13 @@ String? aplicarOrden(MotorTorre m, Map<String, dynamic> o) {
   }
   return null;
 }
+
+/// Nombre de usuario al azar («Halcón 427»), para quien no ha escrito uno.
+String nombreAlAzar([Random? rnd]) {
+  const aves = [
+    'Halcón', 'Cóndor', 'Águila', 'Gavilán', 'Colibrí', 'Tucán', 'Pelícano', 'Albatros',
+    'Flamenco', 'Cotorra', 'Guaraguao', 'Golondrina', 'Búho', 'Garza', 'Gaviota', 'Cigua',
+  ];
+  final r = rnd ?? Random();
+  return '${aves[r.nextInt(aves.length)]} ${100 + r.nextInt(900)}';
+}

@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:mdsd_simulator/juego/torre/mdsd_datos.dart';
 import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
 import 'package:mdsd_simulator/juego/torre/operaciones.dart';
 import 'package:mdsd_simulator/screens/juego/torre_screen.dart';
+import 'package:mdsd_simulator/services/sala/sala_tipos.dart';
 
 MotorTorre turnoClase() => MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, pistaEnUso: '18', semilla: 3, traficoAutomatico: false));
 
@@ -168,10 +170,10 @@ void main() {
     TorreScreen.sonidosActivos = false;
     TorreScreen.servidorOps = '';
     await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    expect(find.byKey(const Key('nombreUsuario')), findsOneWidget);
     await t.scrollUntilVisible(find.byKey(const Key('entrarInvitado')), 200, scrollable: find.byType(Scrollable).first);
     expect(find.byKey(const Key('entrarClase')), findsOneWidget);
     expect(find.byKey(const Key('entrarInvitado')), findsOneWidget);
-    expect(find.byKey(const Key('nombreClase')), findsOneWidget);
     await t.ensureVisible(find.byKey(const Key('entrarClase')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('entrarClase')));
@@ -182,7 +184,42 @@ void main() {
     await t.tap(find.byKey(const Key('soyInstructor')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('abrirSala')), findsOneWidget);
+    expect(find.byKey(const Key('salaPublica')), findsOneWidget);
+    expect(find.text('Solo entra quien tenga el código.'), findsOneWidget);
+    await t.tap(find.text('Pública'));
+    await t.pump();
+    expect(find.textContaining('Aparece en el menú de todos'), findsOneWidget);
     expect(find.textContaining('solo funciona en la página web'), findsOneWidget);
+  });
+
+  testWidgets('nombre de usuario: se cambia desde el menú', (t) async {
+    TorreScreen.sonidosActivos = false;
+    TorreScreen.servidorOps = '';
+    await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('nombreUsuario')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('nombreClase')), 'Torre Ana');
+    await t.tap(find.byKey(const Key('guardarNombre')));
+    await t.pumpAndSettle();
+    expect(find.text('Torre Ana'), findsOneWidget);
+  });
+
+  test('nombre al azar: ave y número', () {
+    for (var i = 0; i < 20; i++) {
+      expect(nombreAlAzar(Random(i)), matches(RegExp(r'^\S+ \d{3}$')));
+    }
+  });
+
+  test('vestíbulo: clases públicas aparte de los turnos que dejan mirar', () {
+    final v = Vestibulo([
+      EnLinea.deJson({'id': 'a', 'nombre': 'Profe', 'estado': 'instructor', 'sala': 'ABCDE', 'espectadores': true, 'libre': true, 'pista': '18'}),
+      EnLinea.deJson({'id': 'b', 'nombre': 'Luis', 'estado': 'practicando', 'sala': 'FGHJK', 'espectadores': true, 'pista': '36'}),
+      EnLinea.deJson({'id': 'c', 'nombre': 'Privada', 'estado': 'instructor', 'sala': 'MNPQR', 'espectadores': false}),
+    ]);
+    expect(v.clasesPublicas.map((p) => p.sala), ['ABCDE']);
+    expect(v.clasesPublicas.single.libre, isTrue);
+    expect(v.salasAbiertas.map((p) => p.sala), ['FGHJK']);
   });
 
   testWidgets('diagnóstico de voz: dice qué falla, persona por persona', (t) async {

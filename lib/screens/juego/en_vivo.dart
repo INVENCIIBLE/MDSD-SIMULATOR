@@ -19,7 +19,6 @@ class _SeccionEnVivo extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _Titulo('En línea ahora'),
             if (!salaDisponible)
               const Text('Solo en la página web (Chrome o Edge).', style: TextStyle(color: Colors.white54, fontSize: 13))
             else if (v.gente.isEmpty)
@@ -42,7 +41,7 @@ class _SeccionEnVivo extends StatelessWidget {
                       style: const TextStyle(color: Colors.white),
                     ),
                     TextSpan(
-                      text: '  ·  ${v.gente.length} con el simulador abierto (contándolo a usted)',
+                      text: '  ·  ${v.gente.length} en línea',
                       style: const TextStyle(color: Colors.white54, fontSize: 13),
                     ),
                   ],
@@ -52,11 +51,6 @@ class _SeccionEnVivo extends StatelessWidget {
               key: const Key('permitirEspectadores'),
               contentPadding: EdgeInsets.zero,
               title: const Text('Dejar que otros miren mi turno', style: TextStyle(color: Colors.white)),
-              subtitle: const Text(
-                'Al empezar el turno aparece aquí con su nombre y otros pueden entrar como espectadores: ven el mapa, la frecuencia y su cursor. '
-                'Su micrófono del chat arranca apagado.',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
-              ),
               value: permitir,
               onChanged: salaDisponible ? alCambiar : null,
             ),

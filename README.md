@@ -150,3 +150,21 @@ Cartas: AD 2-15 Plano de aeródromo (efectiva 04 SEP 25, AIRAC 6-25) y AD 2-17 P
 ## Pendiente
 
 Modo especial con mareos, calle cerrada, aeropuerto lleno, ranking y registro de frases en Supabase, multijugador instructor/instruido (falta `instantanea()`), generador de miles de frases y posiciones fijas por aerolínea.
+
+### Bloqueo con puesto ocupado (por revisar)
+
+Con el aeropuerto lleno, la llegada recibe un puesto que aún ocupa un estacionado (`_puestoPorLiberar`). Si se la manda a ese puesto, se detiene en silencio pegada a la entrada (en `_avanzar`, «Posición ocupada»). Ahí queda detrás del puesto y de los vecinos, y se traban todos:
+
+- El estacionado no puede retroceder porque tiene la llegada detrás (aprobarlo es falta).
+- Un vecino con «luego del tránsito retroceso» espera para siempre, porque la llegada nunca termina de pasar.
+- En difícil, con 4 salidas activas (`maxSalidas`), el estacionado ni siquiera llama.
+
+Visto en juego: DWI1014 hacia P-16 (ocupado por JBU1423) con AAL2693 en P-15 esperando el tránsito.
+
+Posible arreglo:
+
+- Que la llegada espere antes de la zona de retroceso del puesto ocupado.
+- Que el piloto avise: «posición P-16 ocupada, mantenemos».
+- Que el ocupante pida salir aunque se haya llegado al límite de salidas.
+
+Falta decidir si la regla es intencional.

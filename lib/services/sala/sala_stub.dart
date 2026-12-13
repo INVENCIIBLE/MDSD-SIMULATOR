@@ -21,4 +21,4 @@ void salaActivarSonido() {}
 
 final ValueNotifier<Vestibulo> vestibulo = ValueNotifier(const Vestibulo([]));
 void vestibuloIniciar() {}
-void vestibuloEstado(String estado, {String nombre = '', String? sala, bool espectadores = false, String pista = ''}) {}
+void vestibuloEstado(String estado, {String nombre = '', String? sala, bool espectadores = false, bool libre = false, String pista = ''}) {}
