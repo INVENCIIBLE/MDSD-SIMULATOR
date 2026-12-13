@@ -27,6 +27,27 @@ part 'dibujo.dart';
 part 'en_vivo.dart';
 part 'instructor_screen.dart';
 
+/// Casilla (índice, 0 = la 1 de abajo) donde entra una tira de salida recién
+/// impresa: justo encima de la última tira. Con el tablero vacío, la 4. Si la
+/// última está en la 10 (o más arriba), la vacía más cercana entre la 1 y la
+/// 10, primero hacia abajo. Con las 10 llenas, la primera vacía por encima.
+int casillaParaSalida(List<String?> casillas, {int inicial = 3, int tope = 10}) {
+  final ultima = casillas.lastIndexWhere((c) => c != null);
+  if (ultima < 0) return inicial < casillas.length ? inicial : casillas.length;
+  final encima = ultima + 1;
+  if (encima < tope && encima < casillas.length && casillas[encima] == null) return encima;
+  // Primero dentro de las 10 casillas, la más cercana a la última.
+  final dentro = min(tope, casillas.length);
+  for (var d = 1; d <= dentro; d++) {
+    final abajo = min(ultima, dentro) - d, arriba = ultima + d;
+    if (abajo >= 0 && casillas[abajo] == null) return abajo;
+    if (arriba < dentro && casillas[arriba] == null) return arriba;
+  }
+  // Las 10 llenas: la primera vacía por encima.
+  final i = casillas.indexOf(null, dentro);
+  return i < 0 ? casillas.length : i;
+}
+
 class TorreScreen extends StatefulWidget {
   const TorreScreen({super.key});
 
@@ -1397,7 +1418,10 @@ class _TorreScreenState extends State<TorreScreen> {
     }
     for (final t in m.tiras) {
       if (t.esLlegada) poner(ordenLlegadas, t.id);
-      if (!t.esLlegada && t.impresa) poner(ordenSalidas, t.id);
+      if (!t.esLlegada && t.impresa && !ordenSalidas.contains(t.id)) {
+        final i = casillaParaSalida(ordenSalidas);
+        i < ordenSalidas.length ? ordenSalidas[i] = t.id : ordenSalidas.add(t.id);
+      }
     }
     for (final casillas in [ordenLlegadas, ordenSalidas]) {
       // Siempre queda al menos una casilla vacía al final para poder mover.

@@ -116,4 +116,19 @@ void main() {
     expect(find.text('Torre MDSD'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  test('tira de salida impresa: encima de la última, o la vacía más cercana', () {
+    List<String?> tablero(Map<int, String> ocupadas) => [for (var i = 0; i < 11; i++) ocupadas[i + 1]];
+    // Vacío: casilla 4.
+    expect(casillaParaSalida(tablero({})) + 1, 4);
+    // Encima de la última.
+    expect(casillaParaSalida(tablero({4: 'A', 5: 'B'})) + 1, 6);
+    expect(casillaParaSalida(tablero({1: 'A'})) + 1, 2);
+    expect(casillaParaSalida(tablero({2: 'A', 7: 'B'})) + 1, 8);
+    // La última en la 10: la vacía más cercana (hacia abajo primero).
+    expect(casillaParaSalida(tablero({8: 'A', 10: 'B'})) + 1, 9);
+    expect(casillaParaSalida(tablero({3: 'A', 8: 'B', 9: 'C', 10: 'D'})) + 1, 7);
+    // Todas de la 1 a la 10 ocupadas: la 11.
+    expect(casillaParaSalida(tablero({for (var i = 1; i <= 10; i++) i: 'T$i'})) + 1, 11);
+  });
 }
