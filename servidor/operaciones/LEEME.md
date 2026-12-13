@@ -29,3 +29,7 @@ Si el Worker se desplegó antes de que existiera `/interpretar`, hay que volver 
 ## Costo
 
 Cada consulta usa unos cientos de tokens de Claude Haiku: fracciones de centavo. El límite de gasto mensual de la consola de Anthropic es el tope real.
+
+## Despliegue automático
+
+Cada push a la rama publicada que cambie `servidor/operaciones/` despliega el Worker solo (`.github/workflows/worker.yml`, con `wrangler.toml`). Ya no hace falta pegar `dist/worker.js` a mano. Necesita el secreto del repo `CLOUDFLARE_API_TOKEN`: un token de Cloudflare creado en el Worker, en Settings > Builds > «API token for external CI/CD». La clave `ANTHROPIC_API_KEY` sigue guardada en Cloudflare y el despliegue no la borra.
