@@ -1,0 +1,37 @@
+# Despliega el Worker de Operaciones (intérprete con Haiku) en Cloudflare
+# cada vez que cambia servidor/operaciones en la rama publicada.
+# Necesita el secreto del repo CLOUDFLARE_API_TOKEN (token de Cloudflare que
+# solo puede desplegar este Worker). La clave de Anthropic sigue en Cloudflare.
+name: Worker de Operaciones
+
+on:
+  push:
+    branches: [main, claude/project-thread-yzc1dt]
+    paths:
+      - 'servidor/operaciones/**'
+      - '.github/workflows/worker.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: worker-operaciones
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: servidor/operaciones
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - name: Desplegar en Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: servidor/operaciones
+          command: deploy --keep-vars
