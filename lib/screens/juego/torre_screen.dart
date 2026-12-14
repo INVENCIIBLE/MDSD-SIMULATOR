@@ -116,6 +116,7 @@ const Map<Clave, String> _nombreClave = {
   Clave.puntoEspera: 'punto de espera', Clave.mantener: 'mantener', Clave.finalCorta: 'final', Clave.abandonar: 'abandonar pista',
   Clave.idaAlAire: 'ida al aire', Clave.contacte: 'contactar salida', Clave.cruce: 'cruzar', Clave.mantengaFuera: 'mantener fuera',
   Clave.backtrack: 'backtrack', Clave.porPista: 'por la pista', Clave.giro180: 'giro de 180', Clave.expedite: 'expedite',
+  Clave.listoDespegue: 'listo para despegue',
 };
 
 class _Linea {
