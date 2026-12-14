@@ -392,6 +392,8 @@ const List<List<String>> _uniones = [
   ['go round', 'frustrada'], ['go arround', 'frustrada'], ['goes around', 'frustrada'], ['go aroun', 'frustrada'],
   ['push back from', 'retrocedido desde'], ['pushed back from', 'retrocedido desde'], ['pushed back', 'retrocedido'],
   ['retro seso', 'retroceso'], ['retro ceso', 'retroceso'], ['retro ceso', 'retroceso'], ['retro seco', 'retroceso'],
+  // «long/short push back» = retroceso largo/corto.
+  ['long push back', 'retroceso largo'], ['short push back', 'retroceso corto'], ['long pushback', 'retroceso largo'], ['short pushback', 'retroceso corto'],
   ['push back', 'retroceso'], ['pus bac', 'retroceso'], ['pusbac', 'retroceso'], ['puch back', 'retroceso'],
   ['start up', 'encendido'], ['puesta en marcha', 'encendido'],
   ['ida al aire', 'frustrada'], ['ida al ire', 'frustrada'], ['vida al aire', 'frustrada'], ['idea al aire', 'frustrada'], ['haga motor y al aire', 'frustrada'], ['motor y al aire', 'frustrada'],
@@ -1052,4 +1054,14 @@ String habladoIngles(String texto) {
 String indicativoEscrito(String id) {
   final a = aerolineaPorCodigo(id.substring(0, 3));
   return '${a?.nombre ?? id.substring(0, 3)} ${id.substring(3)}';
+}
+
+/// true si la frase que arregló el intérprete pregunta «¿tiene el tránsito a
+/// la vista?» y el controlador no dijo nada de eso: «confirm ready for
+/// departure? traffic 10 miles final» o una autorización de despegue no son
+/// esa pregunta, aunque mencionen el tránsito en final.
+bool inventaVista(String oido, String corregida) {
+  final o = ' ${normalizar(oido)} ';
+  final dijo = o.contains('vista') || o.contains('sight') || o.contains(' site') || o.contains('visual') || o.contains(' ve ');
+  return !dijo && interpretar(corregida, const <String>[]).tiene(Clave.vista);
 }
