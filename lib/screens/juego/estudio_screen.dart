@@ -126,6 +126,7 @@ class _EstudioScreenState extends State<EstudioScreen> {
               Expanded(child: Text('Nota de la guía: ${p.nota}', style: const TextStyle(color: Color(0xFF90CAF9), fontSize: 13))),
             ]),
           ),
+        if (p.cita != null) _cita(p.cita!),
         const SizedBox(height: 16),
         FilledButton(
           key: const Key('estudioSiguiente'),
@@ -136,6 +137,33 @@ class _EstudioScreenState extends State<EstudioScreen> {
       ],
     ]);
   }
+
+  /// La definición del reglamento, citada tal cual, con su fuente y página.
+  Widget _cita(CitaReglamento c) => Container(
+        key: const Key('estudioCita'),
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF2A2416),
+          borderRadius: BorderRadius.circular(10),
+          border: const Border(left: BorderSide(color: Color(0xFFFFCA28), width: 3)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.menu_book, size: 16, color: Color(0xFFFFCA28)),
+            const SizedBox(width: 6),
+            Expanded(child: Text(c.fuente, style: const TextStyle(color: Color(0xFFFFCA28), fontSize: 12, fontWeight: FontWeight.w600))),
+          ]),
+          const SizedBox(height: 8),
+          Text.rich(
+            TextSpan(children: [
+              TextSpan(text: '${c.termino}: ', style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+              TextSpan(text: c.texto),
+            ]),
+            style: const TextStyle(color: Color(0xFFE8E2D0), fontSize: 13.5, height: 1.4),
+          ),
+        ]),
+      );
 
   Widget _opcion(PreguntaGuia p, int i, int? elegida) {
     final respondida = elegida != null;
