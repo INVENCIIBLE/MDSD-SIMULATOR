@@ -116,6 +116,14 @@ Cuando el analizador local no reconoce el avión o la instrucción de una frase 
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
 
+## Situaciones
+
+Ejercicios cortos y prehechos en el menú principal (tarjeta «Situaciones»), para entrenar el orden de prioridad. Cada uno arma una escena fija sin tráfico automático, deja un tiempo de análisis con el reloj quieto y compara las órdenes del controlador con las esperadas, en orden. Si se sale del orden, no aprueba. Al final muestra lo esperado y lo que dio, con un puntaje.
+
+- **Retrocesos en P-14 y P-15:** pista 18, primero P-14 retroceso largo y luego P-15 retroceso corto; pista 36, al revés. La pista sale al azar.
+
+Los ejercicios están en `lib/juego/torre/situaciones.dart` y sus imágenes en `assets/situaciones/`. Solo se cambian por código.
+
 ## Estructura
 
 | Archivo | Qué hace |

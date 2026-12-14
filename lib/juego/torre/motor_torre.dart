@@ -2409,6 +2409,9 @@ class MotorTorre {
   static const _cifrasEs = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
   static const _cifrasIn = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'niner'];
 
+  /// La orden de la última llamada a [ejecutar] (null si no se interpretó).
+  Orden? get ultimaOrden => _ultimaOrden;
+
   bool ejecutar(String texto, {String? oido}) {
     if (terminado) return false;
     _negada = false;

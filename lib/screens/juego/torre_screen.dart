@@ -19,6 +19,7 @@ import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
 import '../../juego/torre/pizarra.dart';
 import '../../juego/torre/plan_vuelo.dart';
+import '../../juego/torre/situaciones.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
 
@@ -167,6 +168,13 @@ class _TorreScreenState extends State<TorreScreen> {
   // Sala propia para que otros miren mi turno (practicando solo).
   bool permitirEspectadores = false;
   bool? vistaAncha; // menú: null = según el ancho; true = computadora; false = celular
+
+  // Situación (ejercicio prehecho) en curso: null en un turno normal.
+  Situacion? situacion;
+  EvaluadorSituacion? evalSit;
+  double analisis = 0; // segundos de análisis que quedan (el reloj no corre)
+  bool resultadoVisto = false;
+  bool get enAnalisis => situacion != null && analisis > 0;
   bool salaPropia = false; // la sala en la que estoy es mía (claseCodigo)
   final _Lapiz lapiz = _Lapiz();
 
@@ -535,21 +543,34 @@ class _TorreScreenState extends State<TorreScreen> {
     });
   }
 
-  void _empezar({bool clase = false, String? pistaClase}) {
+  void _empezar({bool clase = false, String? pistaClase, Situacion? sit}) {
     turnoClase = clase;
+    situacion = sit;
+    evalSit = null;
+    resultadoVisto = false;
     setState(() {
       // «?semilla=N» en la dirección web repite el mismo tráfico (para pruebas).
       final semilla = int.tryParse(Uri.base.queryParameters['semilla'] ?? '') ?? 0;
       final ahora = DateTime.now();
-      motor = MotorTorre(ConfigTorre(
-        dificultad: dificultad,
-        pistaEnUso: pistaClase ?? pista,
-        semilla: semilla,
-        traficoAutomatico: !clase, // en clase el tráfico lo pone el instructor
-        horaInicio: ahora.hour * 3600 + ahora.minute * 60 + ahora.second,
-        idiomaPorAerolinea: idiomaPorAerolinea,
-        idioma: idioma,
-      ));
+      final horaAhora = ahora.hour * 3600 + ahora.minute * 60 + ahora.second;
+      if (sit != null) {
+        final p = sit.pistaAlAzar();
+        final m = MotorTorre(sit.config(p, horaInicio: horaAhora));
+        sit.preparar(m);
+        motor = m;
+        evalSit = EvaluadorSituacion(sit, p);
+        analisis = sit.segundosAnalisis.toDouble();
+      } else {
+        motor = MotorTorre(ConfigTorre(
+          dificultad: dificultad,
+          pistaEnUso: pistaClase ?? pista,
+          semilla: semilla,
+          traficoAutomatico: !clase, // en clase el tráfico lo pone el instructor
+          horaInicio: horaAhora,
+          idiomaPorAerolinea: idiomaPorAerolinea,
+          idioma: idioma,
+        ));
+      }
       ordenLlegadas
         ..clear()
         ..addAll(List.filled(casillasMin, null));
@@ -574,7 +595,7 @@ class _TorreScreenState extends State<TorreScreen> {
     _reloj?.cancel();
     _reloj = Timer.periodic(const Duration(milliseconds: 50), (_) => _tick());
     _vaciarCola();
-    if (!clase && permitirEspectadores && salaDisponible && !enClase) _abrirSalaPropia();
+    if (!clase && sit == null && permitirEspectadores && salaDisponible && !enClase) _abrirSalaPropia();
     _publicarEstado();
   }
 
@@ -632,7 +653,11 @@ class _TorreScreenState extends State<TorreScreen> {
     _reloj?.cancel();
     voz.cambiarMic(false);
     voz.pausar(true).then((_) => voz.pausar(false));
-    setState(() => motor = null);
+    setState(() {
+      motor = null;
+      situacion = null;
+      evalSit = null;
+    });
     _publicarEstado();
   }
 
@@ -648,7 +673,27 @@ class _TorreScreenState extends State<TorreScreen> {
         salaEnviar(jsonEncode(FotoClase.de(m, pausa: pausa).aJson()));
       }
     }
-    if (m == null || pausa || m.terminado) return;
+    if (m == null || pausa) return;
+    final ev = evalSit;
+    if (ev != null) {
+      if (analisis > 0) {
+        // Tiempo de análisis: la escena queda quieta.
+        analisis = max(0, analisis - dt);
+        _vaciarCola();
+        if (mounted) setState(() {});
+        return;
+      }
+      if (!m.terminado && !ev.terminado) m.tick(dt * velocidad);
+      ev.tick(m, dt * velocidad);
+      _vaciarCola();
+      if (ev.terminado && !resultadoVisto) {
+        resultadoVisto = true;
+        _mostrarResultado(ev);
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    if (m.terminado) return;
     m.tick(dt * velocidad);
     _vaciarCola();
     if (mounted) setState(() {});
@@ -678,7 +723,7 @@ class _TorreScreenState extends State<TorreScreen> {
     }
     final m = motor;
     final t = texto.trim();
-    if (m == null || t.isEmpty || pausa || m.terminado) return;
+    if (m == null || t.isEmpty || pausa || m.terminado || enAnalisis || (evalSit?.terminado ?? false)) return;
     if (normalizar(t).contains('operaciones')) {
       _enviarOps(t); // «adelante Operaciones…» también por el micrófono de torre
       return;
@@ -712,7 +757,8 @@ class _TorreScreenState extends State<TorreScreen> {
   void _ejecutarTorre(MotorTorre m, String t, {String? oido}) {
     final antes = aprendizaje.total + aprendizaje.noEntendidas.length;
     _vaciarCola(); // lo que ya estaba pendiente va detrás de la respuesta
-    m.ejecutar(t, oido: oido);
+    final ok = m.ejecutar(t, oido: oido);
+    evalSit?.registrar(m, t, ok);
     if (aprendizaje.total + aprendizaje.noEntendidas.length != antes) _guardarAprendizaje();
     _vaciarCola(respuesta: true);
     if (mounted) setState(() {});
@@ -811,6 +857,40 @@ class _TorreScreenState extends State<TorreScreen> {
               const SizedBox(height: 10),
               nombre,
             ]);
+
+      final ejercicios = _tarjeta(icono: Icons.fitness_center, titulo: 'Situaciones', hijos: [
+        for (final sit in situaciones)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(
+                  sit.imagen,
+                  width: 112,
+                  height: 72,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(width: 112, height: 72, color: Colors.white10, child: const Icon(Icons.image_outlined, color: Colors.white38)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(sit.titulo, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(sit.descripcion, style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3)),
+                  const SizedBox(height: 6),
+                  FilledButton.tonalIcon(
+                    key: Key('situacion_${sit.id}'),
+                    onPressed: () => _empezar(sit: sit),
+                    icon: const Icon(Icons.play_arrow, size: 18),
+                    label: const Text('Entrenar'),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+      ]);
 
       final turno = _tarjeta(icono: Icons.flight_takeoff, titulo: 'Nuevo turno', hijos: [
         _segmentos('Pista en uso', [('18', '18'), ('36', '36')], pista, (v) => pista = v),
@@ -1014,7 +1094,7 @@ class _TorreScreenState extends State<TorreScreen> {
             constraints: const BoxConstraints(maxWidth: 520),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-              children: [cabecera, const SizedBox(height: 18), turno, sep, publicas, sep, clase, sep, audio, sep, operaciones, sep, enVivo, const SizedBox(height: 16), pie],
+              children: [cabecera, const SizedBox(height: 18), turno, sep, ejercicios, sep, publicas, sep, clase, sep, audio, sep, operaciones, sep, enVivo, const SizedBox(height: 16), pie],
             ),
           ),
         );
@@ -1028,7 +1108,7 @@ class _TorreScreenState extends State<TorreScreen> {
               cabecera,
               const SizedBox(height: 22),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(flex: 11, child: Column(children: [turno, sep, publicas])),
+                Expanded(flex: 11, child: Column(children: [turno, sep, ejercicios, sep, publicas])),
                 const SizedBox(width: 16),
                 Expanded(flex: 10, child: Column(children: [clase, sep, audio, sep, operaciones, sep, enVivo])),
               ]),
@@ -1115,6 +1195,97 @@ class _TorreScreenState extends State<TorreScreen> {
             child: const Text('Copiar no entendidas'),
           ),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar')),
+        ],
+      ),
+    );
+  }
+
+  /// Cartel del ejercicio sobre el mapa: análisis con cuenta atrás, o el
+  /// tiempo que queda.
+  Widget _avisoSituacion() {
+    final sit = situacion!, ev = evalSit;
+    final pistaTxt = 'Pista en uso ${motor?.enUso.nombre ?? ''}';
+    if (enAnalisis) {
+      return Container(
+        key: const Key('analisisSituacion'),
+        constraints: const BoxConstraints(maxWidth: 440),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: const Color(0xEE15242A), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white24)),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(sit.titulo, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(sit.descripcion, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.35)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(pistaTxt, style: const TextStyle(color: Color(0xFFFFCA28), fontWeight: FontWeight.w700)),
+            Text('Analice: ${analisis.ceil()} s', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            FilledButton(key: const Key('empezarSituacion'), onPressed: () => setState(() => analisis = 0), child: const Text('Listo')),
+          ]),
+        ]),
+      );
+    }
+    if (ev == null || ev.terminado) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(color: const Color(0xDD15242A), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white24)),
+      child: Text('${sit.titulo} · $pistaTxt · ${ev.restante.ceil()} s',
+          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  void _mostrarResultado(EvaluadorSituacion ev) {
+    final r = ev.resultado!;
+    Widget lista(String titulo, List<String> l) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(titulo, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            if (l.isEmpty) const Text('—', style: TextStyle(color: Colors.white70)),
+            for (var i = 0; i < l.length; i++) Text('${i + 1}. ${l[i]}', style: const TextStyle(color: Colors.white)),
+          ]),
+        );
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        key: const Key('resultadoSituacion'),
+        title: Row(children: [
+          Icon(r.aprobado ? Icons.check_circle : Icons.cancel, color: r.aprobado ? const Color(0xFF81C784) : const Color(0xFFE57373)),
+          const SizedBox(width: 8),
+          Text(r.aprobado ? 'Aprobado · ${r.puntaje} puntos' : 'No aprobado'),
+        ]),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(r.motivo, style: const TextStyle(color: Colors.white70)),
+            Text('Pista en uso ${ev.pista}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            lista('Lo esperado', r.esperado),
+            lista('Lo que dio', r.dicho),
+            if (r.desglose.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(key: const Key('desglosePuntaje'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Puntaje', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  for (final d in r.desglose) Text(d, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                ]),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _salir();
+            },
+            child: const Text('Menú'),
+          ),
+          FilledButton(
+            key: const Key('repetirSituacion'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _empezar(sit: ev.situacion);
+            },
+            child: const Text('Repetir'),
+          ),
         ],
       ),
     );
@@ -1355,6 +1526,7 @@ class _TorreScreenState extends State<TorreScreen> {
       final mapa = Stack(children: [
         Positioned.fill(child: _mapa(m)),
         Positioned(left: 6, top: 6, width: min(250, c.maxWidth * 0.62), child: _lista(m)),
+        if (situacion != null) Positioned(top: 8, left: 0, right: 0, child: Center(child: _avisoSituacion())),
         // En pantalla ancha las ventanas de plan de vuelo van sobre el mapa.
         if (ancho && verFpl) ...[
           Positioned(right: 4, top: 4, bottom: 4, width: 262, child: _nonActiveFpl(m)),
