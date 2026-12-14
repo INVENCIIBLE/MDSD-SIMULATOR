@@ -143,24 +143,24 @@ class _EstudioScreenState extends State<EstudioScreen> {
         key: const Key('estudioCita'),
         margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-        decoration: BoxDecoration(
-          color: const Color(0xFF2A2416),
-          borderRadius: BorderRadius.circular(10),
-          border: const Border(left: BorderSide(color: Color(0xFFFFCA28), width: 3)),
-        ),
+        decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(10)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const Icon(Icons.menu_book, size: 16, color: Color(0xFFFFCA28)),
-            const SizedBox(width: 6),
-            Expanded(child: Text(c.fuente, style: const TextStyle(color: Color(0xFFFFCA28), fontSize: 12, fontWeight: FontWeight.w600))),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(color: Color(0xFF81C784), shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(c.fuente, style: const TextStyle(color: Colors.white54, fontSize: 12))),
           ]),
           const SizedBox(height: 8),
           Text.rich(
             TextSpan(children: [
-              TextSpan(text: '${c.termino}: ', style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+              TextSpan(text: '${c.termino}: ', style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
               TextSpan(text: c.texto),
             ]),
-            style: const TextStyle(color: Color(0xFFE8E2D0), fontSize: 13.5, height: 1.4),
+            style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.4),
           ),
         ]),
       );
