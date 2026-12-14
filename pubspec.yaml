@@ -67,6 +67,7 @@ flutter:
   assets:
     - assets/sonidos/
     - assets/situaciones/
+    - assets/estudio/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

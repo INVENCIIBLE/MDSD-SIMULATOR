@@ -11,6 +11,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../juego/estudio/banco_preguntas.dart';
 import '../../juego/torre/aproximacion_rnav.dart';
 import '../../juego/torre/clase.dart';
 import '../../juego/torre/fraseologia.dart';
@@ -22,6 +23,7 @@ import '../../juego/torre/plan_vuelo.dart';
 import '../../juego/torre/situaciones.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
+import 'estudio_screen.dart';
 
 part 'cursores.dart';
 part 'diagnostico_voz.dart';
@@ -168,7 +170,13 @@ class _TorreScreenState extends State<TorreScreen> {
   // Sala propia para que otros miren mi turno (practicando solo).
   bool permitirEspectadores = false;
   bool? vistaAncha; // menú: null = según el ancho; true = computadora; false = celular
-  String modoMenu = 'turno'; // modo elegido en el menú: turno, situaciones, clase, vivo
+  String modoMenu = 'turno'; // modo elegido en el menú: turno, situaciones, estudio, clase, vivo
+
+  // Modo estudio: banco de la guía del IDAC.
+  List<PreguntaGuia>? guia;
+  int? estudioCantidad = 30; // null = cantidad personalizada
+  String? estudioMateria; // null = todas
+  final TextEditingController _textoCantidad = TextEditingController();
 
   // Situación (ejercicio prehecho) en curso: null en un turno normal.
   Situacion? situacion;
@@ -237,6 +245,9 @@ class _TorreScreenState extends State<TorreScreen> {
       ..inglesPara = ((t) => motor?.inglesPara(t));
     voz.iniciar();
     _cargarAprendizaje();
+    cargarGuia().then((g) {
+      if (mounted) setState(() => guia = g);
+    }).catchError((_) {});
     vestibuloIniciar();
     _publicarEstado();
     HardwareKeyboard.instance.addHandler(_tecla);
@@ -276,7 +287,7 @@ class _TorreScreenState extends State<TorreScreen> {
       final vista = p.getString('vistaMenu');
       vistaAncha = vista == null ? null : vista == 'pc';
       final modo = p.getString('modoMenu');
-      if (const ['turno', 'situaciones', 'clase', 'vivo'].contains(modo)) modoMenu = modo!;
+      if (const ['turno', 'situaciones', 'estudio', 'clase', 'vivo'].contains(modo)) modoMenu = modo!;
       final guardado = p.getString('nombre') ?? '';
       _textoNombre.text = guardado.isNotEmpty ? guardado : nombreAlAzar();
       if (guardado.isEmpty) await p.setString('nombre', _textoNombre.text);
@@ -301,6 +312,7 @@ class _TorreScreenState extends State<TorreScreen> {
     _textoMic.dispose();
     _textoServidor.dispose();
     _textoCodigo.dispose();
+    _textoCantidad.dispose();
     _textoNombre.dispose();
     if (enClase) salaCerrar();
     _foco.dispose();
@@ -928,6 +940,75 @@ class _TorreScreenState extends State<TorreScreen> {
         ]),
       ]);
 
+      final enMateria = guia == null ? 0 : guia!.where((p) => estudioMateria == null || p.materia == estudioMateria).length;
+      final estudio = _tarjeta(icono: Icons.menu_book, titulo: 'Estudio · Guía IDAC', hijos: [
+        if (guia == null)
+          const Text('Cargando preguntas…', style: TextStyle(color: Colors.white54))
+        else ...[
+          Text(
+            'Preguntas de la Guía de estudio del IDAC (Controlador de Tránsito Aéreo – Aeródromo). '
+            'Salen al azar y sin repetir; al responder verá la correcta.',
+            style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3),
+          ),
+          const SizedBox(height: 14),
+          const Text('Materia', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final m in [null, ...materiasDe(guia!)])
+              ChoiceChip(
+                label: Text(m ?? 'Todas (${guia!.length})'),
+                selected: estudioMateria == m,
+                onSelected: (_) => setState(() => estudioMateria = m),
+              ),
+          ]),
+          const SizedBox(height: 14),
+          const Text('Cantidad de preguntas', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            for (final n in const [30, 50, 100, 200])
+              ChoiceChip(
+                key: Key('estudioCantidad_$n'),
+                label: Text('$n'),
+                selected: estudioCantidad == n,
+                onSelected: n <= enMateria ? (_) => setState(() => estudioCantidad = n) : null,
+              ),
+            ChoiceChip(
+              key: const Key('estudioCantidad_todas'),
+              label: Text('Todas ($enMateria)'),
+              selected: estudioCantidad == -1,
+              onSelected: (_) => setState(() => estudioCantidad = -1),
+            ),
+            ChoiceChip(
+              key: const Key('estudioCantidad_otra'),
+              label: const Text('Otra'),
+              selected: estudioCantidad == null,
+              onSelected: (_) => setState(() => estudioCantidad = null),
+            ),
+            if (estudioCantidad == null)
+              SizedBox(
+                width: 90,
+                child: TextField(
+                  key: const Key('estudioCantidadTexto'),
+                  controller: _textoCantidad,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(hintText: '1–$enMateria', isDense: true),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            key: const Key('empezarEstudio'),
+            onPressed: _empezarEstudio,
+            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 18)),
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Empezar', style: TextStyle(fontSize: 18)),
+          ),
+        ],
+      ]);
+
       final publicas = ValueListenableBuilder<Vestibulo>(
         valueListenable: vestibulo,
         builder: (context, v, _) {
@@ -1039,6 +1120,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
       final panel = switch (modoMenu) {
         'situaciones' => ejercicios,
+        'estudio' => estudio,
         'clase' => clase,
         'vivo' => enVivo,
         _ => turno,
@@ -1052,6 +1134,7 @@ class _TorreScreenState extends State<TorreScreen> {
           final tarjetas = [
             _modo('turno', Icons.flight_takeoff, 'Turno libre', 'Tráfico continuo'),
             _modo('situaciones', Icons.track_changes, 'Situaciones', situaciones.length == 1 ? '1 ejercicio' : '${situaciones.length} ejercicios'),
+            _modo('estudio', Icons.menu_book, 'Estudio', guia == null ? 'Guía IDAC' : '${guia!.length} preguntas'),
             _modo('clase', Icons.school, 'Clase', n == 0 ? 'Con instructor' : (n == 1 ? '1 clase pública' : '$n clases públicas')),
             _modo('vivo', Icons.podcasts, 'En vivo', !salaDisponible || v.gente.isEmpty ? 'Mirar a otros' : '${v.gente.length} en línea · ${v.practicando} practicando'),
           ];
@@ -1064,9 +1147,14 @@ class _TorreScreenState extends State<TorreScreen> {
             ]);
           }
           return Column(children: [
-            Row(children: [Expanded(child: tarjetas[0]), const SizedBox(width: 10), Expanded(child: tarjetas[1])]),
-            const SizedBox(height: 10),
-            Row(children: [Expanded(child: tarjetas[2]), const SizedBox(width: 10), Expanded(child: tarjetas[3])]),
+            for (var i = 0; i < tarjetas.length; i += 2) ...[
+              if (i > 0) const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: tarjetas[i]),
+                const SizedBox(width: 10),
+                Expanded(child: i + 1 < tarjetas.length ? tarjetas[i + 1] : const SizedBox()),
+              ]),
+            ],
           ]);
         },
       );
@@ -1101,6 +1189,23 @@ class _TorreScreenState extends State<TorreScreen> {
       }
       return contenido;
     });
+  }
+
+  void _empezarEstudio() {
+    final banco = guia;
+    if (banco == null) return;
+    final disponibles = banco.where((p) => estudioMateria == null || p.materia == estudioMateria).length;
+    final n = switch (estudioCantidad) {
+      null => int.tryParse(_textoCantidad.text.trim()) ?? 0,
+      -1 => disponibles,
+      final c => c,
+    };
+    if (n < 1) {
+      _avisarMenu('Escriba cuántas preguntas quiere (1 a $disponibles).');
+      return;
+    }
+    final preguntas = elegirPreguntas(banco, n, materia: estudioMateria);
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EstudioScreen(preguntas: preguntas)));
   }
 
   /// Una tarjeta de modo de juego del menú.
