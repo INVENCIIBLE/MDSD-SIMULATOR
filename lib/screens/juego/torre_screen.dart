@@ -168,6 +168,7 @@ class _TorreScreenState extends State<TorreScreen> {
   // Sala propia para que otros miren mi turno (practicando solo).
   bool permitirEspectadores = false;
   bool? vistaAncha; // menú: null = según el ancho; true = computadora; false = celular
+  String modoMenu = 'turno'; // modo elegido en el menú: turno, situaciones, clase, vivo
 
   // Situación (ejercicio prehecho) en curso: null en un turno normal.
   Situacion? situacion;
@@ -274,6 +275,8 @@ class _TorreScreenState extends State<TorreScreen> {
       permitirEspectadores = p.getBool('espectadores') ?? false;
       final vista = p.getString('vistaMenu');
       vistaAncha = vista == null ? null : vista == 'pc';
+      final modo = p.getString('modoMenu');
+      if (const ['turno', 'situaciones', 'clase', 'vivo'].contains(modo)) modoMenu = modo!;
       final guardado = p.getString('nombre') ?? '';
       _textoNombre.text = guardado.isNotEmpty ? guardado : nombreAlAzar();
       if (guardado.isEmpty) await p.setString('nombre', _textoNombre.text);
@@ -850,52 +853,37 @@ class _TorreScreenState extends State<TorreScreen> {
           _guardarPreferencia('vistaMenu', s.first ? 'pc' : 'movil');
         },
       );
+      final ajustes = IconButton(
+        key: const Key('ajustes'),
+        onPressed: _abrirAjustes,
+        icon: const Icon(Icons.settings_outlined),
+        tooltip: 'Ajustes: audio, micrófono y Operaciones',
+      );
       final cabecera = ancha
-          ? Row(children: [Expanded(child: titulo), nombre, const SizedBox(width: 10), selectorVista])
+          ? Row(children: [Expanded(child: titulo), nombre, const SizedBox(width: 6), ajustes, const SizedBox(width: 6), selectorVista])
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [Expanded(child: titulo), selectorVista]),
+              Row(children: [Expanded(child: titulo), ajustes, selectorVista]),
               const SizedBox(height: 10),
               nombre,
             ]);
 
-      final ejercicios = _tarjeta(icono: Icons.fitness_center, titulo: 'Situaciones', hijos: [
-        for (final sit in situaciones)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.asset(
-                  sit.imagen,
-                  width: 112,
-                  height: 72,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(width: 112, height: 72, color: Colors.white10, child: const Icon(Icons.image_outlined, color: Colors.white38)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(sit.titulo, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(sit.descripcion, style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3)),
-                  const SizedBox(height: 6),
-                  FilledButton.tonalIcon(
-                    key: Key('situacion_${sit.id}'),
-                    onPressed: () => _empezar(sit: sit),
-                    icon: const Icon(Icons.play_arrow, size: 18),
-                    label: const Text('Entrenar'),
-                  ),
-                ]),
-              ),
-            ]),
-          ),
-      ]);
-
-      final turno = _tarjeta(icono: Icons.flight_takeoff, titulo: 'Nuevo turno', hijos: [
+      // ── Paneles de cada modo ──
+      final turno = _tarjeta(icono: Icons.flight_takeoff, titulo: 'Turno libre', hijos: [
         _segmentos('Pista en uso', [('18', '18'), ('36', '36')], pista, (v) => pista = v),
         _segmentos('Dificultad', [('Fácil', Dificultad.facil), ('Normal', Dificultad.normal), ('Difícil', Dificultad.dificil)], dificultad, (v) => dificultad = v),
         _segmentos('Idioma', [('Mixto', IdiomaPractica.mixto), ('Inglés', IdiomaPractica.ingles), ('Español', IdiomaPractica.espanol)], idioma, (v) => idioma = v),
+        SwitchListTile(
+          key: const Key('permitirEspectadores'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Dejar que otros miren mi turno', style: TextStyle(color: Colors.white)),
+          value: permitirEspectadores,
+          onChanged: salaDisponible
+              ? (v) {
+                  setState(() => permitirEspectadores = v);
+                  _guardarPreferencia('espectadores', v);
+                }
+              : null,
+        ),
         const SizedBox(height: 4),
         FilledButton(
           key: const Key('empezar'),
@@ -903,125 +891,50 @@ class _TorreScreenState extends State<TorreScreen> {
           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 18)),
           child: const Text('Empezar turno', style: TextStyle(fontSize: 18)),
         ),
-        const SizedBox(height: 8),
-        Wrap(alignment: WrapAlignment.center, spacing: 4, children: [
-          TextButton.icon(key: const Key('comoSeJuega'), onPressed: _ayuda, icon: const Icon(Icons.help_outline, size: 18), label: const Text('Cómo se juega')),
-          TextButton.icon(onPressed: _frasesAprendidas, icon: const Icon(Icons.school_outlined, size: 18), label: Text('Frases aprendidas (${aprendizaje.total})')),
-        ]),
       ]);
 
-      final nombresVoz = voz.voces;
-      final audio = _tarjeta(icono: Icons.tune, titulo: 'Audio', hijos: [
-        Row(children: [
-          const Expanded(child: Text('Voz de pilotos', style: TextStyle(color: Colors.white))),
-          Switch(value: voz.vocesActivas, onChanged: (v) => setState(() => voz.vocesActivas = v)),
-        ]),
-        Row(children: [
-          Expanded(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              underline: const SizedBox.shrink(),
-              dropdownColor: const Color(0xFF1B2A30),
-              style: const TextStyle(color: Colors.white70, fontSize: 14),
-              value: voz.vozElegida?['name'],
-              hint: Text(nombresVoz.isEmpty ? 'Buscando voces…' : 'Automática', style: const TextStyle(color: Colors.white70, fontSize: 14)),
-              items: [
-                const DropdownMenuItem<String>(value: null, child: Text('Automática')),
-                for (final v in nombresVoz)
-                  DropdownMenuItem<String>(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: (n) => setState(() {
-                voz.vozElegida = n == null ? null : nombresVoz.firstWhere((v) => v['name'] == n);
-              }),
+      final ejercicios = _tarjeta(icono: Icons.track_changes, titulo: 'Situaciones', hijos: [
+        Wrap(spacing: 12, runSpacing: 12, children: [
+          for (final sit in situaciones)
+            Container(
+              width: ancha ? 300 : double.infinity,
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.04), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
+              clipBehavior: Clip.antiAlias,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Image.asset(
+                  sit.imagen,
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(height: 150, color: Colors.white10, child: const Center(child: Icon(Icons.image_outlined, color: Colors.white38))),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(sit.titulo, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
+                    const SizedBox(height: 4),
+                    Text(sit.descripcion, style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3)),
+                    const SizedBox(height: 10),
+                    FilledButton.tonalIcon(
+                      key: Key('situacion_${sit.id}'),
+                      onPressed: () => _empezar(sit: sit),
+                      icon: const Icon(Icons.play_arrow, size: 18),
+                      label: const Text('Entrenar'),
+                    ),
+                  ]),
+                ),
+              ]),
             ),
-          ),
-          IconButton(onPressed: voz.probarVoz, icon: const Icon(Icons.volume_up_outlined), tooltip: 'Probar voz'),
         ]),
-        const Divider(color: Colors.white10, height: 16),
-        Row(children: [
-          const Expanded(child: Text('Micrófono', style: TextStyle(color: Colors.white))),
-          OutlinedButton.icon(
-            key: const Key('configMic'),
-            onPressed: _abrirMic,
-            icon: const Icon(Icons.mic, size: 18),
-            label: const Text('Probar'),
-          ),
-        ]),
-      ]);
-
-      final conHaiku = ops.conHaiku;
-      final operaciones = _tarjeta(
-        icono: Icons.cell_tower,
-        titulo: 'Operaciones',
-        accion: Row(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: (conHaiku ? const Color(0xFF2E7D32) : const Color(0xFF8D6E63)).withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(conHaiku ? 'Haiku conectado' : 'Respaldo', style: TextStyle(color: conHaiku ? const Color(0xFFA5D6A7) : const Color(0xFFD7CCC8), fontSize: 12)),
-          ),
-          IconButton(key: const Key('configOps'), onPressed: _configurarOps, icon: const Icon(Icons.settings_outlined, size: 20), tooltip: 'Servidor de Operaciones'),
-        ]),
-        hijos: const [],
-      );
-
-      final clase = _tarjeta(icono: Icons.school, titulo: 'Clase con instructor', hijos: [
-        Row(children: [
-          Expanded(
-            child: TextField(
-              key: const Key('codigoClase'),
-              controller: _textoCodigo,
-              textCapitalization: TextCapitalization.characters,
-              style: const TextStyle(color: Colors.white, fontSize: 16, letterSpacing: 3, fontWeight: FontWeight.w700),
-              decoration: const InputDecoration(hintText: 'CÓDIGO', hintStyle: TextStyle(color: Colors.white38, letterSpacing: 2), isDense: true),
-              onSubmitted: (_) => _unirClase(),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton.tonalIcon(
-            key: const Key('entrarClase'),
-            onPressed: claseUniendo ? null : _unirClase,
-            icon: claseUniendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login, size: 18),
-            label: Text(claseUniendo ? 'Conectando…' : 'Entrar'),
-          ),
-          OutlinedButton.icon(
-            key: const Key('entrarInvitado'),
-            onPressed: () {
-              final codigo = limpiarCodigo(_textoCodigo.text);
-              if (codigo.length < 4) {
-                _avisarMenu('Escriba el código que le dio el instructor.');
-                return;
-              }
-              Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: codigo, nombre: _textoNombre.text.trim()),
-              ));
-            },
-            icon: const Icon(Icons.visibility, size: 18),
-            label: const Text('Invitado'),
-          ),
-          OutlinedButton.icon(
-            key: const Key('soyInstructor'),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId, nombre: _textoNombre.text.trim()))),
-            icon: const Icon(Icons.co_present_outlined, size: 18),
-            label: const Text('Soy instructor'),
-          ),
-        ]),
-        if (enClase && motor == null)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text('Conectado a $claseCodigo. Esperando al instructor…', style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 13)),
-          ),
       ]);
 
       final publicas = ValueListenableBuilder<Vestibulo>(
         valueListenable: vestibulo,
         builder: (context, v, _) {
           final clases = v.clasesPublicas;
-          return _tarjeta(icono: Icons.public, titulo: 'Clases públicas', hijos: [
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Clases públicas', style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
             if (!salaDisponible)
               const Text('Solo en la página web (Chrome o Edge).', style: TextStyle(color: Colors.white54, fontSize: 13))
             else if (clases.isEmpty)
@@ -1068,57 +981,266 @@ class _TorreScreenState extends State<TorreScreen> {
         },
       );
 
+      final clase = _tarjeta(icono: Icons.school, titulo: 'Clase con instructor', hijos: [
+        TextField(
+          key: const Key('codigoClase'),
+          controller: _textoCodigo,
+          textCapitalization: TextCapitalization.characters,
+          style: const TextStyle(color: Colors.white, fontSize: 16, letterSpacing: 3, fontWeight: FontWeight.w700),
+          decoration: const InputDecoration(hintText: 'CÓDIGO', hintStyle: TextStyle(color: Colors.white38, letterSpacing: 2), isDense: true),
+          onSubmitted: (_) => _unirClase(),
+        ),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.tonalIcon(
+            key: const Key('entrarClase'),
+            onPressed: claseUniendo ? null : _unirClase,
+            icon: claseUniendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login, size: 18),
+            label: Text(claseUniendo ? 'Conectando…' : 'Entrar'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('entrarInvitado'),
+            onPressed: () {
+              final codigo = limpiarCodigo(_textoCodigo.text);
+              if (codigo.length < 4) {
+                _avisarMenu('Escriba el código que le dio el instructor.');
+                return;
+              }
+              Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: codigo, nombre: _textoNombre.text.trim()),
+              ));
+            },
+            icon: const Icon(Icons.visibility, size: 18),
+            label: const Text('Invitado'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('soyInstructor'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId, nombre: _textoNombre.text.trim()))),
+            icon: const Icon(Icons.co_present_outlined, size: 18),
+            label: const Text('Soy instructor'),
+          ),
+        ]),
+        if (enClase && motor == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text('Conectado a $claseCodigo. Esperando al instructor…', style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 13)),
+          ),
+        const Divider(color: Colors.white10, height: 28),
+        publicas,
+      ]);
+
       final enVivo = _tarjeta(icono: Icons.podcasts, titulo: 'En vivo', hijos: [
         _SeccionEnVivo(
-          permitir: permitirEspectadores,
-          alCambiar: (v) {
-            setState(() => permitirEspectadores = v);
-            _guardarPreferencia('espectadores', v);
-          },
           alMirar: (p) => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: p.sala, nombre: _textoNombre.text.trim(), espectador: true),
           )),
         ),
       ]);
 
+      final panel = switch (modoMenu) {
+        'situaciones' => ejercicios,
+        'clase' => clase,
+        'vivo' => enVivo,
+        _ => turno,
+      };
+
+      // ── Tarjetas de modo ──
+      final modos = ValueListenableBuilder<Vestibulo>(
+        valueListenable: vestibulo,
+        builder: (context, v, _) {
+          final n = v.clasesPublicas.length;
+          final tarjetas = [
+            _modo('turno', Icons.flight_takeoff, 'Turno libre', 'Tráfico continuo'),
+            _modo('situaciones', Icons.track_changes, 'Situaciones', situaciones.length == 1 ? '1 ejercicio' : '${situaciones.length} ejercicios'),
+            _modo('clase', Icons.school, 'Clase', n == 0 ? 'Con instructor' : (n == 1 ? '1 clase pública' : '$n clases públicas')),
+            _modo('vivo', Icons.podcasts, 'En vivo', !salaDisponible || v.gente.isEmpty ? 'Mirar a otros' : '${v.gente.length} en línea · ${v.practicando} practicando'),
+          ];
+          if (ancha) {
+            return Row(children: [
+              for (var i = 0; i < tarjetas.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: tarjetas[i]),
+              ],
+            ]);
+          }
+          return Column(children: [
+            Row(children: [Expanded(child: tarjetas[0]), const SizedBox(width: 10), Expanded(child: tarjetas[1])]),
+            const SizedBox(height: 10),
+            Row(children: [Expanded(child: tarjetas[2]), const SizedBox(width: 10), Expanded(child: tarjetas[3])]),
+          ]);
+        },
+      );
+
       const pie = Text(
         'Simulador de ocio. No sustituye los oficiales de ninguna institución.',
         textAlign: TextAlign.center,
         style: TextStyle(color: Colors.white30, fontSize: 11),
       );
-      const sep = SizedBox(height: 12);
 
-      if (!ancha) {
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-              children: [cabecera, const SizedBox(height: 18), turno, sep, ejercicios, sep, publicas, sep, clase, sep, audio, sep, operaciones, sep, enVivo, const SizedBox(height: 16), pie],
-            ),
-          ),
-        );
-      }
-      return SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+      final contenido = SingleChildScrollView(
+        padding: ancha ? const EdgeInsets.symmetric(horizontal: 24, vertical: 28) : const EdgeInsets.fromLTRB(16, 20, 16, 20),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: Column(children: [
+            constraints: BoxConstraints(maxWidth: ancha ? 1040 : 520),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               cabecera,
-              const SizedBox(height: 22),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(flex: 11, child: Column(children: [turno, sep, ejercicios, sep, publicas])),
-                const SizedBox(width: 16),
-                Expanded(flex: 10, child: Column(children: [clase, sep, audio, sep, operaciones, sep, enVivo])),
-              ]),
+              SizedBox(height: ancha ? 22 : 18),
+              modos,
+              const SizedBox(height: 14),
+              ancha && modoMenu == 'turno' ? Center(child: SizedBox(width: 560, child: panel)) : panel,
               const SizedBox(height: 20),
               pie,
             ]),
           ),
         ),
       );
+      // Vista de computadora forzada en pantalla angosta: mantiene su ancho y
+      // se desplaza de lado, como una página de escritorio en el celular.
+      if (ancha && c.maxWidth < 900) {
+        return SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: 1000, child: contenido));
+      }
+      return contenido;
     });
+  }
+
+  /// Una tarjeta de modo de juego del menú.
+  Widget _modo(String id, IconData icono, String titulo, String linea) {
+    final activo = modoMenu == id;
+    return Material(
+      color: activo ? const Color(0xFF1E3A44) : _fondoTarjeta,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: activo ? const Color(0xFF90CAF9) : Colors.white10, width: activo ? 1.5 : 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key('modo_$id'),
+        onTap: () {
+          setState(() => modoMenu = id);
+          _guardarPreferencia('modoMenu', id);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icono, color: activo ? const Color(0xFF90CAF9) : Colors.white70, size: 26),
+            const SizedBox(height: 10),
+            Text(titulo, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Ajustes que no cambian de un turno a otro: audio, micrófono, Operaciones,
+  /// ayuda y frases aprendidas.
+  void _abrirAjustes() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialogo) {
+        void cambiar(VoidCallback f) {
+          setState(f);
+          setDialogo(() {});
+        }
+
+        final nombresVoz = voz.voces;
+        final conHaiku = ops.conHaiku;
+        const subtitulo = TextStyle(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.5);
+        return AlertDialog(
+          key: const Key('panelAjustes'),
+          title: const Text('Ajustes'),
+          content: SizedBox(
+            width: min(440, MediaQuery.sizeOf(ctx).width - 128), // en celular se achica
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('AUDIO', style: subtitulo),
+                Row(children: [
+                  const Expanded(child: Text('Voz de pilotos', style: TextStyle(color: Colors.white))),
+                  Switch(value: voz.vocesActivas, onChanged: (v) => cambiar(() => voz.vocesActivas = v)),
+                ]),
+                Row(children: [
+                  Expanded(
+                    child: DropdownButton<String>(
+                      isExpanded: true,
+                      underline: const SizedBox.shrink(),
+                      dropdownColor: const Color(0xFF1B2A30),
+                      style: const TextStyle(color: Colors.white70, fontSize: 14),
+                      value: voz.vozElegida?['name'],
+                      hint: Text(nombresVoz.isEmpty ? 'Buscando voces…' : 'Automática', style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                      items: [
+                        const DropdownMenuItem<String>(value: null, child: Text('Automática')),
+                        for (final v in nombresVoz)
+                          DropdownMenuItem<String>(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (n) => cambiar(() {
+                        voz.vozElegida = n == null ? null : nombresVoz.firstWhere((v) => v['name'] == n);
+                      }),
+                    ),
+                  ),
+                  IconButton(onPressed: voz.probarVoz, icon: const Icon(Icons.volume_up_outlined), tooltip: 'Probar voz'),
+                ]),
+                Row(children: [
+                  const Expanded(child: Text('Micrófono', style: TextStyle(color: Colors.white))),
+                  OutlinedButton.icon(
+                    key: const Key('configMic'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _abrirMic();
+                    },
+                    icon: const Icon(Icons.mic, size: 18),
+                    label: const Text('Probar'),
+                  ),
+                ]),
+                const Divider(color: Colors.white10, height: 28),
+                const Text('OPERACIONES', style: subtitulo),
+                const SizedBox(height: 6),
+                Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: (conHaiku ? const Color(0xFF2E7D32) : const Color(0xFF8D6E63)).withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(conHaiku ? 'Haiku conectado' : 'Respaldo', style: TextStyle(color: conHaiku ? const Color(0xFFA5D6A7) : const Color(0xFFD7CCC8), fontSize: 12)),
+                  ),
+                  TextButton.icon(
+                    key: const Key('configOps'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _configurarOps();
+                    },
+                    icon: const Icon(Icons.settings_outlined, size: 18),
+                    label: const Text('Servidor'),
+                  ),
+                ]),
+                const Divider(color: Colors.white10, height: 28),
+                Wrap(spacing: 4, children: [
+                  TextButton.icon(
+                    key: const Key('comoSeJuega'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _ayuda();
+                    },
+                    icon: const Icon(Icons.help_outline, size: 18),
+                    label: const Text('Cómo se juega'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _frasesAprendidas();
+                    },
+                    icon: const Icon(Icons.school_outlined, size: 18),
+                    label: Text('Frases aprendidas (${aprendizaje.total})'),
+                  ),
+                ]),
+              ]),
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))],
+        );
+      }),
+    );
   }
 
   void _ayuda() {

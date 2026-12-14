@@ -150,6 +150,8 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    await t.tap(find.byKey(const Key('modo_situaciones')));
+    await t.pump();
     await t.tap(find.byKey(const Key('situacion_retroceso_p14_p15')));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('analisisSituacion')), findsOneWidget);

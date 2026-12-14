@@ -91,7 +91,8 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(const MaterialApp(home: TorreScreen()));
-    await t.scrollUntilVisible(find.byKey(const Key('configMic')), 200, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.byKey(const Key('ajustes')));
+    await t.pump(const Duration(milliseconds: 300));
     await t.ensureVisible(find.byKey(const Key('configMic')));
     await t.pump(const Duration(milliseconds: 200));
     await t.tap(find.byKey(const Key('configMic')));
