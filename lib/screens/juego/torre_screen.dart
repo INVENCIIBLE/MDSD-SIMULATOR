@@ -781,6 +781,14 @@ class _TorreScreenState extends State<TorreScreen> {
     evalSit?.registrar(m, t, ok);
     if (aprendizaje.total + aprendizaje.noEntendidas.length != antes) _guardarAprendizaje();
     _vaciarCola(respuesta: true);
+    if (!ok && voz.ultimaPttCambio) {
+      // Ayuda a saber qué pasó: el micrófono cambió de idioma a mitad de frase.
+      voz.ultimaPttCambio = false;
+      _anotar(_Linea('SISTEMA',
+          'El micrófono pasó a ${voz.ultimaPttIngles ? 'inglés' : 'español'} al oír el indicativo y pudo perder palabras. '
+          'Para hablar en inglés desde el principio, use Shift + barra o el botón EN.',
+          sistema: true));
+    }
     if (mounted) setState(() {});
   }
 

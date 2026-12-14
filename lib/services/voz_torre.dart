@@ -264,6 +264,8 @@ class VozTorre {
     if (!ptt) return '';
     await Future<void>.delayed(const Duration(milliseconds: 700)); // deja llegar las últimas palabras
     final texto = '$_pttAcum $parcial'.trim();
+    ultimaPttIngles = _pttIngles;
+    ultimaPttCambio = _pttCambio;
     ptt = false;
     _pttAcum = '';
     await _cancelarEscucha();
@@ -402,9 +404,22 @@ class VozTorre {
     _sesion++;
     await _cancelarEscucha();
     escuchando = false;
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    if (ptt) _escuchar();
+    // Arranca apenas el reconocedor viejo termina de cerrarse: si se intenta
+    // antes, _escuchar no hace nada y se pierde lo que sigue de la frase.
+    for (var i = 0; i < 40 && _oyendo; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    for (var intento = 0; intento < 3 && ptt && !_oyendo; intento++) {
+      await _escuchar();
+      if (_oyendo) break;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    }
   }
+
+  /// Cómo se escuchó la última transmisión de la barra (para avisar si no se
+  /// entendió): en inglés o no, y si cambió de idioma a mitad de la frase.
+  bool ultimaPttIngles = false;
+  bool ultimaPttCambio = false;
 
   /// Idioma del reconocedor: el de siempre (español) o inglés si se pulsó el radio en inglés.
   String get _idiomaEscucha => ptt && _pttIngles ? (kIsWeb ? 'en-US' : 'en_US') : idioma;
