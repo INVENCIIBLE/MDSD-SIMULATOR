@@ -43,13 +43,43 @@ void main() {
     expect(e.resultado!.puntaje, 100, reason: e.resultado!.motivo);
   });
 
-  test('pista 18: orden correcto pero el segundo sin condición, aprueba con falta', () {
+  test('pista 18: orden correcto y el corto sin condición también vale', () {
     final e = jugar('18', [
       'jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso largo',
       'copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso corto',
     ]);
     expect(e.resultado?.aprobado, isTrue);
-    expect(e.resultado!.puntaje, lessThan(100));
+    expect(e.resultado!.puntaje, 100, reason: e.resultado!.desglose.join(' / '));
+  });
+
+  for (final pista in ['18', '36']) {
+    test('pista $pista: corto a la vez que el largo del vecino, sin falta ni choque', () {
+      final s = situaciones.first;
+      final m = MotorTorre(s.config(pista));
+      s.preparar(m);
+      final largo = pista == '18' ? 'jetblue 254' : 'copa 242';
+      final corto = pista == '18' ? 'copa 242' : 'jetblue 254';
+      m.ejecutar('$largo retroceso y encendido aprobado pista $pista efectúe retroceso largo');
+      m.tick(1);
+      m.ejecutar('$corto retroceso y encendido aprobado pista $pista efectúe retroceso corto, tránsito boeing 738 retrocediendo cerca de su posición');
+      expect(m.faltas, 0, reason: m.ultimoError);
+      for (var i = 0; i < 400; i++) {
+        m.tick(0.5);
+      }
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+      expect(m.avion('JBU254')!.fase, Fase.listoRodar);
+      expect(m.avion('CMP242')!.fase, Fase.listoRodar);
+    });
+  }
+
+  test('pista 18: el largo de P-15 pasa por detrás de P-14, el corto de P-14 sigue siendo falta', () {
+    final s = situaciones.first;
+    final m = MotorTorre(s.config('18'));
+    s.preparar(m);
+    m.ejecutar('copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso largo');
+    m.tick(1);
+    m.ejecutar('jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso corto');
+    expect(m.faltas, 1);
   });
 
   test('desglose: explica los puntos que faltan', () {
