@@ -166,7 +166,7 @@ class FotoClase {
         'rnav36': rnav36,
         'av': [for (final a in aviones) a.aJson()],
         'ti': [
-          for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora],
+          for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora, t.gndDep],
         ],
       };
 
@@ -203,6 +203,7 @@ class FotoClase {
             impresa: t[7] == 1,
             puestoVisible: t[8] == 1,
             hora: '${t[9]}',
+            gndDep: t.length > 10 ? '${t[10]}' : 'PENDING',
           ),
       ],
     );
