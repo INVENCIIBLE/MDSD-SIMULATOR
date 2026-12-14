@@ -9,11 +9,11 @@ import 'package:flutter/services.dart';
 
 const rutaGuiaIdac = 'assets/estudio/guia_idac.json';
 
-/// Texto del reglamento que respalda la respuesta: hoy, la definición del
-/// RAD 1 (Definiciones y abreviaturas, Enmienda 6) copiada tal cual.
+/// Texto del reglamento que respalda la respuesta, copiado tal cual: la
+/// definición del RAD 1 (Enmienda 6) o el párrafo del RAD 11 (Enmienda 10).
 class CitaReglamento {
   final String fuente; // p. ej. «RAD 1 (Enm. 6), 1.1 Definiciones, pág. 13»
-  final String termino;
+  final String termino; // el término definido, o el título de la sección del RAD 11
   final String texto;
 
   const CitaReglamento({required this.fuente, required this.termino, required this.texto});
@@ -32,7 +32,7 @@ class PreguntaGuia {
   final List<String> opciones;
   final int correcta; // índice en opciones
   final String? nota; // anotación a mano de la guía, si la tiene
-  final CitaReglamento? cita; // definición del RAD 1, si la pregunta es de una
+  final List<CitaReglamento> citas; // RAD 1 y/o RAD 11; vacía si no aplica
 
   const PreguntaGuia({
     required this.n,
@@ -41,7 +41,7 @@ class PreguntaGuia {
     required this.opciones,
     required this.correcta,
     this.nota,
-    this.cita,
+    this.citas = const [],
   });
 
   factory PreguntaGuia.deJson(Map<String, dynamic> j) => PreguntaGuia(
@@ -51,7 +51,7 @@ class PreguntaGuia {
         opciones: [for (final o in j['opciones'] as List) o as String],
         correcta: j['correcta'] as int,
         nota: j['nota'] as String?,
-        cita: j['cita'] == null ? null : CitaReglamento.deJson(j['cita'] as Map<String, dynamic>),
+        citas: [for (final c in (j['citas'] as List?) ?? const []) CitaReglamento.deJson(c as Map<String, dynamic>)],
       );
 }
 

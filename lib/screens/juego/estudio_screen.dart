@@ -126,7 +126,7 @@ class _EstudioScreenState extends State<EstudioScreen> {
               Expanded(child: Text('Nota de la guía: ${p.nota}', style: const TextStyle(color: Color(0xFF90CAF9), fontSize: 13))),
             ]),
           ),
-        if (p.cita != null) _cita(p.cita!),
+        for (final c in p.citas) _cita(c),
         const SizedBox(height: 16),
         FilledButton(
           key: const Key('estudioSiguiente'),
@@ -138,9 +138,9 @@ class _EstudioScreenState extends State<EstudioScreen> {
     ]);
   }
 
-  /// La definición del reglamento, citada tal cual, con su fuente y página.
+  /// El texto del reglamento, citado tal cual, con su fuente y página.
   Widget _cita(CitaReglamento c) => Container(
-        key: const Key('estudioCita'),
+        key: Key('estudioCita_${c.fuente}'),
         margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
         decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(10)),

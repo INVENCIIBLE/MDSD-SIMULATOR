@@ -34,36 +34,94 @@ void main() {
   });
 
   test('las preguntas de definiciones citan el RAD 1', () {
-    final citadas = banco.where((p) => p.cita != null).toList();
+    bool rad1(CitaReglamento c) => c.fuente.startsWith('RAD 1 (');
+    final citadas = banco.where((p) => p.citas.any(rad1)).toList();
     expect(citadas.length, 127);
     for (final p in citadas) {
-      expect(p.cita!.fuente, startsWith('RAD 1 (Enm. 6), 1.'), reason: 'guía #${p.n}');
-      expect(p.cita!.fuente, matches(RegExp(r'pág\. \d+$')), reason: 'guía #${p.n}');
-      expect(p.cita!.texto.trim(), isNotEmpty, reason: 'guía #${p.n}');
+      final c = p.citas.firstWhere(rad1);
+      expect(c.fuente, startsWith('RAD 1 (Enm. 6), 1.'), reason: 'guía #${p.n}');
+      expect(c.fuente, matches(RegExp(r'pág\. \d+$')), reason: 'guía #${p.n}');
+      expect(c.texto.trim(), isNotEmpty, reason: 'guía #${p.n}');
     }
     PreguntaGuia n(int i) => banco.firstWhere((p) => p.n == i);
-    expect(n(134).cita!.termino, 'Umbral');
-    expect(n(134).cita!.texto, 'Comienzo de la parte de pista utilizable para el aterrizaje.');
-    expect(n(134).cita!.fuente, 'RAD 1 (Enm. 6), 1.1 Definiciones, pág. 96');
-    expect(n(213).cita!.termino, 'IFR'); // de la sección de abreviaturas
-    expect(n(3).cita, isNull); // separaciones: no es una definición
+    expect(n(134).citas.single.termino, 'Umbral');
+    expect(n(134).citas.single.texto, 'Comienzo de la parte de pista utilizable para el aterrizaje.');
+    expect(n(134).citas.single.fuente, 'RAD 1 (Enm. 6), 1.1 Definiciones, pág. 96');
+    expect(n(213).citas.single.termino, 'IFR'); // de la sección de abreviaturas
+    expect(n(3).citas.where(rad1), isEmpty); // separaciones por minutos: no es una definición del RAD 1
   });
 
-  testWidgets('al responder, bien o mal, se ve la cita del RAD 1', (t) async {
+  test('las preguntas de tránsito aéreo citan el RAD 11', () {
+    bool rad11(CitaReglamento c) => c.fuente.startsWith('RAD 11 (');
+    final citadas = banco.where((p) => p.citas.any(rad11)).toList();
+    expect(citadas.length, 38);
+    for (final p in citadas) {
+      for (final c in p.citas.where(rad11)) {
+        expect(c.fuente, matches(RegExp(r'^RAD 11 \(Enm\. 10\), 11\.\d+.*, pág\. \d+$')), reason: 'guía #${p.n}');
+        expect(c.texto.trim(), isNotEmpty, reason: 'guía #${p.n}');
+      }
+    }
     PreguntaGuia n(int i) => banco.firstWhere((p) => p.n == i);
-    final ps = [n(134), n(236)]; // Umbral, de opción múltiple y de V/F
+    final c = n(246).citas.firstWhere(rad11); // contenido de las autorizaciones
+    expect(c.fuente, 'RAD 11 (Enm. 10), 11.69 b), pág. 28');
+    expect(c.texto, contains('2) El límite de la autorización.'));
+    expect(n(246).citas.where(rad11).length, 1);
+  });
+
+  test('las preguntas de reglas del aire citan el RAD 2', () {
+    bool rad2(CitaReglamento c) => c.fuente.startsWith('RAD 2 (');
+    final citadas = banco.where((p) => p.citas.any(rad2)).toList();
+    expect(citadas.length, 20);
+    for (final p in citadas) {
+      for (final c in p.citas.where(rad2)) {
+        expect(c.fuente, matches(RegExp(r'^RAD 2 \(Enm\. 6\), .+, pág\. (AP-[A-D] )?\d+$')), reason: 'guía #${p.n}');
+        expect(c.texto.trim(), isNotEmpty, reason: 'guía #${p.n}');
+      }
+    }
+    PreguntaGuia n(int i) => banco.firstWhere((p) => p.n == i);
+    final socorro = n(7).citas.single; // MAYDAY, no PAN PAN
+    expect(socorro.fuente, 'RAD 2 (Enm. 6), Apéndice A, 1.1, pág. AP-A 1');
+    expect(socorro.texto, contains('MAYDAY'));
+    expect(n(54).citas.single.texto, contains('Verde fija: autorizado para aterrizar.'));
+    expect(n(177).citas.length, 2); // RAD 11 y RAD 2
+  });
+
+  test('las preguntas de procedimientos citan el Doc 4444', () {
+    bool doc(CitaReglamento c) => c.fuente.startsWith('Doc 4444 (');
+    final citadas = banco.where((p) => p.citas.any(doc)).toList();
+    expect(citadas.length, 132);
+    for (final p in citadas) {
+      for (final c in p.citas.where(doc)) {
+        expect(c.fuente, matches(RegExp(r'^Doc 4444 \(PANS-ATM, 15\.ª ed\.\), .+, pág\. \d{1,2}-\d+$')), reason: 'guía #${p.n}');
+        expect(c.texto.trim(), isNotEmpty, reason: 'guía #${p.n}');
+      }
+    }
+    PreguntaGuia n(int i) => banco.firstWhere((p) => p.n == i);
+    final c = n(33).citas.single; // 2 minutos si la precedente va 40 kt más rápido
+    expect(c.fuente, 'Doc 4444 (PANS-ATM, 15.ª ed.), 5.6.2, pág. 5-33');
+    expect(c.texto, startsWith('Se requieren 2 minutos entre despegues'));
+    expect(n(36).citas.single.texto, contains('“IMPOSIBLE”'));
+    // Solo quedan sin cita las que ningún documento recibido responde.
+    expect(banco.where((p) => p.citas.isEmpty).map((p) => p.n), [171, 185, 201, 202, 286, 293]);
+  });
+
+  testWidgets('al responder, bien o mal, se ve la cita del reglamento', (t) async {
+    PreguntaGuia n(int i) => banco.firstWhere((p) => p.n == i);
+    final ps = [n(134), n(246)]; // Umbral (RAD 1) y autorizaciones (RAD 11)
+    final cita = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('estudioCita_'));
     await t.pumpWidget(MaterialApp(home: EstudioScreen(preguntas: ps)));
-    expect(find.byKey(const Key('estudioCita')), findsNothing);
+    expect(cita, findsNothing);
     await t.tap(find.byKey(Key('estudioOpcion_${ps[0].correcta}')));
     await t.pump();
-    expect(find.byKey(const Key('estudioCita')), findsOneWidget);
+    expect(cita, findsOneWidget);
     expect(find.textContaining('pág. 96'), findsOneWidget);
     await siguiente(t);
     await t.pump();
     await t.tap(find.byKey(Key('estudioOpcion_${ps[1].correcta == 0 ? 1 : 0}')));
     await t.pump();
     expect(find.textContaining('Incorrecto'), findsOneWidget);
-    expect(find.byKey(const Key('estudioCita')), findsOneWidget);
+    expect(cita, findsNWidgets(ps[1].citas.length));
+    expect(find.textContaining('RAD 11 (Enm. 10), 11.69 b)'), findsOneWidget);
   });
 
   test('elegir preguntas: cantidad pedida, sin repetir, filtrando materia', () {
