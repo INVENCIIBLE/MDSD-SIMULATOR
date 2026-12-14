@@ -89,6 +89,43 @@ void main() {
     expect(m.faltas, 1);
   });
 
+  /// P-14 y P-16 (con P-15 vacío en medio) retroceden con las órdenes dadas.
+  MotorTorre p14p16(String pista, String l1, String l2) {
+    final m = MotorTorre(situaciones.first.config(pista));
+    m.crearSalida(aerolinea: aerolineaPorCodigo('JBU')!, puesto: 'P14', id: 'JBU254');
+    m.crearSalida(aerolinea: aerolineaPorCodigo('CMP')!, puesto: 'P16', id: 'CMP242');
+    // JetBlue opera en inglés: hablarle en español sería falta.
+    final l1En = l1.replaceAll(' efectúe retroceso corto', ' short push back').replaceAll(' efectúe retroceso largo', ' long push back');
+    m.ejecutar('jetblue 254 push back and start up approved runway $pista$l1En');
+    m.tick(1);
+    m.ejecutar('copa 242 retroceso y encendido aprobado pista $pista$l2');
+    return m;
+  }
+
+  for (final pista in ['18', '36']) {
+    for (final (l1, l2) in [('', ''), (' efectúe retroceso corto', ' efectúe retroceso corto'), ('', ' efectúe retroceso corto')]) {
+      test('pista $pista: P-14 y P-16 retroceden a la vez sin condición [$l1|$l2]', () {
+        final m = p14p16(pista, l1, l2);
+        expect(m.faltas, 0, reason: m.ultimoError);
+        expect(m.avion('CMP242')!.fase, Fase.retrocediendo);
+        for (var i = 0; i < 400; i++) {
+          m.tick(0.5);
+        }
+        expect(m.terminado, isFalse, reason: m.motivoFin);
+        expect(m.avion('JBU254')!.fase, Fase.listoRodar);
+        expect(m.avion('CMP242')!.fase, Fase.listoRodar);
+      });
+    }
+  }
+
+  test('pista 18: P-16 largo pasaría por donde termina P-14, es falta', () {
+    expect(p14p16('18', '', ' efectúe retroceso largo').faltas, 1);
+  });
+
+  test('pista 36: P-14 largo pasa por detrás de P-16, el retroceso de P-16 es falta', () {
+    expect(p14p16('36', ' efectúe retroceso largo', '').faltas, 1);
+  });
+
   test('desglose: explica los puntos que faltan', () {
     final s = situaciones.first;
     final m = MotorTorre(s.config('18'));

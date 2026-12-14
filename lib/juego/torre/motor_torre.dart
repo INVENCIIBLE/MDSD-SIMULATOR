@@ -1430,7 +1430,7 @@ class MotorTorre {
       case Fase.enPuesto:
         if (a.retrocesoPendiente) {
           final ruta = _rutaRetroceso(a);
-          final est = _estorbosRetroceso(a, ruta);
+          final est = _estorbosRetroceso(a, ruta, simultaneo: a.retrocesoTras == 0);
           var listo = est.isEmpty && (!a.esperaLargo || _bloqueoRetroceso(a, ruta).isEmpty);
           var cumplido = true; // ya no espera a nadie que deba pasar
           if (a.retrocesoTras > 0) {
@@ -1744,7 +1744,7 @@ class MotorTorre {
   /// Tránsito que estorba el retroceso de [a] por [ruta]: otro avión que va a
   /// pasar por detrás (en movimiento) o que está parado en ese tramo.
   Avion? _conflictoRetroceso(Avion a, List<String> ruta) {
-    final e = _estorbosRetroceso(a, ruta);
+    final e = _estorbosRetroceso(a, ruta, simultaneo: true);
     return e.isEmpty ? null : e.first;
   }
 
@@ -1758,7 +1758,42 @@ class MotorTorre {
     return !suyos.contains('C_${a.puesto}');
   }
 
-  List<Avion> _estorbosRetroceso(Avion a, List<String> ruta) {
+  /// Si [a] empezara ya su retroceso por [ruta] mientras [b] sigue el suyo,
+  /// ¿se chocarían o [a] tendría que pararse por tenerlo encima? Se avanza a
+  /// los dos a la vez, a la velocidad de retroceso, hasta que ambos terminan.
+  bool _chocanRetrocesos(Avion a, List<String> ruta, Avion b) {
+    final pa = [for (final n in ruta) grafo.nodos[n]!];
+    final pb = [b.pos, for (var i = min(b.iRuta + 1, b.ruta.length); i < b.ruta.length; i++) grafo.nodos[b.ruta[i]]!];
+    double largo(List<P> l) {
+      var t = 0.0;
+      for (var i = 1; i < l.length; i++) {
+        t += l[i - 1].dist(l[i]);
+      }
+      return t;
+    }
+
+    P en(List<P> l, double d) {
+      for (var i = 1; i < l.length; i++) {
+        final s = l[i - 1].dist(l[i]);
+        if (d <= s) return s == 0 ? l[i] : l[i - 1] + (l[i] - l[i - 1]) * (d / s);
+        d -= s;
+      }
+      return l.last;
+    }
+
+    final fin = max(largo(pa), largo(pb)) + 2 * velRetroceso;
+    var antes = double.infinity;
+    for (var d = 0.0; d <= fin; d += velRetroceso * 0.5) {
+      final x = en(pa, d).dist(en(pb, d));
+      if (x < 45 || (x < 50 && x < antes - 0.05)) return true;
+      antes = x;
+    }
+    return false;
+  }
+
+  /// Con [simultaneo] (retroceso sin condición) un vecino que ya retrocede
+  /// solo estorba si de verdad se chocarían yendo los dos a la vez.
+  List<Avion> _estorbosRetroceso(Avion a, List<String> ruta, {bool simultaneo = false}) {
     final res = <Avion>[];
     void pon(Avion b) {
       if (!res.contains(b)) res.add(b);
@@ -1781,6 +1816,10 @@ class MotorTorre {
       if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
       if (b.fase == Fase.enPista || b.fase == Fase.despegando || b.fase == Fase.alineado) continue;
       if (_largoQueSeAleja(a, b, ruta)) continue;
+      if (simultaneo && b.fase == Fase.retrocediendo) {
+        if (_chocanRetrocesos(a, ruta, b)) pon(b);
+        continue;
+      }
       if (cerca([b.pos]) < 45) {
         pon(b);
         continue;
@@ -2612,7 +2651,7 @@ class MotorTorre {
           final cEn = o.cara == null ? '' : (o.cara == 'N' ? ', facing north' : ', facing south');
           final lEn = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', long push back' : ', short push back');
           _colacion(a, 'Retroceso y encendido aprobado$c$l', null, 'Push back and start up approved$cEn$lEn');
-          if (aviones.any((b) => b != a && _largoQueSeAleja(a, b, rutaR)) && _bloqueoRetroceso(a, rutaR).isNotEmpty) {
+          if (aviones.any((b) => b != a && _largoQueSeAleja(a, b, rutaR) && _chocanRetrocesos(a, rutaR, b)) && _bloqueoRetroceso(a, rutaR).isNotEmpty) {
             // El vecino va en retroceso largo: el corto sale detrás, cuando
             // el largo haya dejado libre el carril.
             a.esperaLargo = true;
