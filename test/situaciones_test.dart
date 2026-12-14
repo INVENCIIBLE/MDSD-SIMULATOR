@@ -284,6 +284,16 @@ void main() {
       });
     }
 
+    test('el micrófono escucha en el idioma de cada aerolínea aunque no haya falta por idioma', () {
+      final m = MotorTorre(s.config('18'));
+      s.preparar(m);
+      expect(m.inglesPara('jetblue 254 continue'), isNull); // modo normal sin idioma por aerolínea
+      expect(m.inglesPara('jetblue 254 continue', siempre: true), isTrue);
+      expect(m.inglesPara('dominican 537 confirm', siempre: true), isTrue);
+      expect(m.inglesPara('copa 242 retroceso', siempre: true), isFalse);
+      expect(m.inglesPara('avianca 119 ruede', siempre: true), isFalse);
+    });
+
     test('«confirm ready for departure»: el piloto contesta y no despega', () {
       final m = MotorTorre(s.config('18'));
       s.preparar(m);

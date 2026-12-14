@@ -243,7 +243,7 @@ class _TorreScreenState extends State<TorreScreen> {
       ..alAviso = _avisar
       ..pausaParaCortar = ((t) => enMic ? _pausaPrueba(t) : motor?.pausaParaCortar(t))
       ..inglesInicial = _inglesUltimoQueLlamo
-      ..inglesPara = ((t) => motor?.inglesPara(t));
+      ..inglesPara = ((t) => motor?.inglesPara(t, siempre: evalSit != null));
     voz.iniciar();
     _cargarAprendizaje();
     cargarGuia().then((g) {
@@ -405,7 +405,9 @@ class _TorreScreenState extends State<TorreScreen> {
   /// que habló (lo normal es contestarle a él).
   bool _inglesUltimoQueLlamo() {
     final m = motor;
-    if (m == null || !m.config.idiomaPorAerolinea) return false;
+    // En las Situaciones no hay falta por idioma, pero el micrófono igual
+    // escucha en el idioma del avión: si no, el inglés se oye en español.
+    if (m == null || (!m.config.idiomaPorAerolinea && evalSit == null)) return false;
     for (final l in registro.reversed) {
       if (l.sistema || l.controlador) continue;
       final a = m.avion(l.quien);

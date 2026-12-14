@@ -2385,8 +2385,10 @@ class MotorTorre {
 
   /// Mientras la torre habla: si ya se oye el indicativo, ¿ese avión opera en
   /// inglés? null si todavía no se sabe a quién va (o el modo está apagado).
-  bool? inglesPara(String oido) {
-    if (!config.idiomaPorAerolinea) return null;
+  /// [siempre]: escuchar en el idioma de la aerolínea aunque hablarle en el
+  /// otro no sea falta (Situaciones).
+  bool? inglesPara(String oido, {bool siempre = false}) {
+    if (!config.idiomaPorAerolinea && !siempre) return null;
     final o = interpretar(oido, activos);
     if (o.indicativo == null) return null;
     final a = avion(o.indicativo!);
