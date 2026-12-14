@@ -375,10 +375,10 @@ final List<Situacion> situaciones = [
     preparar: (m) {
       // La escena se arma con el propio motor: el de alfa sale de P-18 y rueda
       // al punto de espera; el de P-16 retrocede. Luego se borra lo hablado.
-      final alfa = _salidaLista(m, 'DWI', '537', 'P18', 20)!;
-      m.ejecutar('dominican 537 push back and start up approved runway 18');
+      final alfa = _salidaLista(m, 'UAL', '241', 'P18', 20)!;
+      m.ejecutar('united 241 push back and start up approved runway 18');
       _hasta(m, () => alfa.fase == Fase.listoRodar);
-      m.ejecutar('dominican 537 taxi to holding point alfa runway 18 via alfa');
+      m.ejecutar('united 241 taxi to holding point alfa runway 18 via alfa');
       _hasta(m, () => alfa.fase == Fase.puntoEspera);
       final p16 = _salidaLista(m, 'AVA', '119', 'P16', 25)!;
       m.ejecutar('avianca 119 retroceso y encendido aprobado pista 18');
@@ -390,7 +390,7 @@ final List<Situacion> situaciones = [
     esperado: (pista) => const [
       // Continuar la aproximación y despegar al de alfa: cualquiera primero.
       PasoEsperado.orden('JBU254', Clave.aproximacion, grupo: 1),
-      PasoEsperado.orden('DWI537', Clave.despegar, grupo: 1),
+      PasoEsperado.orden('UAL241', Clave.despegar, grupo: 1),
       PasoEsperado.orden('AVA119', Clave.rodar, variante: 'A'), // vía alfa; por charlie está mal
       PasoEsperado.orden('CMP242', Clave.retroceso, variante: 'N'), // normal: ni largo ni corto
     ],
