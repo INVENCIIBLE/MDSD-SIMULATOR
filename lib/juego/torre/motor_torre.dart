@@ -201,7 +201,9 @@ const double distFrustrada = 900;
 const double sToque = 300;
 const double velRodaje = 10, velLibrando = 12, velRetroceso = 3, velAlinear = 5, velBacktrack = 15, velExpedito = 22;
 const double acelDespegue = 1.6, velRotacion = 78;
-const double tiempoDiezMillas = 310; // 10 NM -> pista libre: 5 min 10 s
+/// De 15 NM a tocar el umbral: 4 min 50 s (wellington, 2026-12-14). Antes se
+/// calibraba con 10 NM -> pista libre en 5 min 10 s.
+const double tiempoQuinceMillas = 290;
 
 // ---------------------------------------------------------------------------
 // Aviones
@@ -614,11 +616,8 @@ class MotorTorre {
     final d36 = d18 * -1;
     double s18(String n) => (grafo.nodos[n]!.x - t18.x) * d18.x + (grafo.nodos[n]!.y - t18.y) * d18.y;
     final sC = s18('R_C'), sD = s18('R_D'), sN = s18('R_N');
-    double vel(double sSalida, double largoLibrar) {
-      // Calibra la aproximación para que de 10 NM a pista libre pasen 5 min 10 s.
-      final rodada = sToque / 70 + (sSalida - sToque) / ((70 + velLibrando) / 2) + largoLibrar / velLibrando;
-      return 10 * nm / (tiempoDiezMillas - rodada);
-    }
+    // Velocidad constante en final: de 15 NM al umbral en 4 min 50 s.
+    double vel(double sSalida, double largoLibrar) => distEntrada / tiempoQuinceMillas;
 
     pistas = {
       '18': Pista(

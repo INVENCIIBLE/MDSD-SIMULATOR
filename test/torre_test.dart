@@ -78,21 +78,22 @@ void main() {
     test('largo de pista y calibración de la aproximación', () {
       final m = motor();
       expect(m.enUso.largo, closeTo(2991, 3));
-      expect(m.pistas['18']!.velAproximacion, inInclusiveRange(60, 80));
-      expect(m.pistas['36']!.velAproximacion, inInclusiveRange(60, 85));
+      expect(m.pistas['18']!.velAproximacion, closeTo(15 * nm / 290, 0.01));
+      expect(m.pistas['36']!.velAproximacion, closeTo(15 * nm / 290, 0.01));
     });
   });
 
   group('llegadas', () {
-    test('de 10 NM a pista libre pasan 5 min 10 s', () {
+    test('de 15 NM a tocar el umbral pasan 4 min 50 s', () {
       for (final pista in ['18', '36']) {
         final m = motor(pista: pista);
-        final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 10 * nm)!;
+        final a = m.crearLlegada(aerolinea: jbu, puesto: 'P13', id: 'JBU1164', distancia: 15 * nm)!;
         expect(m.ejecutar('JetBlue once sesenta y cuatro, pista $pista autorizado a aterrizar'), isTrue);
+        final t0 = m.tiempo;
+        expect(hasta(m, () => a.distFinal <= 0), isTrue);
+        expect(m.tiempo - t0, closeTo(290, 2), reason: 'pista $pista');
         if (pista == '18') giroF(m, a, 'jetblue 1164');
         expect(hasta(m, () => a.fase == Fase.pistaLibre), isTrue);
-        if (pista == '36') expect(m.tiempo, closeTo(310, 12), reason: 'pista $pista');
-        if (pista == '18') expect(m.tiempo, inInclusiveRange(380, 470));
         expect(a.salida!.calle, pista == '18' ? 'D' : 'C');
       }
     });
