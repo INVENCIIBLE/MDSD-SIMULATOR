@@ -464,6 +464,7 @@ enum Accion {
   giro180,
   transitoVista,
   expedite,
+  listoDespegue, // «confirm, ready for departure?»: el piloto contesta y nada más
 }
 
 // ---------------------------------------------------------------------------
@@ -486,6 +487,7 @@ class MotorTorre {
   int instruccionesBuenas = 0; // +1 punto cada una, sin sonido
   bool _negada = false;
   Orden? _ultimaOrden;
+  Accion? _ultimaAccion;
   String? _fallida;
   double _tFallida = -100;
   int aterrizados = 0;
@@ -2248,6 +2250,7 @@ class MotorTorre {
     final f = a.fase;
     final enAire = f == Fase.enFinal || f == Fase.frustrada;
     if (o.tiene(Clave.idaAlAire)) return Accion.idaAlAire;
+    if (o.tiene(Clave.listoDespegue) && !enAire) return Accion.listoDespegue;
     if (o.tiene(Clave.vista) && !o.tiene(Clave.alinear) && !o.tiene(Clave.rodar) && !enAire) return Accion.transitoVista;
     if (o.tiene(Clave.giro180) && !enAire) return Accion.giro180;
     if (o.tiene(Clave.expedite) && (f == Fase.enPista || f == Fase.librando) && !(_libra36(a) && (o.calles.isNotEmpty || o.posicion != null))) return Accion.expedite;
@@ -2338,6 +2341,9 @@ class MotorTorre {
       case Accion.expedite:
         if (_rodando.contains(f)) return a.vel > 0 || !a.mantener ? null : '$ind está detenido: primero dígale que continúe.';
         return a.giroVia != null || a.salida != null || f == Fase.librando ? null : '$ind todavía no tiene instrucciones para abandonar la pista.';
+      case Accion.listoDespegue:
+        const ok = {Fase.rodandoSalida, Fase.puntoEspera, Fase.alineando, Fase.alineado};
+        return ok.contains(f) && !a.esLlegada ? null : '$ind no está listo para despegar.';
       case Accion.transitoVista:
         return (f == Fase.enPuesto || _enTierraFuera.contains(f)) && !a.esLlegada ? null : '$ind no es una salida en tierra.';
       case Accion.giro180:
@@ -2425,11 +2431,16 @@ class MotorTorre {
   /// La orden de la última llamada a [ejecutar] (null si no se interpretó).
   Orden? get ultimaOrden => _ultimaOrden;
 
+  /// Lo que hizo la última orden aceptada (null si no se aceptó). Las
+  /// Situaciones lo usan para saber qué tipo de orden dio el controlador.
+  Accion? get ultimaAccion => _ultimaAccion;
+
   bool ejecutar(String texto, {String? oido}) {
     if (terminado) return false;
     _negada = false;
     _qnhColacionado = false;
     _ultimaOrden = null;
+    _ultimaAccion = null;
     final ok = _ejecutar(texto, idiomaDe(oido ?? texto));
     final o = _ultimaOrden;
     if (ok) {
@@ -2485,12 +2496,17 @@ class MotorTorre {
       _alerta(acc == Accion.ninguna ? '$no Falta la instrucción (aterrizar, rodar, retroceso, despegar…).' : no);
       return false;
     }
+    _ultimaAccion = acc;
     final p = a.pista;
     if (_esperaGiroPista(a) && (acc == Accion.giro180 || acc == Accion.abandonar || acc == Accion.rodar)) {
       return _ordenGiroPista(a, o);
     }
     if (_libra36(a) && acc == Accion.abandonar) return _ordenLibrar36(a, o);
     switch (acc) {
+      case Accion.listoDespegue:
+        _colacion(a, 'Listos para despegue', null, 'Ready for departure');
+        break;
+
       case Accion.transitoVista:
         Avion? transito;
         for (final b in aviones) {
