@@ -198,7 +198,7 @@ void main() {
     final s = situaciones.firstWhere((x) => x.id == 'final_espera_alfa');
     EvaluadorSituacion jugarFinal(List<String> ordenes) => jugar('18', ordenes, id: 'final_espera_alfa');
     const aprox = 'jetblue 254 continue approach runway 18';
-    const despegue = 'dominican 537 runway 18 cleared for takeoff wind calm';
+    const despegue = 'united 241 runway 18 cleared for takeoff wind calm';
     const rodaje = 'avianca 119 ruede al punto de espera alfa pista 18 vía alfa';
     const retroceso = 'copa 242 retroceso y encendido aprobado pista 18';
 
@@ -208,8 +208,8 @@ void main() {
       s.preparar(m);
       expect(m.avion('JBU254')!.fase, Fase.enFinal);
       expect(m.avion('JBU254')!.distFinal, closeTo(10 * nm, 1));
-      expect(m.avion('DWI537')!.fase, Fase.puntoEspera);
-      expect(m.avion('DWI537')!.nodoActual, 'A_H');
+      expect(m.avion('UAL241')!.fase, Fase.puntoEspera);
+      expect(m.avion('UAL241')!.nodoActual, 'A_H');
       expect(m.avion('AVA119')!.fase, Fase.listoRodar);
       expect(m.avion('AVA119')!.puesto, 'P16');
       expect(m.avion('CMP242')!.fase, Fase.enPuesto);
@@ -220,7 +220,7 @@ void main() {
       // En la radio solo quedan los que llaman ahora: L-1 y el de final.
       final radio = m.tomarTransmisiones().map((t) => t.quien).toList();
       expect(radio, containsAll(['CMP242', 'JBU254']));
-      expect(radio, isNot(contains('DWI537')));
+      expect(radio, isNot(contains('UAL241')));
       expect(radio, isNot(contains('AVA119')));
     });
 
@@ -238,7 +238,7 @@ void main() {
 
     test('con «confirm ready for departure» antes y la autorización de aterrizaje después: aprueba', () {
       final e = jugarFinal([
-        'dominican 537 confirm, ready for departure? traffic 10 miles final',
+        'united 241 confirm, ready for departure? traffic 10 miles final',
         aprox,
         despegue,
         rodaje,
@@ -252,7 +252,7 @@ void main() {
     test('orden incorrecto: el rodaje antes del despegue falla', () {
       final e = jugarFinal([aprox, rodaje]);
       expect(e.resultado?.aprobado, isFalse);
-      expect(e.resultado!.motivo, contains('Dominican 537 (despegue)'));
+      expect(e.resultado!.motivo, contains('United 241 (despegue)'));
     });
 
     test('orden incorrecto: el retroceso de L-1 antes del rodaje de P-16 falla', () {
@@ -264,7 +264,7 @@ void main() {
     test('orden incorrecto: empezar por el rodaje falla y nombra los dos primeros', () {
       final e = jugarFinal([rodaje]);
       expect(e.resultado?.aprobado, isFalse);
-      expect(e.resultado!.motivo, contains('JetBlue 254 (continuar aproximación) o Dominican 537 (despegue)'));
+      expect(e.resultado!.motivo, contains('JetBlue 254 (continuar aproximación) o United 241 (despegue)'));
     });
 
     test('instrucción equivocada: autorizar el aterrizaje en vez de continuar la aproximación falla', () {
@@ -274,7 +274,7 @@ void main() {
     });
 
     test('instrucción equivocada: alinear y mantener en vez de despegar falla', () {
-      final e = jugarFinal([aprox, 'dominican 537 line up and wait runway 18']);
+      final e = jugarFinal([aprox, 'united 241 line up and wait runway 18']);
       expect(e.resultado?.aprobado, isFalse);
       expect(e.resultado!.motivo, contains('debía recibir despegue'));
     });
@@ -298,7 +298,7 @@ void main() {
       final m = MotorTorre(s.config('18'));
       s.preparar(m);
       expect(m.inglesPara('jetblue 254 continue', siempre: true), isTrue);
-      expect(m.inglesPara('dominican 537 confirm', siempre: true), isTrue);
+      expect(m.inglesPara('united 241 confirm', siempre: true), isTrue);
       expect(m.inglesPara('copa 242 retroceso', siempre: true), isFalse);
       expect(m.inglesPara('avianca 119 ruede', siempre: true), isFalse);
     });
@@ -307,13 +307,13 @@ void main() {
       final m = MotorTorre(s.config('18'));
       s.preparar(m);
       m.tomarTransmisiones();
-      m.ejecutar('dominican 537 confirm, ready for departure? traffic 10 miles final');
+      m.ejecutar('united 241 confirm, ready for departure? traffic 10 miles final');
       m.tick(1);
       m.tomarTransmisiones();
-      expect(m.ejecutar('dominican 537 runway 18 cleared for takeoff'), isTrue);
+      expect(m.ejecutar('united 241 runway 18 cleared for takeoff'), isTrue);
       expect(m.ultimaAccion, Accion.despegar);
-      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'DWI537').map((t) => t.texto).toList();
-      expect(dicho, ['Runway 18 cleared for takeoff, Dominican 537.']);
+      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'UAL241').map((t) => t.texto).toList();
+      expect(dicho, ['Runway 18 cleared for takeoff, United 241.']);
       expect(m.faltas, 0);
     });
 
@@ -321,33 +321,33 @@ void main() {
       final m = MotorTorre(s.config('18'));
       s.preparar(m);
       m.tomarTransmisiones();
-      m.ejecutar('dominican 537 pista 18 autorizado a despegar');
+      m.ejecutar('united 241 pista 18 autorizado a despegar');
       expect(m.faltas, 1);
-      expect(m.avion('DWI537')!.fase, Fase.puntoEspera);
-      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'DWI537').map((t) => t.texto).join(' ');
+      expect(m.avion('UAL241')!.fase, Fase.puntoEspera);
+      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'UAL241').map((t) => t.texto).join(' ');
       expect(dicho, contains('Request instructions in English'));
     });
 
     test('Haiku no puede convertir la pregunta de «listo» en «¿tránsito a la vista?»', () {
-      expect(inventaVista('dominican 537 confirm ready for the partir traffic 10 miles final', 'Dominican 537, ¿tiene el tránsito en final a la vista?'), isTrue);
-      expect(inventaVista('dominican 537 runway 18 clear for take of', 'Dominican 537, do you have traffic on final in sight?'), isTrue);
-      expect(inventaVista('dominican 537 confirm traffic on short final in site', 'Dominican 537, do you have traffic on final in sight?'), isFalse);
+      expect(inventaVista('united 241 confirm ready for the partir traffic 10 miles final', 'United 241, ¿tiene el tránsito en final a la vista?'), isTrue);
+      expect(inventaVista('united 241 runway 18 clear for take of', 'United 241, do you have traffic on final in sight?'), isTrue);
+      expect(inventaVista('united 241 confirm traffic on short final in site', 'United 241, do you have traffic on final in sight?'), isFalse);
       expect(inventaVista('copa 242 tiene el tránsito en final a la vista', 'Copa 242, ¿tiene el tránsito en final a la vista?'), isFalse);
-      expect(inventaVista('dominican 537 runway 18 clear for take of', 'Dominican 537 runway 18 cleared for takeoff'), isFalse);
+      expect(inventaVista('united 241 runway 18 clear for take of', 'United 241 runway 18 cleared for takeoff'), isFalse);
     });
 
     test('«confirm ready for departure»: el piloto contesta y no despega', () {
       final m = MotorTorre(s.config('18'));
       s.preparar(m);
       m.tomarTransmisiones();
-      expect(m.ejecutar('dominican 537 confirm, ready for departure? traffic 10 miles final'), isTrue);
+      expect(m.ejecutar('united 241 confirm, ready for departure? traffic 10 miles final'), isTrue);
       expect(m.ultimaAccion, Accion.listoDespegue);
-      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'DWI537').map((t) => t.texto).toList();
-      expect(dicho, ['Ready for departure, Dominican 537.']);
+      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'UAL241').map((t) => t.texto).toList();
+      expect(dicho, ['Ready for departure, United 241.']);
       for (var i = 0; i < 20; i++) {
         m.tick(0.5);
       }
-      expect(m.avion('DWI537')!.fase, Fase.puntoEspera);
+      expect(m.avion('UAL241')!.fase, Fase.puntoEspera);
     });
   });
 
