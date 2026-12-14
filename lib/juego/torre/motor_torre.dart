@@ -361,6 +361,9 @@ class Tira {
   bool impresa;
   bool puestoVisible; // llegadas: oculto hasta pedirlo a Operaciones
   String hora; // HHMM: ETA en llegadas, hora puesta al imprimir en salidas
+  /// Estado en tierra de la salida en la ventana Departure FPL (GND-DEP):
+  /// PENDING, RQ-ATC, PUSH-BACK, TAXYING, RELEASED o TAKE OFF.
+  String gndDep;
   Tira({
     required this.id,
     required this.esLlegada,
@@ -372,6 +375,7 @@ class Tira {
     required this.impresa,
     required this.hora,
     this.puestoVisible = true,
+    this.gndDep = 'PENDING',
   });
   String get categoria => pesada ? 'H' : 'M';
 }

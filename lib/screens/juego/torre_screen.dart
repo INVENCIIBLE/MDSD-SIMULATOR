@@ -18,6 +18,7 @@ import '../../juego/torre/mdsd_datos.dart';
 import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
 import '../../juego/torre/pizarra.dart';
+import '../../juego/torre/plan_vuelo.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
 
@@ -26,6 +27,7 @@ part 'diagnostico_voz.dart';
 part 'dibujo.dart';
 part 'en_vivo.dart';
 part 'instructor_screen.dart';
+part 'ventanas_fpl.dart';
 
 /// Casilla (índice, 0 = la 1 de abajo) donde entra una tira de salida recién
 /// impresa: justo encima de la última tira. Con el tablero vacío, la 4. Si la
@@ -191,6 +193,12 @@ class _TorreScreenState extends State<TorreScreen> {
   final Set<String> tirasSacadas = {}; // sacada del tablero: algo pendiente
   final Map<String, String> horaRodaje = {}, horaDespegue = {};
   bool verTiras = false; // en el teléfono: tiras en lugar del registro
+  bool verFpl = false; // ventanas Non Active FPL y Departure FPL
+
+  /// Redibuja la pantalla (para las partes en otros archivos).
+  void _refrescar() {
+    if (mounted) setState(() {});
+  }
   bool listaAbierta = false; // en el teléfono arranca plegada para no tapar el mapa
   String aviso = '';
   DateTime _tAviso = DateTime.fromMillisecondsSinceEpoch(0);
@@ -1347,6 +1355,11 @@ class _TorreScreenState extends State<TorreScreen> {
       final mapa = Stack(children: [
         Positioned.fill(child: _mapa(m)),
         Positioned(left: 6, top: 6, width: min(250, c.maxWidth * 0.62), child: _lista(m)),
+        // En pantalla ancha las ventanas de plan de vuelo van sobre el mapa.
+        if (ancho && verFpl) ...[
+          Positioned(right: 4, top: 4, bottom: 4, width: 262, child: _nonActiveFpl(m)),
+          Positioned(left: 4, right: 270, bottom: 4, height: 200, child: _departureFpl(m)),
+        ],
       ]);
       if (ancho) {
         return Column(children: [
@@ -1374,11 +1387,20 @@ class _TorreScreenState extends State<TorreScreen> {
         Container(
           color: const Color(0xFF14242B),
           child: Row(children: [
-            _pestana('Registro', !verTiras, () => setState(() => verTiras = false)),
-            _pestana('Tiras (${m.tiras.length})', verTiras, () => setState(() => verTiras = true), key: const Key('verTiras')),
+            _pestana('Registro', !verTiras && !verFpl, () => setState(() => verTiras = verFpl = false)),
+            _pestana('Tiras (${m.tiras.length})', verTiras && !verFpl, () => setState(() {
+                  verTiras = true;
+                  verFpl = false;
+                }), key: const Key('verTiras')),
+            _pestana('FPL', verFpl, () => setState(() => verFpl = true), key: const Key('verFplPestana')),
           ]),
         ),
-        SizedBox(height: verTiras ? 230 : 118, child: verTiras ? _tiras(m, enColumna: false) : _registro()),
+        SizedBox(
+          height: verFpl ? 300 : (verTiras ? 230 : 118),
+          child: verFpl
+              ? Column(children: [Expanded(child: _nonActiveFpl(m)), Expanded(child: _departureFpl(m))])
+              : (verTiras ? _tiras(m, enColumna: false) : _registro()),
+        ),
         _entrada(),
       ]);
     });
@@ -1715,6 +1737,7 @@ class _TorreScreenState extends State<TorreScreen> {
               style: TextStyle(color: pttPulsado ? Colors.white : Colors.white54, fontSize: 13, fontStyle: FontStyle.italic),
             ),
           ),
+          if (MediaQuery.sizeOf(context).width >= 1000) _botonFpl(),
           _botonBarraDelta(m),
           if (enClase) _indicadorClase(),
           boton(Icons.logout, enClase && !salaPropia ? 'Salir de la clase' : 'Salir del turno', _salir),
@@ -1722,6 +1745,25 @@ class _TorreScreenState extends State<TorreScreen> {
       ]),
     );
   }
+
+  /// Botón que muestra u oculta las ventanas Non Active FPL y Departure FPL.
+  Widget _botonFpl() => Tooltip(
+        message: verFpl ? 'Ocultar las ventanas de plan de vuelo' : 'Ver Non Active FPL y Departure FPL',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: OutlinedButton(
+            key: const Key('verFpl'),
+            onPressed: () => setState(() => verFpl = !verFpl),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              backgroundColor: verFpl ? const Color(0xFF546E7A) : Colors.transparent,
+              side: BorderSide(color: verFpl ? Colors.white70 : Colors.white38),
+            ),
+            child: Text('FPL', style: TextStyle(color: verFpl ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
+          ),
+        ),
+      );
 
   /// Botón que enciende o apaga la barra de parada roja de delta.
   Widget _botonBarraDelta(MotorTorre m) {
