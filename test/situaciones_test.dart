@@ -1,0 +1,322 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mdsd_simulator/juego/torre/fraseologia.dart';
+import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
+import 'package:mdsd_simulator/juego/torre/situaciones.dart';
+import 'package:mdsd_simulator/screens/juego/torre_screen.dart';
+
+/// Arma el ejercicio en la pista dada, da las órdenes y deja correr el reloj.
+EvaluadorSituacion jugar(String pista, List<String> ordenes, {String id = 'retroceso_p14_p15'}) {
+  final s = situaciones.firstWhere((x) => x.id == id);
+  final m = MotorTorre(s.config(pista));
+  s.preparar(m);
+  final e = EvaluadorSituacion(s, pista);
+  for (final o in ordenes) {
+    e.registrar(m, o, m.ejecutar(o));
+    for (var i = 0; i < 6; i++) {
+      m.tick(0.5);
+      e.tick(m, 0.5);
+    }
+  }
+  for (var i = 0; i < 400 && !e.terminado; i++) {
+    m.tick(0.5);
+    e.tick(m, 0.5);
+  }
+  return e;
+}
+
+void main() {
+  test('el ejercicio arranca con las dos salidas y sus tirillas impresas', () {
+    final s = situaciones.first;
+    final m = MotorTorre(s.config('18'));
+    s.preparar(m);
+    expect(m.avion('JBU254')?.puesto, 'P14');
+    expect(m.avion('CMP242')?.puesto, 'P15');
+    expect(m.tiras.where((t) => t.impresa).length, 2);
+  });
+
+  test('pista 18: primero P-14 largo y luego P-15 corto, aprueba', () {
+    final e = jugar('18', [
+      'jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso largo',
+      'copa 242 tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 18 efectúe retroceso corto',
+    ]);
+    expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+    expect(e.resultado!.puntaje, 100, reason: e.resultado!.motivo);
+  });
+
+  test('pista 18: orden correcto y el corto sin condición también vale', () {
+    final e = jugar('18', [
+      'jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso largo',
+      'copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso corto',
+    ]);
+    expect(e.resultado?.aprobado, isTrue);
+    expect(e.resultado!.puntaje, 100, reason: e.resultado!.desglose.join(' / '));
+  });
+
+  for (final pista in ['18', '36']) {
+    test('pista $pista: corto a la vez que el largo del vecino, sin falta ni choque', () {
+      final s = situaciones.first;
+      final m = MotorTorre(s.config(pista));
+      s.preparar(m);
+      final largo = pista == '18' ? 'jetblue 254' : 'copa 242';
+      final corto = pista == '18' ? 'copa 242' : 'jetblue 254';
+      m.ejecutar('$largo retroceso y encendido aprobado pista $pista efectúe retroceso largo');
+      m.tick(1);
+      m.ejecutar('$corto retroceso y encendido aprobado pista $pista efectúe retroceso corto, tránsito boeing 738 retrocediendo cerca de su posición');
+      expect(m.faltas, 0, reason: m.ultimoError);
+      for (var i = 0; i < 400; i++) {
+        m.tick(0.5);
+      }
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+      expect(m.avion('JBU254')!.fase, Fase.listoRodar);
+      expect(m.avion('CMP242')!.fase, Fase.listoRodar);
+    });
+  }
+
+  test('pista 18: el largo de P-15 pasa por detrás de P-14, el corto de P-14 sigue siendo falta', () {
+    final s = situaciones.first;
+    final m = MotorTorre(s.config('18'));
+    s.preparar(m);
+    m.ejecutar('copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso largo');
+    m.tick(1);
+    m.ejecutar('jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso corto');
+    expect(m.faltas, 1);
+  });
+
+  test('desglose: explica los puntos que faltan', () {
+    final s = situaciones.first;
+    final m = MotorTorre(s.config('18'));
+    s.preparar(m);
+    final e = EvaluadorSituacion(s, '18');
+    e.registrar(m, 'bla bla', m.ejecutar('bla bla'));
+    for (var i = 0; i < 90; i++) {
+      m.tick(0.5);
+      e.tick(m, 0.5); // 45 s sin hacer nada: −5 por tiempo
+    }
+    for (final o in [
+      'jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso largo',
+      'copa 242 tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 18 efectúe retroceso corto',
+    ]) {
+      e.registrar(m, o, m.ejecutar(o));
+    }
+    for (var i = 0; i < 20 && !e.terminado; i++) {
+      m.tick(0.5);
+      e.tick(m, 0.5);
+    }
+    final r = e.resultado!;
+    expect(r.aprobado, isTrue);
+    expect(r.puntaje, 90);
+    expect(r.desglose[0], startsWith('Tiempo: 45 s (−5)'));
+    expect(r.desglose[1], 'Frases no entendidas o rechazadas: 1 (−5)');
+    expect(r.desglose[2], 'Faltas: 0');
+  });
+
+  test('la pista sale al azar: aparecen las dos', () {
+    final s = situaciones.first;
+    final vistas = {for (var i = 0; i < 40; i++) s.pistaAlAzar()};
+    expect(vistas, {'18', '36'});
+  });
+
+  test('pista 36: primero P-15 largo y luego P-14 corto, aprueba', () {
+    final e = jugar('36', [
+      'copa 242 retroceso y encendido aprobado pista 36 efectúe retroceso largo',
+      'jetblue 254 tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 36 efectúe retroceso corto',
+    ]);
+    expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+    expect(e.resultado!.puntaje, 100, reason: e.resultado!.motivo);
+  });
+
+  test('orden al revés: falla en la primera orden', () {
+    final e = jugar('18', ['copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso corto']);
+    expect(e.resultado?.aprobado, isFalse);
+    expect(e.resultado!.motivo, contains('JetBlue 254'));
+  });
+
+  test('largo y corto cambiados: falla', () {
+    final e = jugar('18', ['jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso corto']);
+    expect(e.resultado?.aprobado, isFalse);
+    expect(e.resultado!.motivo, contains('largo'));
+  });
+
+  test('sin órdenes: se acaba el tiempo', () {
+    final e = jugar('36', []);
+    expect(e.resultado?.aprobado, isFalse);
+    expect(e.resultado!.motivo, 'Se acabó el tiempo.');
+  });
+
+  testWidgets('pantalla: análisis, órdenes por escrito y resultado', (t) async {
+    TorreScreen.sonidosActivos = false;
+    TorreScreen.servidorOps = '';
+    t.view.physicalSize = const Size(1440, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    await t.tap(find.byKey(const Key('modo_situaciones')));
+    await t.pump();
+    await t.tap(find.byKey(const Key('situacion_retroceso_p14_p15')));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('analisisSituacion')), findsOneWidget);
+    // Durante el análisis no se aceptan órdenes.
+    await t.enterText(find.byKey(const Key('orden')), 'jetblue 254 retroceso aprobado');
+    await t.tap(find.byKey(const Key('enviar')));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('Retroceso y encendido aprobado'), findsNothing);
+    final pista = RegExp(r'Pista en uso (\d\d)').firstMatch(t.widget<Text>(find.descendant(of: find.byKey(const Key('analisisSituacion')), matching: find.textContaining('Pista en uso'))).data!)!.group(1)!;
+    await t.tap(find.byKey(const Key('empezarSituacion')));
+    await t.pump(const Duration(milliseconds: 100));
+    final primero = pista == '18' ? 'jetblue 254' : 'copa 242';
+    final segundo = pista == '18' ? 'copa 242' : 'jetblue 254';
+    for (final o in [
+      '$primero retroceso y encendido aprobado pista $pista efectúe retroceso largo',
+      '$segundo tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista $pista efectúe retroceso corto',
+    ]) {
+      await t.enterText(find.byKey(const Key('orden')), o);
+      await t.tap(find.byKey(const Key('enviar')));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    for (var i = 0; i < 120 && find.byKey(const Key('resultadoSituacion')).evaluate().isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('Aprobado'), findsOneWidget);
+    expect(find.byKey(const Key('desglosePuntaje')), findsOneWidget);
+    await t.tap(find.text('Menú'));
+    await t.pumpAndSettle();
+    expect(find.text('Torre MDSD'), findsOneWidget);
+  });
+
+  group('final_espera_alfa', () {
+    final s = situaciones.firstWhere((x) => x.id == 'final_espera_alfa');
+    EvaluadorSituacion jugarFinal(List<String> ordenes) => jugar('18', ordenes, id: 'final_espera_alfa');
+    const aprox = 'jetblue 254 continue approach runway 18';
+    const despegue = 'dominican 537 runway 18 cleared for takeoff wind calm';
+    const rodaje = 'avianca 119 ruede al punto de espera alfa pista 18 vía alfa';
+    const retroceso = 'copa 242 retroceso y encendido aprobado pista 18';
+
+    test('la escena: final a 10 NM, alfa, retrocedido en P-16 y L-1 pidiendo retroceso', () {
+      expect(s.pistas, ['18']);
+      final m = MotorTorre(s.config('18'));
+      s.preparar(m);
+      expect(m.avion('JBU254')!.fase, Fase.enFinal);
+      expect(m.avion('JBU254')!.distFinal, closeTo(10 * nm, 1));
+      expect(m.avion('DWI537')!.fase, Fase.puntoEspera);
+      expect(m.avion('DWI537')!.nodoActual, 'A_H');
+      expect(m.avion('AVA119')!.fase, Fase.listoRodar);
+      expect(m.avion('AVA119')!.puesto, 'P16');
+      expect(m.avion('CMP242')!.fase, Fase.enPuesto);
+      expect(m.avion('CMP242')!.puesto, 'L1');
+      expect(m.tiras.where((t) => t.impresa).length, 4);
+      expect(m.faltas, 0);
+      expect(m.puntos, 0);
+      // En la radio solo quedan los que llaman ahora: L-1 y el de final.
+      final radio = m.tomarTransmisiones().map((t) => t.quien).toList();
+      expect(radio, containsAll(['CMP242', 'JBU254']));
+      expect(radio, isNot(contains('DWI537')));
+      expect(radio, isNot(contains('AVA119')));
+    });
+
+    test('orden correcto, primero continuar aproximación: aprueba', () {
+      final e = jugarFinal([aprox, despegue, rodaje, retroceso]);
+      expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+      expect(e.resultado!.puntaje, 100, reason: e.resultado!.desglose.join(' / '));
+    });
+
+    test('orden correcto, primero el despegue: también aprueba', () {
+      final e = jugarFinal([despegue, aprox, rodaje, retroceso]);
+      expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+      expect(e.resultado!.puntaje, 100, reason: e.resultado!.desglose.join(' / '));
+    });
+
+    test('con «confirm ready for departure» antes y la autorización de aterrizaje después: aprueba', () {
+      final e = jugarFinal([
+        'dominican 537 confirm, ready for departure? traffic 10 miles final',
+        aprox,
+        despegue,
+        rodaje,
+        'jetblue 254 runway 18 cleared to land wind calm',
+        retroceso,
+      ]);
+      expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+      expect(e.resultado!.puntaje, 100, reason: e.resultado!.desglose.join(' / '));
+    });
+
+    test('orden incorrecto: el rodaje antes del despegue falla', () {
+      final e = jugarFinal([aprox, rodaje]);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('Dominican 537 (despegue)'));
+    });
+
+    test('orden incorrecto: el retroceso de L-1 antes del rodaje de P-16 falla', () {
+      final e = jugarFinal([despegue, aprox, retroceso]);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('Avianca 119 (rodaje al punto de espera alfa vía alfa)'));
+    });
+
+    test('orden incorrecto: empezar por el rodaje falla y nombra los dos primeros', () {
+      final e = jugarFinal([rodaje]);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('JetBlue 254 (continuar aproximación) o Dominican 537 (despegue)'));
+    });
+
+    test('instrucción equivocada: autorizar el aterrizaje en vez de continuar la aproximación falla', () {
+      final e = jugarFinal(['jetblue 254 runway 18 cleared to land wind calm']);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, 'JetBlue 254 debía recibir continuar aproximación, no autorización de aterrizaje.');
+    });
+
+    test('instrucción equivocada: alinear y mantener en vez de despegar falla', () {
+      final e = jugarFinal([aprox, 'dominican 537 line up and wait runway 18']);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('debía recibir despegue'));
+    });
+
+    test('variante incorrecta: rodaje de P-16 por charlie falla', () {
+      final e = jugarFinal([aprox, despegue, 'avianca 119 ruede al punto de espera alfa pista 18 vía charlie']);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('alfa vía alfa'));
+      expect(e.resultado!.motivo, contains('charlie'));
+    });
+
+    for (final v in ['largo', 'corto']) {
+      test('variante incorrecta: retroceso $v en L-1 falla (debe ser normal)', () {
+        final e = jugarFinal([aprox, despegue, rodaje, 'copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso $v']);
+        expect(e.resultado?.aprobado, isFalse);
+        expect(e.resultado!.motivo, 'Copa 242 debía hacer retroceso normal (ni largo ni corto), no $v.');
+      });
+    }
+
+    test('«confirm ready for departure»: el piloto contesta y no despega', () {
+      final m = MotorTorre(s.config('18'));
+      s.preparar(m);
+      m.tomarTransmisiones();
+      expect(m.ejecutar('dominican 537 confirm, ready for departure? traffic 10 miles final'), isTrue);
+      expect(m.ultimaAccion, Accion.listoDespegue);
+      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'DWI537').map((t) => t.texto).toList();
+      expect(dicho, ['Ready for departure, Dominican 537.']);
+      for (var i = 0; i < 20; i++) {
+        m.tick(0.5);
+      }
+      expect(m.avion('DWI537')!.fase, Fase.puntoEspera);
+    });
+  });
+
+  group('fraseología: ¿listo para despegue?', () {
+    for (final f in [
+      'all191 confirm, ready for departure? traffic 10 miles final',
+      'JBU191 confirm ready for departure traffic 7 miles on final',
+      'JBU191 ready for departure? traffic on final',
+      'JBU191 confirme listo para despegue, tránsito a 10 millas en final',
+      'JBU191 confirme listos para la salida',
+    ]) {
+      test(f, () {
+        final o = interpretar(f, const ['JBU191']);
+        expect(o.tiene(Clave.listoDespegue), isTrue);
+        expect(o.tiene(Clave.despegar), isFalse);
+      });
+    }
+    test('«cleared for takeoff» sigue siendo despegue', () {
+      final o = interpretar('JBU191 runway 18 cleared for takeoff', const ['JBU191']);
+      expect(o.tiene(Clave.despegar), isTrue);
+      expect(o.tiene(Clave.listoDespegue), isFalse);
+    });
+  });
+}

@@ -187,6 +187,7 @@ enum Clave {
   expedite,
   rampa,
   siga,
+  listoDespegue, // «confirm, ready for departure? traffic 10 miles final»
 }
 
 class Orden {
@@ -908,6 +909,13 @@ Orden interpretar(String texto, Iterable<String> activos) {
   if (hay('giro') && (hay('180') || hay('media'))) claves.add(Clave.giro180);
   if (hay('expedite')) claves.add(Clave.expedite);
   if (hay('siga')) claves.add(Clave.siga);
+  // «ALL191 confirm, ready for departure? traffic 10 miles final» / «confirme
+  // listo para despegue, tránsito a 10 millas en final»: es una pregunta, no
+  // la autorización de despegue (salvo que también diga «autorizado»).
+  if ((hay('ready') || hay('listo') || hay('listos')) && (hay('salida') || hay('despegar')) && !hay('autorizado')) {
+    claves.add(Clave.listoDespegue);
+    claves.remove(Clave.despegar);
+  }
 
   // Retroceso condicionado: «luego del tránsito… retroceso aprobado».
   var tras = 0;
@@ -948,7 +956,7 @@ const Set<String> _palabrasIngles = {
   'runway', 'taxi', 'cleared', 'vacate', 'welcome', 'follow', 'holding', 'approved', 'line', 'up', 'takeoff', 'traffic', 'behind', 'hold', 'wait',
   'ahead', 'number', 'position', 'land', 'contact', 'departure', 'push', 'back', 'start', 'short', 'approach', 'go', 'around', 'sight', 'in',
   'turn', 'at', 'present', 'ramp', 'give', 'way', 'then', 'to', 'and', 'the', 'for', 'of', 'from', 'after', 'second', 'facing', 'north', 'south',
-  'long', 'wind', 'knots', 'due', 'heading', 'feet', 'thousand', 'miles', 'climb', 'maintain', 'confirm', 'affirm', 'negative', 'you', 'your', 'do', 'have', 'on', 'via', 'continue', 'pushed', 'point', 'good', 'day', 'roger', 'copied',
+  'long', 'wind', 'knots', 'due', 'heading', 'feet', 'thousand', 'miles', 'climb', 'maintain', 'confirm', 'ready', 'affirm', 'negative', 'you', 'your', 'do', 'have', 'on', 'via', 'continue', 'pushed', 'point', 'good', 'day', 'roger', 'copied',
   'ranway', 'ronwey', 'runwey', 'ronway', 'ranwey', 'klir', 'clir', 'clear', 'teikof', 'teikoff', 'takeof', 'tekoff', 'off', 'degrees', 'degress',
 };
 const Set<String> _palabrasEspanol = {
@@ -956,7 +964,7 @@ const Set<String> _palabrasEspanol = {
   'mantenga', 'abandone', 'abandonar', 'alinee', 'posicion', 'punto', 'espera', 'contacte', 'salida', 'viento', 'nudos', 'detras', 'transito', 'giro',
   'presente', 'siga', 'ceda', 'paso', 'rampa', 'fuera', 'luego', 'del', 'de', 'la', 'el', 'y', 'a', 'al', 'por', 'con', 'su', 'en', 'vista', 'tiene',
   'bienvenido', 'numero', 'continue', 'aproximacion', 'efectue', 'prevea', 'cara', 'norte', 'sur', 'largo', 'corto', 'segundo', 'tras', 'frustrada',
-  'aire', 'ida', 'confirme', 'afirmativo', 'negativo', 'buenas', 'tardes', 'noches', 'hasta', 'via', 'recibido', 'copiado',
+  'aire', 'ida', 'confirme', 'listo', 'afirmativo', 'negativo', 'buenas', 'tardes', 'noches', 'hasta', 'via', 'recibido', 'copiado',
 };
 
 /// En qué idioma habló la torre: 'en', 'es', o null si no se sabe (cuentan

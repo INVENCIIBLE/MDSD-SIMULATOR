@@ -116,6 +116,14 @@ Cuando el analizador local no reconoce el avión o la instrucción de una frase 
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
 
+## Situaciones
+
+Ejercicios cortos y prehechos en el menú principal (tarjeta «Situaciones»), para entrenar el orden de prioridad. Cada uno arma una escena fija sin tráfico automático, deja un tiempo de análisis con el reloj quieto y compara las órdenes del controlador con las esperadas, en orden. Si se sale del orden, no aprueba. Al final muestra lo esperado y lo que dio, con un puntaje.
+
+- **Retrocesos en P-14 y P-15:** pista 18, primero P-14 retroceso largo y luego P-15 retroceso corto; pista 36, al revés. La pista sale al azar.
+
+Los ejercicios están en `lib/juego/torre/situaciones.dart` y sus imágenes en `assets/situaciones/`. Solo se cambian por código.
+
 ## Estructura
 
 | Archivo | Qué hace |
@@ -168,3 +176,13 @@ Posible arreglo:
 - Que el ocupante pida salir aunque se haya llegado al límite de salidas.
 
 Falta decidir si la regla es intencional.
+
+## Ventanas de plan de vuelo (FPL)
+
+Como en el sistema de MDPC. En computadora se abren con el botón **FPL** de la barra de arriba; en el teléfono, con la pestaña **FPL** de abajo.
+
+- **Non Active FPL**: una tarjeta por cada salida que aún no tiene hora (indicativo, EET, TAS, FR, ADEP, ADES, tipo, WTC, ETD y ETA).
+- **Planning Window**: doble clic en una tarjeta. Muestra el plan del vuelo. Un toque en **ETD** pone la hora actual del simulador + 30 minutos; el vuelo pasa a Departure FPL y su tira queda impresa.
+- **Departure FPL**: las salidas con ETD, por hora. Un toque en **GND-DEP** deja escoger PENDING, RQ-ATC, PUSH-BACK, TAXYING, RELEASED o TAKE OFF.
+
+TAS, EET y RFL son aproximados por tipo y destino (`lib/juego/torre/plan_vuelo.dart`). El simulador no tiene ruta, SID ni equipos, así que esos campos salen vacíos.

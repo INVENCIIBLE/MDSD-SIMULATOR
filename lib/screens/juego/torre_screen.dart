@@ -11,6 +11,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../juego/estudio/banco_preguntas.dart';
 import '../../juego/torre/aproximacion_rnav.dart';
 import '../../juego/torre/clase.dart';
 import '../../juego/torre/fraseologia.dart';
@@ -18,14 +19,18 @@ import '../../juego/torre/mdsd_datos.dart';
 import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
 import '../../juego/torre/pizarra.dart';
+import '../../juego/torre/plan_vuelo.dart';
+import '../../juego/torre/situaciones.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
+import 'estudio_screen.dart';
 
 part 'cursores.dart';
 part 'diagnostico_voz.dart';
 part 'dibujo.dart';
 part 'en_vivo.dart';
 part 'instructor_screen.dart';
+part 'ventanas_fpl.dart';
 
 /// Casilla (índice, 0 = la 1 de abajo) donde entra una tira de salida recién
 /// impresa: justo encima de la última tira. Con el tablero vacío, la 4. Si la
@@ -111,6 +116,7 @@ const Map<Clave, String> _nombreClave = {
   Clave.puntoEspera: 'punto de espera', Clave.mantener: 'mantener', Clave.finalCorta: 'final', Clave.abandonar: 'abandonar pista',
   Clave.idaAlAire: 'ida al aire', Clave.contacte: 'contactar salida', Clave.cruce: 'cruzar', Clave.mantengaFuera: 'mantener fuera',
   Clave.backtrack: 'backtrack', Clave.porPista: 'por la pista', Clave.giro180: 'giro de 180', Clave.expedite: 'expedite',
+  Clave.listoDespegue: 'listo para despegue',
 };
 
 class _Linea {
@@ -165,6 +171,20 @@ class _TorreScreenState extends State<TorreScreen> {
   // Sala propia para que otros miren mi turno (practicando solo).
   bool permitirEspectadores = false;
   bool? vistaAncha; // menú: null = según el ancho; true = computadora; false = celular
+  String modoMenu = 'turno'; // modo elegido en el menú: turno, situaciones, estudio, clase, vivo
+
+  // Modo estudio: banco de la guía del IDAC.
+  List<PreguntaGuia>? guia;
+  int? estudioCantidad = 30; // null = cantidad personalizada
+  String? estudioMateria; // null = todas
+  final TextEditingController _textoCantidad = TextEditingController();
+
+  // Situación (ejercicio prehecho) en curso: null en un turno normal.
+  Situacion? situacion;
+  EvaluadorSituacion? evalSit;
+  double analisis = 0; // segundos de análisis que quedan (el reloj no corre)
+  bool resultadoVisto = false;
+  bool get enAnalisis => situacion != null && analisis > 0;
   bool salaPropia = false; // la sala en la que estoy es mía (claseCodigo)
   final _Lapiz lapiz = _Lapiz();
 
@@ -191,6 +211,12 @@ class _TorreScreenState extends State<TorreScreen> {
   final Set<String> tirasSacadas = {}; // sacada del tablero: algo pendiente
   final Map<String, String> horaRodaje = {}, horaDespegue = {};
   bool verTiras = false; // en el teléfono: tiras en lugar del registro
+  bool verFpl = false; // ventanas Non Active FPL y Departure FPL
+
+  /// Redibuja la pantalla (para las partes en otros archivos).
+  void _refrescar() {
+    if (mounted) setState(() {});
+  }
   bool listaAbierta = false; // en el teléfono arranca plegada para no tapar el mapa
   String aviso = '';
   DateTime _tAviso = DateTime.fromMillisecondsSinceEpoch(0);
@@ -220,6 +246,9 @@ class _TorreScreenState extends State<TorreScreen> {
       ..inglesPara = ((t) => motor?.inglesPara(t));
     voz.iniciar();
     _cargarAprendizaje();
+    cargarGuia().then((g) {
+      if (mounted) setState(() => guia = g);
+    }).catchError((_) {});
     vestibuloIniciar();
     _publicarEstado();
     HardwareKeyboard.instance.addHandler(_tecla);
@@ -258,6 +287,8 @@ class _TorreScreenState extends State<TorreScreen> {
       permitirEspectadores = p.getBool('espectadores') ?? false;
       final vista = p.getString('vistaMenu');
       vistaAncha = vista == null ? null : vista == 'pc';
+      final modo = p.getString('modoMenu');
+      if (const ['turno', 'situaciones', 'estudio', 'clase', 'vivo'].contains(modo)) modoMenu = modo!;
       final guardado = p.getString('nombre') ?? '';
       _textoNombre.text = guardado.isNotEmpty ? guardado : nombreAlAzar();
       if (guardado.isEmpty) await p.setString('nombre', _textoNombre.text);
@@ -282,6 +313,7 @@ class _TorreScreenState extends State<TorreScreen> {
     _textoMic.dispose();
     _textoServidor.dispose();
     _textoCodigo.dispose();
+    _textoCantidad.dispose();
     _textoNombre.dispose();
     if (enClase) salaCerrar();
     _foco.dispose();
@@ -527,21 +559,34 @@ class _TorreScreenState extends State<TorreScreen> {
     });
   }
 
-  void _empezar({bool clase = false, String? pistaClase}) {
+  void _empezar({bool clase = false, String? pistaClase, Situacion? sit}) {
     turnoClase = clase;
+    situacion = sit;
+    evalSit = null;
+    resultadoVisto = false;
     setState(() {
       // «?semilla=N» en la dirección web repite el mismo tráfico (para pruebas).
       final semilla = int.tryParse(Uri.base.queryParameters['semilla'] ?? '') ?? 0;
       final ahora = DateTime.now();
-      motor = MotorTorre(ConfigTorre(
-        dificultad: dificultad,
-        pistaEnUso: pistaClase ?? pista,
-        semilla: semilla,
-        traficoAutomatico: !clase, // en clase el tráfico lo pone el instructor
-        horaInicio: ahora.hour * 3600 + ahora.minute * 60 + ahora.second,
-        idiomaPorAerolinea: idiomaPorAerolinea,
-        idioma: idioma,
-      ));
+      final horaAhora = ahora.hour * 3600 + ahora.minute * 60 + ahora.second;
+      if (sit != null) {
+        final p = sit.pistaAlAzar();
+        final m = MotorTorre(sit.config(p, horaInicio: horaAhora));
+        sit.preparar(m);
+        motor = m;
+        evalSit = EvaluadorSituacion(sit, p);
+        analisis = sit.segundosAnalisis.toDouble();
+      } else {
+        motor = MotorTorre(ConfigTorre(
+          dificultad: dificultad,
+          pistaEnUso: pistaClase ?? pista,
+          semilla: semilla,
+          traficoAutomatico: !clase, // en clase el tráfico lo pone el instructor
+          horaInicio: horaAhora,
+          idiomaPorAerolinea: idiomaPorAerolinea,
+          idioma: idioma,
+        ));
+      }
       ordenLlegadas
         ..clear()
         ..addAll(List.filled(casillasMin, null));
@@ -566,7 +611,7 @@ class _TorreScreenState extends State<TorreScreen> {
     _reloj?.cancel();
     _reloj = Timer.periodic(const Duration(milliseconds: 50), (_) => _tick());
     _vaciarCola();
-    if (!clase && permitirEspectadores && salaDisponible && !enClase) _abrirSalaPropia();
+    if (!clase && sit == null && permitirEspectadores && salaDisponible && !enClase) _abrirSalaPropia();
     _publicarEstado();
   }
 
@@ -624,7 +669,11 @@ class _TorreScreenState extends State<TorreScreen> {
     _reloj?.cancel();
     voz.cambiarMic(false);
     voz.pausar(true).then((_) => voz.pausar(false));
-    setState(() => motor = null);
+    setState(() {
+      motor = null;
+      situacion = null;
+      evalSit = null;
+    });
     _publicarEstado();
   }
 
@@ -640,7 +689,27 @@ class _TorreScreenState extends State<TorreScreen> {
         salaEnviar(jsonEncode(FotoClase.de(m, pausa: pausa).aJson()));
       }
     }
-    if (m == null || pausa || m.terminado) return;
+    if (m == null || pausa) return;
+    final ev = evalSit;
+    if (ev != null) {
+      if (analisis > 0) {
+        // Tiempo de análisis: la escena queda quieta.
+        analisis = max(0, analisis - dt);
+        _vaciarCola();
+        if (mounted) setState(() {});
+        return;
+      }
+      if (!m.terminado && !ev.terminado) m.tick(dt * velocidad);
+      ev.tick(m, dt * velocidad);
+      _vaciarCola();
+      if (ev.terminado && !resultadoVisto) {
+        resultadoVisto = true;
+        _mostrarResultado(ev);
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    if (m.terminado) return;
     m.tick(dt * velocidad);
     _vaciarCola();
     if (mounted) setState(() {});
@@ -670,7 +739,7 @@ class _TorreScreenState extends State<TorreScreen> {
     }
     final m = motor;
     final t = texto.trim();
-    if (m == null || t.isEmpty || pausa || m.terminado) return;
+    if (m == null || t.isEmpty || pausa || m.terminado || enAnalisis || (evalSit?.terminado ?? false)) return;
     if (normalizar(t).contains('operaciones')) {
       _enviarOps(t); // «adelante Operaciones…» también por el micrófono de torre
       return;
@@ -704,7 +773,8 @@ class _TorreScreenState extends State<TorreScreen> {
   void _ejecutarTorre(MotorTorre m, String t, {String? oido}) {
     final antes = aprendizaje.total + aprendizaje.noEntendidas.length;
     _vaciarCola(); // lo que ya estaba pendiente va detrás de la respuesta
-    m.ejecutar(t, oido: oido);
+    final ok = m.ejecutar(t, oido: oido);
+    evalSit?.registrar(m, t, ok);
     if (aprendizaje.total + aprendizaje.noEntendidas.length != antes) _guardarAprendizaje();
     _vaciarCola(respuesta: true);
     if (mounted) setState(() {});
@@ -796,18 +866,37 @@ class _TorreScreenState extends State<TorreScreen> {
           _guardarPreferencia('vistaMenu', s.first ? 'pc' : 'movil');
         },
       );
+      final ajustes = IconButton(
+        key: const Key('ajustes'),
+        onPressed: _abrirAjustes,
+        icon: const Icon(Icons.settings_outlined),
+        tooltip: 'Ajustes: audio, micrófono y Operaciones',
+      );
       final cabecera = ancha
-          ? Row(children: [Expanded(child: titulo), nombre, const SizedBox(width: 10), selectorVista])
+          ? Row(children: [Expanded(child: titulo), nombre, const SizedBox(width: 6), ajustes, const SizedBox(width: 6), selectorVista])
           : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [Expanded(child: titulo), selectorVista]),
+              Row(children: [Expanded(child: titulo), ajustes, selectorVista]),
               const SizedBox(height: 10),
               nombre,
             ]);
 
-      final turno = _tarjeta(icono: Icons.flight_takeoff, titulo: 'Nuevo turno', hijos: [
+      // ── Paneles de cada modo ──
+      final turno = _tarjeta(icono: Icons.flight_takeoff, titulo: 'Turno libre', hijos: [
         _segmentos('Pista en uso', [('18', '18'), ('36', '36')], pista, (v) => pista = v),
         _segmentos('Dificultad', [('Fácil', Dificultad.facil), ('Normal', Dificultad.normal), ('Difícil', Dificultad.dificil)], dificultad, (v) => dificultad = v),
         _segmentos('Idioma', [('Mixto', IdiomaPractica.mixto), ('Inglés', IdiomaPractica.ingles), ('Español', IdiomaPractica.espanol)], idioma, (v) => idioma = v),
+        SwitchListTile(
+          key: const Key('permitirEspectadores'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Dejar que otros miren mi turno', style: TextStyle(color: Colors.white)),
+          value: permitirEspectadores,
+          onChanged: salaDisponible
+              ? (v) {
+                  setState(() => permitirEspectadores = v);
+                  _guardarPreferencia('espectadores', v);
+                }
+              : null,
+        ),
         const SizedBox(height: 4),
         FilledButton(
           key: const Key('empezar'),
@@ -815,125 +904,119 @@ class _TorreScreenState extends State<TorreScreen> {
           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 18)),
           child: const Text('Empezar turno', style: TextStyle(fontSize: 18)),
         ),
-        const SizedBox(height: 8),
-        Wrap(alignment: WrapAlignment.center, spacing: 4, children: [
-          TextButton.icon(key: const Key('comoSeJuega'), onPressed: _ayuda, icon: const Icon(Icons.help_outline, size: 18), label: const Text('Cómo se juega')),
-          TextButton.icon(onPressed: _frasesAprendidas, icon: const Icon(Icons.school_outlined, size: 18), label: Text('Frases aprendidas (${aprendizaje.total})')),
+      ]);
+
+      final ejercicios = _tarjeta(icono: Icons.track_changes, titulo: 'Situaciones', hijos: [
+        Wrap(spacing: 12, runSpacing: 12, children: [
+          for (final sit in situaciones)
+            Container(
+              width: ancha ? 300 : double.infinity,
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.04), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
+              clipBehavior: Clip.antiAlias,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Image.asset(
+                  sit.imagen,
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(height: 150, color: Colors.white10, child: const Center(child: Icon(Icons.image_outlined, color: Colors.white38))),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(sit.titulo, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
+                    const SizedBox(height: 4),
+                    Text(sit.descripcion, style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3)),
+                    const SizedBox(height: 10),
+                    FilledButton.tonalIcon(
+                      key: Key('situacion_${sit.id}'),
+                      onPressed: () => _empezar(sit: sit),
+                      icon: const Icon(Icons.play_arrow, size: 18),
+                      label: const Text('Entrenar'),
+                    ),
+                  ]),
+                ),
+              ]),
+            ),
         ]),
       ]);
 
-      final nombresVoz = voz.voces;
-      final audio = _tarjeta(icono: Icons.tune, titulo: 'Audio', hijos: [
-        Row(children: [
-          const Expanded(child: Text('Voz de pilotos', style: TextStyle(color: Colors.white))),
-          Switch(value: voz.vocesActivas, onChanged: (v) => setState(() => voz.vocesActivas = v)),
-        ]),
-        Row(children: [
-          Expanded(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              underline: const SizedBox.shrink(),
-              dropdownColor: const Color(0xFF1B2A30),
-              style: const TextStyle(color: Colors.white70, fontSize: 14),
-              value: voz.vozElegida?['name'],
-              hint: Text(nombresVoz.isEmpty ? 'Buscando voces…' : 'Automática', style: const TextStyle(color: Colors.white70, fontSize: 14)),
-              items: [
-                const DropdownMenuItem<String>(value: null, child: Text('Automática')),
-                for (final v in nombresVoz)
-                  DropdownMenuItem<String>(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: (n) => setState(() {
-                voz.vozElegida = n == null ? null : nombresVoz.firstWhere((v) => v['name'] == n);
-              }),
+      final enMateria = guia == null ? 0 : guia!.where((p) => estudioMateria == null || p.materia == estudioMateria).length;
+      final estudio = _tarjeta(icono: Icons.menu_book, titulo: 'Estudio · Guía IDAC', hijos: [
+        if (guia == null)
+          const Text('Cargando preguntas…', style: TextStyle(color: Colors.white54))
+        else ...[
+          Text(
+            'Preguntas de la Guía de estudio del IDAC (Controlador de Tránsito Aéreo – Aeródromo). '
+            'Salen al azar y sin repetir; al responder verá la correcta.',
+            style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3),
+          ),
+          const SizedBox(height: 14),
+          const Text('Materia', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final m in [null, ...materiasDe(guia!)])
+              ChoiceChip(
+                label: Text(m ?? 'Todas (${guia!.length})'),
+                selected: estudioMateria == m,
+                onSelected: (_) => setState(() => estudioMateria = m),
+              ),
+          ]),
+          const SizedBox(height: 14),
+          const Text('Cantidad de preguntas', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            for (final n in const [30, 50, 100, 200])
+              ChoiceChip(
+                key: Key('estudioCantidad_$n'),
+                label: Text('$n'),
+                selected: estudioCantidad == n,
+                onSelected: n <= enMateria ? (_) => setState(() => estudioCantidad = n) : null,
+              ),
+            ChoiceChip(
+              key: const Key('estudioCantidad_todas'),
+              label: Text('Todas ($enMateria)'),
+              selected: estudioCantidad == -1,
+              onSelected: (_) => setState(() => estudioCantidad = -1),
             ),
-          ),
-          IconButton(onPressed: voz.probarVoz, icon: const Icon(Icons.volume_up_outlined), tooltip: 'Probar voz'),
-        ]),
-        const Divider(color: Colors.white10, height: 16),
-        Row(children: [
-          const Expanded(child: Text('Micrófono', style: TextStyle(color: Colors.white))),
-          OutlinedButton.icon(
-            key: const Key('configMic'),
-            onPressed: _abrirMic,
-            icon: const Icon(Icons.mic, size: 18),
-            label: const Text('Probar'),
-          ),
-        ]),
-      ]);
-
-      final conHaiku = ops.conHaiku;
-      final operaciones = _tarjeta(
-        icono: Icons.cell_tower,
-        titulo: 'Operaciones',
-        accion: Row(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: (conHaiku ? const Color(0xFF2E7D32) : const Color(0xFF8D6E63)).withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(6),
+            ChoiceChip(
+              key: const Key('estudioCantidad_otra'),
+              label: const Text('Otra'),
+              selected: estudioCantidad == null,
+              onSelected: (_) => setState(() => estudioCantidad = null),
             ),
-            child: Text(conHaiku ? 'Haiku conectado' : 'Respaldo', style: TextStyle(color: conHaiku ? const Color(0xFFA5D6A7) : const Color(0xFFD7CCC8), fontSize: 12)),
+            if (estudioCantidad == null)
+              SizedBox(
+                width: 90,
+                child: TextField(
+                  key: const Key('estudioCantidadTexto'),
+                  controller: _textoCantidad,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(hintText: '1–$enMateria', isDense: true),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            key: const Key('empezarEstudio'),
+            onPressed: _empezarEstudio,
+            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 18)),
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Empezar', style: TextStyle(fontSize: 18)),
           ),
-          IconButton(key: const Key('configOps'), onPressed: _configurarOps, icon: const Icon(Icons.settings_outlined, size: 20), tooltip: 'Servidor de Operaciones'),
-        ]),
-        hijos: const [],
-      );
-
-      final clase = _tarjeta(icono: Icons.school, titulo: 'Clase con instructor', hijos: [
-        Row(children: [
-          Expanded(
-            child: TextField(
-              key: const Key('codigoClase'),
-              controller: _textoCodigo,
-              textCapitalization: TextCapitalization.characters,
-              style: const TextStyle(color: Colors.white, fontSize: 16, letterSpacing: 3, fontWeight: FontWeight.w700),
-              decoration: const InputDecoration(hintText: 'CÓDIGO', hintStyle: TextStyle(color: Colors.white38, letterSpacing: 2), isDense: true),
-              onSubmitted: (_) => _unirClase(),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton.tonalIcon(
-            key: const Key('entrarClase'),
-            onPressed: claseUniendo ? null : _unirClase,
-            icon: claseUniendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login, size: 18),
-            label: Text(claseUniendo ? 'Conectando…' : 'Entrar'),
-          ),
-          OutlinedButton.icon(
-            key: const Key('entrarInvitado'),
-            onPressed: () {
-              final codigo = limpiarCodigo(_textoCodigo.text);
-              if (codigo.length < 4) {
-                _avisarMenu('Escriba el código que le dio el instructor.');
-                return;
-              }
-              Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: codigo, nombre: _textoNombre.text.trim()),
-              ));
-            },
-            icon: const Icon(Icons.visibility, size: 18),
-            label: const Text('Invitado'),
-          ),
-          OutlinedButton.icon(
-            key: const Key('soyInstructor'),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId, nombre: _textoNombre.text.trim()))),
-            icon: const Icon(Icons.co_present_outlined, size: 18),
-            label: const Text('Soy instructor'),
-          ),
-        ]),
-        if (enClase && motor == null)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text('Conectado a $claseCodigo. Esperando al instructor…', style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 13)),
-          ),
+        ],
       ]);
 
       final publicas = ValueListenableBuilder<Vestibulo>(
         valueListenable: vestibulo,
         builder: (context, v, _) {
           final clases = v.clasesPublicas;
-          return _tarjeta(icono: Icons.public, titulo: 'Clases públicas', hijos: [
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Clases públicas', style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
             if (!salaDisponible)
               const Text('Solo en la página web (Chrome o Edge).', style: TextStyle(color: Colors.white54, fontSize: 13))
             else if (clases.isEmpty)
@@ -980,57 +1063,290 @@ class _TorreScreenState extends State<TorreScreen> {
         },
       );
 
+      final clase = _tarjeta(icono: Icons.school, titulo: 'Clase con instructor', hijos: [
+        TextField(
+          key: const Key('codigoClase'),
+          controller: _textoCodigo,
+          textCapitalization: TextCapitalization.characters,
+          style: const TextStyle(color: Colors.white, fontSize: 16, letterSpacing: 3, fontWeight: FontWeight.w700),
+          decoration: const InputDecoration(hintText: 'CÓDIGO', hintStyle: TextStyle(color: Colors.white38, letterSpacing: 2), isDense: true),
+          onSubmitted: (_) => _unirClase(),
+        ),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.tonalIcon(
+            key: const Key('entrarClase'),
+            onPressed: claseUniendo ? null : _unirClase,
+            icon: claseUniendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login, size: 18),
+            label: Text(claseUniendo ? 'Conectando…' : 'Entrar'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('entrarInvitado'),
+            onPressed: () {
+              final codigo = limpiarCodigo(_textoCodigo.text);
+              if (codigo.length < 4) {
+                _avisarMenu('Escriba el código que le dio el instructor.');
+                return;
+              }
+              Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: codigo, nombre: _textoNombre.text.trim()),
+              ));
+            },
+            icon: const Icon(Icons.visibility, size: 18),
+            label: const Text('Invitado'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('soyInstructor'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => InstructorScreen(micId: voz.micId, nombre: _textoNombre.text.trim()))),
+            icon: const Icon(Icons.co_present_outlined, size: 18),
+            label: const Text('Soy instructor'),
+          ),
+        ]),
+        if (enClase && motor == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text('Conectado a $claseCodigo. Esperando al instructor…', style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 13)),
+          ),
+        const Divider(color: Colors.white10, height: 28),
+        publicas,
+      ]);
+
       final enVivo = _tarjeta(icono: Icons.podcasts, titulo: 'En vivo', hijos: [
         _SeccionEnVivo(
-          permitir: permitirEspectadores,
-          alCambiar: (v) {
-            setState(() => permitirEspectadores = v);
-            _guardarPreferencia('espectadores', v);
-          },
           alMirar: (p) => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => InstructorScreen(micId: voz.micId, invitadoCodigo: p.sala, nombre: _textoNombre.text.trim(), espectador: true),
           )),
         ),
       ]);
 
+      final panel = switch (modoMenu) {
+        'situaciones' => ejercicios,
+        'estudio' => estudio,
+        'clase' => clase,
+        'vivo' => enVivo,
+        _ => turno,
+      };
+
+      // ── Tarjetas de modo ──
+      final modos = ValueListenableBuilder<Vestibulo>(
+        valueListenable: vestibulo,
+        builder: (context, v, _) {
+          final n = v.clasesPublicas.length;
+          final tarjetas = [
+            _modo('turno', Icons.flight_takeoff, 'Turno libre', 'Tráfico continuo'),
+            _modo('situaciones', Icons.track_changes, 'Situaciones', situaciones.length == 1 ? '1 ejercicio' : '${situaciones.length} ejercicios'),
+            _modo('estudio', Icons.menu_book, 'Estudio', guia == null ? 'Guía IDAC' : '${guia!.length} preguntas'),
+            _modo('clase', Icons.school, 'Clase', n == 0 ? 'Con instructor' : (n == 1 ? '1 clase pública' : '$n clases públicas')),
+            _modo('vivo', Icons.podcasts, 'En vivo', !salaDisponible || v.gente.isEmpty ? 'Mirar a otros' : '${v.gente.length} en línea · ${v.practicando} practicando'),
+          ];
+          if (ancha) {
+            return Row(children: [
+              for (var i = 0; i < tarjetas.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: tarjetas[i]),
+              ],
+            ]);
+          }
+          return Column(children: [
+            for (var i = 0; i < tarjetas.length; i += 2) ...[
+              if (i > 0) const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: tarjetas[i]),
+                const SizedBox(width: 10),
+                Expanded(child: i + 1 < tarjetas.length ? tarjetas[i + 1] : const SizedBox()),
+              ]),
+            ],
+          ]);
+        },
+      );
+
       const pie = Text(
         'Simulador de ocio. No sustituye los oficiales de ninguna institución.',
         textAlign: TextAlign.center,
         style: TextStyle(color: Colors.white30, fontSize: 11),
       );
-      const sep = SizedBox(height: 12);
 
-      if (!ancha) {
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-              children: [cabecera, const SizedBox(height: 18), turno, sep, publicas, sep, clase, sep, audio, sep, operaciones, sep, enVivo, const SizedBox(height: 16), pie],
-            ),
-          ),
-        );
-      }
-      return SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+      final contenido = SingleChildScrollView(
+        padding: ancha ? const EdgeInsets.symmetric(horizontal: 24, vertical: 28) : const EdgeInsets.fromLTRB(16, 20, 16, 20),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: Column(children: [
+            constraints: BoxConstraints(maxWidth: ancha ? 1040 : 520),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               cabecera,
-              const SizedBox(height: 22),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(flex: 11, child: Column(children: [turno, sep, publicas])),
-                const SizedBox(width: 16),
-                Expanded(flex: 10, child: Column(children: [clase, sep, audio, sep, operaciones, sep, enVivo])),
-              ]),
+              SizedBox(height: ancha ? 22 : 18),
+              modos,
+              const SizedBox(height: 14),
+              ancha && modoMenu == 'turno' ? Center(child: SizedBox(width: 560, child: panel)) : panel,
               const SizedBox(height: 20),
               pie,
             ]),
           ),
         ),
       );
+      // Vista de computadora forzada en pantalla angosta: mantiene su ancho y
+      // se desplaza de lado, como una página de escritorio en el celular.
+      if (ancha && c.maxWidth < 900) {
+        return SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: 1000, child: contenido));
+      }
+      return contenido;
     });
+  }
+
+  void _empezarEstudio() {
+    final banco = guia;
+    if (banco == null) return;
+    final disponibles = banco.where((p) => estudioMateria == null || p.materia == estudioMateria).length;
+    final n = switch (estudioCantidad) {
+      null => int.tryParse(_textoCantidad.text.trim()) ?? 0,
+      -1 => disponibles,
+      final c => c,
+    };
+    if (n < 1) {
+      _avisarMenu('Escriba cuántas preguntas quiere (1 a $disponibles).');
+      return;
+    }
+    final preguntas = elegirPreguntas(banco, n, materia: estudioMateria);
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EstudioScreen(preguntas: preguntas)));
+  }
+
+  /// Una tarjeta de modo de juego del menú.
+  Widget _modo(String id, IconData icono, String titulo, String linea) {
+    final activo = modoMenu == id;
+    return Material(
+      color: activo ? const Color(0xFF1E3A44) : _fondoTarjeta,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: activo ? const Color(0xFF90CAF9) : Colors.white10, width: activo ? 1.5 : 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key('modo_$id'),
+        onTap: () {
+          setState(() => modoMenu = id);
+          _guardarPreferencia('modoMenu', id);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icono, color: activo ? const Color(0xFF90CAF9) : Colors.white70, size: 26),
+            const SizedBox(height: 10),
+            Text(titulo, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Ajustes que no cambian de un turno a otro: audio, micrófono, Operaciones,
+  /// ayuda y frases aprendidas.
+  void _abrirAjustes() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialogo) {
+        void cambiar(VoidCallback f) {
+          setState(f);
+          setDialogo(() {});
+        }
+
+        final nombresVoz = voz.voces;
+        final conHaiku = ops.conHaiku;
+        const subtitulo = TextStyle(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.5);
+        return AlertDialog(
+          key: const Key('panelAjustes'),
+          title: const Text('Ajustes'),
+          content: SizedBox(
+            width: min(440, MediaQuery.sizeOf(ctx).width - 128), // en celular se achica
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('AUDIO', style: subtitulo),
+                Row(children: [
+                  const Expanded(child: Text('Voz de pilotos', style: TextStyle(color: Colors.white))),
+                  Switch(value: voz.vocesActivas, onChanged: (v) => cambiar(() => voz.vocesActivas = v)),
+                ]),
+                Row(children: [
+                  Expanded(
+                    child: DropdownButton<String>(
+                      isExpanded: true,
+                      underline: const SizedBox.shrink(),
+                      dropdownColor: const Color(0xFF1B2A30),
+                      style: const TextStyle(color: Colors.white70, fontSize: 14),
+                      value: voz.vozElegida?['name'],
+                      hint: Text(nombresVoz.isEmpty ? 'Buscando voces…' : 'Automática', style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                      items: [
+                        const DropdownMenuItem<String>(value: null, child: Text('Automática')),
+                        for (final v in nombresVoz)
+                          DropdownMenuItem<String>(value: v['name'], child: Text('${v['name']} (${v['locale']})', overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (n) => cambiar(() {
+                        voz.vozElegida = n == null ? null : nombresVoz.firstWhere((v) => v['name'] == n);
+                      }),
+                    ),
+                  ),
+                  IconButton(onPressed: voz.probarVoz, icon: const Icon(Icons.volume_up_outlined), tooltip: 'Probar voz'),
+                ]),
+                Row(children: [
+                  const Expanded(child: Text('Micrófono', style: TextStyle(color: Colors.white))),
+                  OutlinedButton.icon(
+                    key: const Key('configMic'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _abrirMic();
+                    },
+                    icon: const Icon(Icons.mic, size: 18),
+                    label: const Text('Probar'),
+                  ),
+                ]),
+                const Divider(color: Colors.white10, height: 28),
+                const Text('OPERACIONES', style: subtitulo),
+                const SizedBox(height: 6),
+                Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: (conHaiku ? const Color(0xFF2E7D32) : const Color(0xFF8D6E63)).withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(conHaiku ? 'Haiku conectado' : 'Respaldo', style: TextStyle(color: conHaiku ? const Color(0xFFA5D6A7) : const Color(0xFFD7CCC8), fontSize: 12)),
+                  ),
+                  TextButton.icon(
+                    key: const Key('configOps'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _configurarOps();
+                    },
+                    icon: const Icon(Icons.settings_outlined, size: 18),
+                    label: const Text('Servidor'),
+                  ),
+                ]),
+                const Divider(color: Colors.white10, height: 28),
+                Wrap(spacing: 4, children: [
+                  TextButton.icon(
+                    key: const Key('comoSeJuega'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _ayuda();
+                    },
+                    icon: const Icon(Icons.help_outline, size: 18),
+                    label: const Text('Cómo se juega'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _frasesAprendidas();
+                    },
+                    icon: const Icon(Icons.school_outlined, size: 18),
+                    label: Text('Frases aprendidas (${aprendizaje.total})'),
+                  ),
+                ]),
+              ]),
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))],
+        );
+      }),
+    );
   }
 
   void _ayuda() {
@@ -1107,6 +1423,97 @@ class _TorreScreenState extends State<TorreScreen> {
             child: const Text('Copiar no entendidas'),
           ),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar')),
+        ],
+      ),
+    );
+  }
+
+  /// Cartel del ejercicio sobre el mapa: análisis con cuenta atrás, o el
+  /// tiempo que queda.
+  Widget _avisoSituacion() {
+    final sit = situacion!, ev = evalSit;
+    final pistaTxt = 'Pista en uso ${motor?.enUso.nombre ?? ''}';
+    if (enAnalisis) {
+      return Container(
+        key: const Key('analisisSituacion'),
+        constraints: const BoxConstraints(maxWidth: 440),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: const Color(0xEE15242A), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white24)),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(sit.titulo, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(sit.descripcion, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.35)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(pistaTxt, style: const TextStyle(color: Color(0xFFFFCA28), fontWeight: FontWeight.w700)),
+            Text('Analice: ${analisis.ceil()} s', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            FilledButton(key: const Key('empezarSituacion'), onPressed: () => setState(() => analisis = 0), child: const Text('Listo')),
+          ]),
+        ]),
+      );
+    }
+    if (ev == null || ev.terminado) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(color: const Color(0xDD15242A), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white24)),
+      child: Text('${sit.titulo} · $pistaTxt · ${ev.restante.ceil()} s',
+          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  void _mostrarResultado(EvaluadorSituacion ev) {
+    final r = ev.resultado!;
+    Widget lista(String titulo, List<String> l) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(titulo, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            if (l.isEmpty) const Text('—', style: TextStyle(color: Colors.white70)),
+            for (var i = 0; i < l.length; i++) Text('${i + 1}. ${l[i]}', style: const TextStyle(color: Colors.white)),
+          ]),
+        );
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        key: const Key('resultadoSituacion'),
+        title: Row(children: [
+          Icon(r.aprobado ? Icons.check_circle : Icons.cancel, color: r.aprobado ? const Color(0xFF81C784) : const Color(0xFFE57373)),
+          const SizedBox(width: 8),
+          Text(r.aprobado ? 'Aprobado · ${r.puntaje} puntos' : 'No aprobado'),
+        ]),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(r.motivo, style: const TextStyle(color: Colors.white70)),
+            Text('Pista en uso ${ev.pista}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            lista('Lo esperado', r.esperado),
+            lista('Lo que dio', r.dicho),
+            if (r.desglose.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(key: const Key('desglosePuntaje'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Puntaje', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  for (final d in r.desglose) Text(d, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                ]),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _salir();
+            },
+            child: const Text('Menú'),
+          ),
+          FilledButton(
+            key: const Key('repetirSituacion'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _empezar(sit: ev.situacion);
+            },
+            child: const Text('Repetir'),
+          ),
         ],
       ),
     );
@@ -1347,6 +1754,12 @@ class _TorreScreenState extends State<TorreScreen> {
       final mapa = Stack(children: [
         Positioned.fill(child: _mapa(m)),
         Positioned(left: 6, top: 6, width: min(250, c.maxWidth * 0.62), child: _lista(m)),
+        if (situacion != null) Positioned(top: 8, left: 0, right: 0, child: Center(child: _avisoSituacion())),
+        // En pantalla ancha las ventanas de plan de vuelo van sobre el mapa.
+        if (ancho && verFpl) ...[
+          Positioned(right: 4, top: 4, bottom: 4, width: 262, child: _nonActiveFpl(m)),
+          Positioned(left: 4, right: 270, bottom: 4, height: 200, child: _departureFpl(m)),
+        ],
       ]);
       if (ancho) {
         return Column(children: [
@@ -1374,11 +1787,20 @@ class _TorreScreenState extends State<TorreScreen> {
         Container(
           color: const Color(0xFF14242B),
           child: Row(children: [
-            _pestana('Registro', !verTiras, () => setState(() => verTiras = false)),
-            _pestana('Tiras (${m.tiras.length})', verTiras, () => setState(() => verTiras = true), key: const Key('verTiras')),
+            _pestana('Registro', !verTiras && !verFpl, () => setState(() => verTiras = verFpl = false)),
+            _pestana('Tiras (${m.tiras.length})', verTiras && !verFpl, () => setState(() {
+                  verTiras = true;
+                  verFpl = false;
+                }), key: const Key('verTiras')),
+            _pestana('FPL', verFpl, () => setState(() => verFpl = true), key: const Key('verFplPestana')),
           ]),
         ),
-        SizedBox(height: verTiras ? 230 : 118, child: verTiras ? _tiras(m, enColumna: false) : _registro()),
+        SizedBox(
+          height: verFpl ? 300 : (verTiras ? 230 : 118),
+          child: verFpl
+              ? Column(children: [Expanded(child: _nonActiveFpl(m)), Expanded(child: _departureFpl(m))])
+              : (verTiras ? _tiras(m, enColumna: false) : _registro()),
+        ),
         _entrada(),
       ]);
     });
@@ -1715,6 +2137,7 @@ class _TorreScreenState extends State<TorreScreen> {
               style: TextStyle(color: pttPulsado ? Colors.white : Colors.white54, fontSize: 13, fontStyle: FontStyle.italic),
             ),
           ),
+          if (MediaQuery.sizeOf(context).width >= 1000) _botonFpl(),
           _botonBarraDelta(m),
           if (enClase) _indicadorClase(),
           boton(Icons.logout, enClase && !salaPropia ? 'Salir de la clase' : 'Salir del turno', _salir),
@@ -1722,6 +2145,25 @@ class _TorreScreenState extends State<TorreScreen> {
       ]),
     );
   }
+
+  /// Botón que muestra u oculta las ventanas Non Active FPL y Departure FPL.
+  Widget _botonFpl() => Tooltip(
+        message: verFpl ? 'Ocultar las ventanas de plan de vuelo' : 'Ver Non Active FPL y Departure FPL',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: OutlinedButton(
+            key: const Key('verFpl'),
+            onPressed: () => setState(() => verFpl = !verFpl),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              backgroundColor: verFpl ? const Color(0xFF546E7A) : Colors.transparent,
+              side: BorderSide(color: verFpl ? Colors.white70 : Colors.white38),
+            ),
+            child: Text('FPL', style: TextStyle(color: verFpl ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
+          ),
+        ),
+      );
 
   /// Botón que enciende o apaga la barra de parada roja de delta.
   Widget _botonBarraDelta(MotorTorre m) {

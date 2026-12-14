@@ -5,10 +5,8 @@
 part of 'torre_screen.dart';
 
 class _SeccionEnVivo extends StatelessWidget {
-  final bool permitir;
-  final ValueChanged<bool> alCambiar;
   final void Function(EnLinea) alMirar;
-  const _SeccionEnVivo({required this.permitir, required this.alCambiar, required this.alMirar});
+  const _SeccionEnVivo({required this.alMirar});
 
   @override
   Widget build(BuildContext context) {
@@ -47,15 +45,13 @@ class _SeccionEnVivo extends StatelessWidget {
                   ],
                 ),
               ),
-            SwitchListTile(
-              key: const Key('permitirEspectadores'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Dejar que otros miren mi turno', style: TextStyle(color: Colors.white)),
-              value: permitir,
-              onChanged: salaDisponible ? alCambiar : null,
-            ),
+            if (salaDisponible && v.gente.isNotEmpty && salas.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: Text('Nadie deja mirar su turno ahora.', style: TextStyle(color: Colors.white54, fontSize: 13)),
+              ),
             if (salas.isNotEmpty) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: 12),
               const Text(
                 'Salas que se pueden mirar',
                 style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700),

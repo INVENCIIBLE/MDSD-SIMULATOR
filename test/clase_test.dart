@@ -171,6 +171,9 @@ void main() {
     TorreScreen.servidorOps = '';
     await t.pumpWidget(const MaterialApp(home: TorreScreen()));
     expect(find.byKey(const Key('nombreUsuario')), findsOneWidget);
+    await t.tap(find.byKey(const Key('modo_clase')));
+    await t.pump();
+    expect(find.byKey(const Key('sinClasesPublicas')), findsNothing); // sin página web: aviso de «solo en la web»
     await t.scrollUntilVisible(find.byKey(const Key('entrarInvitado')), 200, scrollable: find.byType(Scrollable).first);
     expect(find.byKey(const Key('entrarClase')), findsOneWidget);
     expect(find.byKey(const Key('entrarInvitado')), findsOneWidget);
@@ -190,6 +193,36 @@ void main() {
     await t.pump();
     expect(find.textContaining('Aparece en el menú de todos'), findsOneWidget);
     expect(find.textContaining('solo funciona en la página web'), findsOneWidget);
+  });
+
+  testWidgets('menú por modos: cada tarjeta muestra su panel y los ajustes van aparte', (t) async {
+    TorreScreen.sonidosActivos = false;
+    TorreScreen.servidorOps = '';
+    t.view.physicalSize = const Size(1440, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    await t.pump();
+    expect(find.byKey(const Key('empezar')), findsOneWidget); // turno libre por defecto
+    expect(find.byKey(const Key('codigoClase')), findsNothing);
+    expect(find.byKey(const Key('configMic')), findsNothing);
+    await t.tap(find.byKey(const Key('modo_situaciones')));
+    await t.pump();
+    expect(find.byKey(const Key('situacion_retroceso_p14_p15')), findsOneWidget);
+    expect(find.byKey(const Key('empezar')), findsNothing);
+    await t.tap(find.byKey(const Key('modo_clase')));
+    await t.pump();
+    expect(find.byKey(const Key('codigoClase')), findsOneWidget);
+    expect(find.text('Clases públicas'), findsOneWidget);
+    await t.tap(find.byKey(const Key('modo_vivo')));
+    await t.pump();
+    expect(find.byKey(const Key('enLinea')), findsNothing); // fuera de la web: solo el aviso
+    expect(find.text('Solo en la página web (Chrome o Edge).'), findsOneWidget);
+    await t.tap(find.byKey(const Key('ajustes')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('configMic')), findsOneWidget);
+    expect(find.byKey(const Key('configOps')), findsOneWidget);
+    expect(find.byKey(const Key('comoSeJuega')), findsOneWidget);
   });
 
   testWidgets('nombre de usuario: se cambia desde el menú', (t) async {

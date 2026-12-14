@@ -282,6 +282,7 @@ class Avion {
   bool tieneRodaje = false;
   List<String> callesRodaje = [];
   bool retrocesoPendiente = false;
+  bool esperaLargo = false; // retroceso corto aprobado tras el largo del vecino: sale cuando el largo deje libre el carril
   String? nodoEspera; // punto de espera al que va la salida
   bool avisoBloqueo = false;
   String? cara; // 'N' o 'S' tras el retroceso
@@ -361,6 +362,9 @@ class Tira {
   bool impresa;
   bool puestoVisible; // llegadas: oculto hasta pedirlo a Operaciones
   String hora; // HHMM: ETA en llegadas, hora puesta al imprimir en salidas
+  /// Estado en tierra de la salida en la ventana Departure FPL (GND-DEP):
+  /// PENDING, RQ-ATC, PUSH-BACK, TAXYING, RELEASED o TAKE OFF.
+  String gndDep;
   Tira({
     required this.id,
     required this.esLlegada,
@@ -372,6 +376,7 @@ class Tira {
     required this.impresa,
     required this.hora,
     this.puestoVisible = true,
+    this.gndDep = 'PENDING',
   });
   String get categoria => pesada ? 'H' : 'M';
 }
@@ -459,6 +464,7 @@ enum Accion {
   giro180,
   transitoVista,
   expedite,
+  listoDespegue, // «confirm, ready for departure?»: el piloto contesta y nada más
 }
 
 // ---------------------------------------------------------------------------
@@ -481,6 +487,7 @@ class MotorTorre {
   int instruccionesBuenas = 0; // +1 punto cada una, sin sonido
   bool _negada = false;
   Orden? _ultimaOrden;
+  Accion? _ultimaAccion;
   String? _fallida;
   double _tFallida = -100;
   int aterrizados = 0;
@@ -1425,7 +1432,7 @@ class MotorTorre {
         if (a.retrocesoPendiente) {
           final ruta = _rutaRetroceso(a);
           final est = _estorbosRetroceso(a, ruta);
-          var listo = est.isEmpty;
+          var listo = est.isEmpty && (!a.esperaLargo || _bloqueoRetroceso(a, ruta).isEmpty);
           var cumplido = true; // ya no espera a nadie que deba pasar
           if (a.retrocesoTras > 0) {
             // Retroceso condicionado: espera a que pasen por detrás los
@@ -1448,6 +1455,7 @@ class MotorTorre {
           }
           if (listo) {
             a.retrocesoPendiente = false;
+            a.esperaLargo = false;
             a.retrocesoTras = 0;
             a.tTrabado = 0;
             _iniciarRetroceso(a);
@@ -1741,6 +1749,16 @@ class MotorTorre {
     return e.isEmpty ? null : e.first;
   }
 
+  /// Vecino en retroceso largo que se aleja: el retroceso corto de [a] puede
+  /// ir a la vez (el corto termina detrás de la posición vecina, que el largo
+  /// ya deja libre). Es lo que se hace con dos salidas vecinas: el primero
+  /// largo, el segundo corto. Solo estorba si el largo pasa por detrás de [a].
+  bool _largoQueSeAleja(Avion a, Avion b, List<String> ruta) {
+    if (a.largoRetroceso != 'C' || b.fase != Fase.retrocediendo || b.largoRetroceso != 'L') return false;
+    final suyos = b.ruta.sublist(min(b.iRuta, b.ruta.length));
+    return !suyos.contains('C_${a.puesto}');
+  }
+
   List<Avion> _estorbosRetroceso(Avion a, List<String> ruta) {
     final res = <Avion>[];
     void pon(Avion b) {
@@ -1763,6 +1781,7 @@ class MotorTorre {
     for (final b in aviones) {
       if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
       if (b.fase == Fase.enPista || b.fase == Fase.despegando || b.fase == Fase.alineado) continue;
+      if (_largoQueSeAleja(a, b, ruta)) continue;
       if (cerca([b.pos]) < 45) {
         pon(b);
         continue;
@@ -2231,6 +2250,7 @@ class MotorTorre {
     final f = a.fase;
     final enAire = f == Fase.enFinal || f == Fase.frustrada;
     if (o.tiene(Clave.idaAlAire)) return Accion.idaAlAire;
+    if (o.tiene(Clave.listoDespegue) && !enAire) return Accion.listoDespegue;
     if (o.tiene(Clave.vista) && !o.tiene(Clave.alinear) && !o.tiene(Clave.rodar) && !enAire) return Accion.transitoVista;
     if (o.tiene(Clave.giro180) && !enAire) return Accion.giro180;
     if (o.tiene(Clave.expedite) && (f == Fase.enPista || f == Fase.librando) && !(_libra36(a) && (o.calles.isNotEmpty || o.posicion != null))) return Accion.expedite;
@@ -2321,6 +2341,9 @@ class MotorTorre {
       case Accion.expedite:
         if (_rodando.contains(f)) return a.vel > 0 || !a.mantener ? null : '$ind está detenido: primero dígale que continúe.';
         return a.giroVia != null || a.salida != null || f == Fase.librando ? null : '$ind todavía no tiene instrucciones para abandonar la pista.';
+      case Accion.listoDespegue:
+        const ok = {Fase.rodandoSalida, Fase.puntoEspera, Fase.alineando, Fase.alineado};
+        return ok.contains(f) && !a.esLlegada ? null : '$ind no está listo para despegar.';
       case Accion.transitoVista:
         return (f == Fase.enPuesto || _enTierraFuera.contains(f)) && !a.esLlegada ? null : '$ind no es una salida en tierra.';
       case Accion.giro180:
@@ -2405,11 +2428,19 @@ class MotorTorre {
   static const _cifrasEs = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
   static const _cifrasIn = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'niner'];
 
+  /// La orden de la última llamada a [ejecutar] (null si no se interpretó).
+  Orden? get ultimaOrden => _ultimaOrden;
+
+  /// Lo que hizo la última orden aceptada (null si no se aceptó). Las
+  /// Situaciones lo usan para saber qué tipo de orden dio el controlador.
+  Accion? get ultimaAccion => _ultimaAccion;
+
   bool ejecutar(String texto, {String? oido}) {
     if (terminado) return false;
     _negada = false;
     _qnhColacionado = false;
     _ultimaOrden = null;
+    _ultimaAccion = null;
     final ok = _ejecutar(texto, idiomaDe(oido ?? texto));
     final o = _ultimaOrden;
     if (ok) {
@@ -2465,12 +2496,17 @@ class MotorTorre {
       _alerta(acc == Accion.ninguna ? '$no Falta la instrucción (aterrizar, rodar, retroceso, despegar…).' : no);
       return false;
     }
+    _ultimaAccion = acc;
     final p = a.pista;
     if (_esperaGiroPista(a) && (acc == Accion.giro180 || acc == Accion.abandonar || acc == Accion.rodar)) {
       return _ordenGiroPista(a, o);
     }
     if (_libra36(a) && acc == Accion.abandonar) return _ordenLibrar36(a, o);
     switch (acc) {
+      case Accion.listoDespegue:
+        _colacion(a, 'Listos para despegue', null, 'Ready for departure');
+        break;
+
       case Accion.transitoVista:
         Avion? transito;
         for (final b in aviones) {
@@ -2558,7 +2594,9 @@ class MotorTorre {
           break;
         }
         a.retrocesoTras = 0;
-        final estorbo = _conflictoRetroceso(a, _rutaRetroceso(a));
+        a.esperaLargo = false;
+        final rutaR = _rutaRetroceso(a);
+        final estorbo = _conflictoRetroceso(a, rutaR);
         if (estorbo != null) {
           a.retrocesoPendiente = true;
           _colacion(a, 'Hay un tránsito por detrás, mantenemos posición hasta que pase', null, 'Negative, traffic behind us, holding position until it passes');
@@ -2573,7 +2611,14 @@ class MotorTorre {
           final cEn = o.cara == null ? '' : (o.cara == 'N' ? ', facing north' : ', facing south');
           final lEn = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', long push back' : ', short push back');
           _colacion(a, 'Retroceso y encendido aprobado$c$l', null, 'Push back and start up approved$cEn$lEn');
-          _iniciarRetroceso(a);
+          if (aviones.any((b) => b != a && _largoQueSeAleja(a, b, rutaR)) && _bloqueoRetroceso(a, rutaR).isNotEmpty) {
+            // El vecino va en retroceso largo: el corto sale detrás, cuando
+            // el largo haya dejado libre el carril.
+            a.esperaLargo = true;
+            a.retrocesoPendiente = true;
+          } else {
+            _iniciarRetroceso(a);
+          }
         }
         break;
 
