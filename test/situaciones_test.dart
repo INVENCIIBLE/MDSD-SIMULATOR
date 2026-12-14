@@ -37,7 +37,7 @@ void main() {
 
   test('pista 18: primero P-14 largo y luego P-15 corto, aprueba', () {
     final e = jugar('18', [
-      'jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso largo',
+      'jetblue 254 push back and start up approved runway 18 long push back',
       'copa 242 tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 18 efectúe retroceso corto',
     ]);
     expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
@@ -46,7 +46,7 @@ void main() {
 
   test('pista 18: orden correcto y el corto sin condición también vale', () {
     final e = jugar('18', [
-      'jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso largo',
+      'jetblue 254 push back and start up approved runway 18 long push back',
       'copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso corto',
     ]);
     expect(e.resultado?.aprobado, isTrue);
@@ -60,9 +60,15 @@ void main() {
       s.preparar(m);
       final largo = pista == '18' ? 'jetblue 254' : 'copa 242';
       final corto = pista == '18' ? 'copa 242' : 'jetblue 254';
-      m.ejecutar('$largo retroceso y encendido aprobado pista $pista efectúe retroceso largo');
+      final orden = {
+        'jetblue 254 L': 'jetblue 254 push back and start up approved runway $pista long push back',
+        'jetblue 254 C': 'jetblue 254 push back and start up approved runway $pista short push back, traffic boeing 738 pushing back close to your position',
+        'copa 242 L': 'copa 242 retroceso y encendido aprobado pista $pista efectúe retroceso largo',
+        'copa 242 C': 'copa 242 retroceso y encendido aprobado pista $pista efectúe retroceso corto, tránsito boeing 738 retrocediendo cerca de su posición',
+      };
+      m.ejecutar(orden['$largo L']!);
       m.tick(1);
-      m.ejecutar('$corto retroceso y encendido aprobado pista $pista efectúe retroceso corto, tránsito boeing 738 retrocediendo cerca de su posición');
+      m.ejecutar(orden['$corto C']!);
       expect(m.faltas, 0, reason: m.ultimoError);
       for (var i = 0; i < 400; i++) {
         m.tick(0.5);
@@ -79,7 +85,7 @@ void main() {
     s.preparar(m);
     m.ejecutar('copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso largo');
     m.tick(1);
-    m.ejecutar('jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso corto');
+    m.ejecutar('jetblue 254 push back and start up approved runway 18 short push back');
     expect(m.faltas, 1);
   });
 
@@ -94,7 +100,7 @@ void main() {
       e.tick(m, 0.5); // 45 s sin hacer nada: −5 por tiempo
     }
     for (final o in [
-      'jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso largo',
+      'jetblue 254 push back and start up approved runway 18 long push back',
       'copa 242 tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 18 efectúe retroceso corto',
     ]) {
       e.registrar(m, o, m.ejecutar(o));
@@ -120,7 +126,7 @@ void main() {
   test('pista 36: primero P-15 largo y luego P-14 corto, aprueba', () {
     final e = jugar('36', [
       'copa 242 retroceso y encendido aprobado pista 36 efectúe retroceso largo',
-      'jetblue 254 tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 36 efectúe retroceso corto',
+      'jetblue 254 traffic about to taxi behind your position, after the traffic push back and start up approved runway 36 short push back',
     ]);
     expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
     expect(e.resultado!.puntaje, 100, reason: e.resultado!.motivo);
@@ -133,7 +139,7 @@ void main() {
   });
 
   test('largo y corto cambiados: falla', () {
-    final e = jugar('18', ['jetblue 254 retroceso y encendido aprobado pista 18 efectúe retroceso corto']);
+    final e = jugar('18', ['jetblue 254 push back and start up approved runway 18 short push back']);
     expect(e.resultado?.aprobado, isFalse);
     expect(e.resultado!.motivo, contains('largo'));
   });
@@ -157,7 +163,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('analisisSituacion')), findsOneWidget);
     // Durante el análisis no se aceptan órdenes.
-    await t.enterText(find.byKey(const Key('orden')), 'jetblue 254 retroceso aprobado');
+    await t.enterText(find.byKey(const Key('orden')), 'jetblue 254 push back approved');
     await t.tap(find.byKey(const Key('enviar')));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('Retroceso y encendido aprobado'), findsNothing);
@@ -166,10 +172,14 @@ void main() {
     await t.pump(const Duration(milliseconds: 100));
     final primero = pista == '18' ? 'jetblue 254' : 'copa 242';
     final segundo = pista == '18' ? 'copa 242' : 'jetblue 254';
-    for (final o in [
-      '$primero retroceso y encendido aprobado pista $pista efectúe retroceso largo',
-      '$segundo tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista $pista efectúe retroceso corto',
-    ]) {
+    // JetBlue en inglés, Copa en español.
+    final largo = primero == 'jetblue 254'
+        ? 'jetblue 254 push back and start up approved runway $pista long push back'
+        : 'copa 242 retroceso y encendido aprobado pista $pista efectúe retroceso largo';
+    final corto = segundo == 'jetblue 254'
+        ? 'jetblue 254 traffic about to taxi behind your position, after the traffic push back and start up approved runway $pista short push back'
+        : 'copa 242 tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista $pista efectúe retroceso corto';
+    for (final o in [largo, corto]) {
       await t.enterText(find.byKey(const Key('orden')), o);
       await t.tap(find.byKey(const Key('enviar')));
       await t.pump(const Duration(milliseconds: 100));
@@ -284,14 +294,46 @@ void main() {
       });
     }
 
-    test('el micrófono escucha en el idioma de cada aerolínea aunque no haya falta por idioma', () {
+    test('cada aerolínea habla solo su idioma: el micrófono la escucha en el suyo', () {
       final m = MotorTorre(s.config('18'));
       s.preparar(m);
-      expect(m.inglesPara('jetblue 254 continue'), isNull); // modo normal sin idioma por aerolínea
       expect(m.inglesPara('jetblue 254 continue', siempre: true), isTrue);
       expect(m.inglesPara('dominican 537 confirm', siempre: true), isTrue);
       expect(m.inglesPara('copa 242 retroceso', siempre: true), isFalse);
       expect(m.inglesPara('avianca 119 ruede', siempre: true), isFalse);
+    });
+
+    test('«ready for departure?» y luego «cleared for takeoff»: despega sin hablar del tránsito', () {
+      final m = MotorTorre(s.config('18'));
+      s.preparar(m);
+      m.tomarTransmisiones();
+      m.ejecutar('dominican 537 confirm, ready for departure? traffic 10 miles final');
+      m.tick(1);
+      m.tomarTransmisiones();
+      expect(m.ejecutar('dominican 537 runway 18 cleared for takeoff'), isTrue);
+      expect(m.ultimaAccion, Accion.despegar);
+      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'DWI537').map((t) => t.texto).toList();
+      expect(dicho, ['Runway 18 cleared for takeoff, Dominican 537.']);
+      expect(m.faltas, 0);
+    });
+
+    test('Dominican no entiende español: falta y no cumple', () {
+      final m = MotorTorre(s.config('18'));
+      s.preparar(m);
+      m.tomarTransmisiones();
+      m.ejecutar('dominican 537 pista 18 autorizado a despegar');
+      expect(m.faltas, 1);
+      expect(m.avion('DWI537')!.fase, Fase.puntoEspera);
+      final dicho = m.tomarTransmisiones().where((t) => t.quien == 'DWI537').map((t) => t.texto).join(' ');
+      expect(dicho, contains('Request instructions in English'));
+    });
+
+    test('Haiku no puede convertir la pregunta de «listo» en «¿tránsito a la vista?»', () {
+      expect(inventaVista('dominican 537 confirm ready for the partir traffic 10 miles final', 'Dominican 537, ¿tiene el tránsito en final a la vista?'), isTrue);
+      expect(inventaVista('dominican 537 runway 18 clear for take of', 'Dominican 537, do you have traffic on final in sight?'), isTrue);
+      expect(inventaVista('dominican 537 confirm traffic on short final in site', 'Dominican 537, do you have traffic on final in sight?'), isFalse);
+      expect(inventaVista('copa 242 tiene el tránsito en final a la vista', 'Copa 242, ¿tiene el tránsito en final a la vista?'), isFalse);
+      expect(inventaVista('dominican 537 runway 18 clear for take of', 'Dominican 537 runway 18 cleared for takeoff'), isFalse);
     });
 
     test('«confirm ready for departure»: el piloto contesta y no despega', () {

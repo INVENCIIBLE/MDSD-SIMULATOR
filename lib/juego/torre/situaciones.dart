@@ -140,12 +140,13 @@ class Situacion {
     this.segundosLimite = 90,
   });
 
-  /// Config del motor para este ejercicio: sin tráfico automático y sin falta
-  /// por idioma (lo que se evalúa es el orden).
+  /// Config del motor para este ejercicio: sin tráfico automático. Cada
+  /// aerolínea habla y entiende solo su idioma, como en el turno (pedido de
+  /// wellington, 2026-12-14): hablarle en el otro es falta y no cumple.
   ConfigTorre config(String pista, {int horaInicio = 12 * 3600}) => ConfigTorre(
         pistaEnUso: pista,
         traficoAutomatico: false,
-        idiomaPorAerolinea: false,
+        idiomaPorAerolinea: true,
         horaInicio: horaInicio,
       );
 
@@ -375,9 +376,9 @@ final List<Situacion> situaciones = [
       // La escena se arma con el propio motor: el de alfa sale de P-18 y rueda
       // al punto de espera; el de P-16 retrocede. Luego se borra lo hablado.
       final alfa = _salidaLista(m, 'DWI', '537', 'P18', 20)!;
-      m.ejecutar('dominican 537 retroceso y encendido aprobado pista 18');
+      m.ejecutar('dominican 537 push back and start up approved runway 18');
       _hasta(m, () => alfa.fase == Fase.listoRodar);
-      m.ejecutar('dominican 537 ruede al punto de espera alfa pista 18 vía alfa');
+      m.ejecutar('dominican 537 taxi to holding point alfa runway 18 via alfa');
       _hasta(m, () => alfa.fase == Fase.puntoEspera);
       final p16 = _salidaLista(m, 'AVA', '119', 'P16', 25)!;
       m.ejecutar('avianca 119 retroceso y encendido aprobado pista 18');

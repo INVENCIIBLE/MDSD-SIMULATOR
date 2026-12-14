@@ -757,7 +757,9 @@ class _TorreScreenState extends State<TorreScreen> {
   /// el reconocedor oyó mal. Si no puede, la frase sigue como se oyó.
   Future<void> _interpretarYEjecutar(MotorTorre m, String oido) async {
     setState(() => interpretando = true);
-    final r = await ops.interpretarVoz(oido, aviones: Operaciones.avionesPara(m), pista: m.enUso.nombre);
+    var r = await ops.interpretarVoz(oido, aviones: Operaciones.avionesPara(m), pista: m.enUso.nombre);
+    // Haiku no puede convertir lo dicho en «¿tiene el tránsito a la vista?».
+    if (r != null && inventaVista(oido, r)) r = null;
     if (!mounted) return;
     setState(() => interpretando = false);
     if (motor != m || m.terminado) return;
