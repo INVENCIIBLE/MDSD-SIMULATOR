@@ -1,0 +1,626 @@
+// Tránsitos VFR que cruzan el aeropuerto de este a oeste o de oeste a este
+// (pedido de wellington, 2026-12-14). Aparecen a unas 12-13 NM, llaman a la
+// torre a 10 NM, notifican a 3 millas de la estación, cruzan vertical de la
+// cabecera 18 o de la torre de control y notifican 10 millas al otro lado.
+// Hablan al azar en inglés o en español. Con un avión a 6 NM o menos en
+// final, la torre les da el tránsito y cruzan detrás.
+
+part of 'motor_torre.dart';
+
+/// Distancias de los tránsitos VFR (desde la estación, el ARP).
+const double distAparicionVfr = 12.5 * nm;
+const double distLlamadaVfr = 10 * nm;
+const double distReporteVfr = 3 * nm;
+const double distEsperaVfr = 4 * nm; // sin respuesta de la torre no se acercan más
+/// Con un avión a esta distancia o menos en final, hay que darle el tránsito
+/// al VFR y que cruce detrás. A más de 7 NM se le autoriza sin problema.
+const double distTransitoVfr = 6 * nm;
+
+/// Torre de control de MDSD (posición aproximada, entre la terminal y la pista).
+const P posTorreControl = P(-560, -250);
+
+/// Altitudes permitidas a los VFR (pies).
+const int altMinVfr = 800, altMaxVfr = 1500;
+
+class TipoVfr {
+  final String codigo; // C172, R44…
+  final String hablado; // «Charlie 172», «Robinson 44»
+  final bool helicoptero;
+  final double nudos;
+  const TipoVfr(this.codigo, this.hablado, this.helicoptero, this.nudos);
+}
+
+/// Aeronaves ligeras y helicópteros (dictados por wellington). «Charlie Hotel
+/// 2 Tango» se tomó como Cessna 182T (Charlie 182 Tango).
+const List<TipoVfr> tiposVfr = [
+  TipoVfr('C172', 'Charlie 172', false, 105),
+  TipoVfr('PA32', 'Papa Alfa 32', false, 130),
+  TipoVfr('C182', 'Charlie 182 Tango', false, 120),
+  TipoVfr('C208', 'Charlie 208', false, 150),
+  TipoVfr('R66', 'Robinson 66', true, 110),
+  TipoVfr('R44', 'Robinson 44', true, 100),
+  TipoVfr('B407', 'Bravo 407', true, 120),
+];
+
+TipoVfr? tipoVfrPorCodigo(String c) {
+  for (final t in tiposVfr) {
+    if (t.codigo == c) return t;
+  }
+  return null;
+}
+
+/// Indicativos de los tránsitos: matrícula, como se dice y como se lee en
+/// español (cifra por cifra).
+const List<(String, String, String)> indicativosVfr = [
+  ('N130CR', 'November 130 Charlie Romeo', 'November uno tres cero Charlie Romeo'),
+  ('N512VB', 'November 512 Victor Bravo', 'November cinco uno dos Victor Bravo'),
+  ('HI1099', 'Hotel India 1099', 'Hotel India uno cero nueve nueve'),
+  ('HI565', 'Hotel India 565', 'Hotel India cinco seis cinco'),
+  ('HI303', 'Hotel India 303', 'Hotel India tres cero tres'),
+  ('N407PV', 'November 407 Papa Victor', 'November cuatro cero siete Papa Victor'),
+];
+
+enum FaseVfr {
+  entrando, // todavía no ha llamado
+  llamando, // llamó y espera respuesta
+  esperaFuera, // sin respuesta: en espera a 4 NM
+  autorizado, // va a notificar a 3 millas
+  enReporte, // notificó a 3 millas y espera el cruce
+  esperaTransito, // espera a que el avión en final pase la cabecera
+  cruzando,
+  saliendo, // va hacia las 10 millas del otro lado
+  despedida, // notificó las 10 millas: se va
+}
+
+class TransitoVfr {
+  final String id; // N130CR
+  final String nombre; // November 130 Charlie Romeo
+  final String habladoEs; // November uno tres cero Charlie Romeo
+  final TipoVfr tipo;
+  final bool ingles;
+  final bool desdeOeste;
+  final double yRuta; // por dónde viene antes de saber el cruce
+  P pos;
+  double rumbo;
+  double altitud;
+  int altObjetivo;
+  FaseVfr fase = FaseVfr.entrando;
+  double tFase = 0;
+  String? cruce; // 'cabecera' o 'torre'
+  bool cruceAutorizado = false; // al llegar a las 3 millas sigue y cruza
+  bool detras = false; // cruza detrás del avión en final
+  String? transitoId; // el avión en final que debe pasar antes
+  bool vistaPendiente = false; // la torre le pidió notificar el tránsito a la vista
+  bool vistaNotificada = false;
+  double tVista = 0;
+  bool espera = false; // espera visual ordenada por la torre
+  double tLlamada = 0;
+  int repeticiones = 0;
+  bool avisoEspera = false;
+  bool fuera = false;
+
+  TransitoVfr({
+    required this.id,
+    required this.nombre,
+    required this.habladoEs,
+    required this.tipo,
+    required this.ingles,
+    required this.desdeOeste,
+    required this.yRuta,
+    required this.pos,
+    required this.rumbo,
+    required this.altitud,
+  }) : altObjetivo = altitud.round();
+
+  /// -1 si viene del oeste (x negativa), +1 si viene del este.
+  double get lado => desdeOeste ? -1 : 1;
+  String get origen => desdeOeste ? 'El Higüero' : 'La Romana';
+  String get destino => desdeOeste ? 'La Romana' : 'El Higüero';
+  String get ladoEs => desdeOeste ? 'oeste' : 'este';
+  String get otroLadoEs => desdeOeste ? 'este' : 'oeste';
+  String get ladoEn => desdeOeste ? 'west' : 'east';
+  String get otroLadoEn => desdeOeste ? 'east' : 'west';
+  double get velocidad => tipo.nudos * 0.5144;
+  /// Distintivo del mapa: «N130CR 010 R44».
+  String get etiqueta => '$id ${(altitud / 100).round().toString().padLeft(3, '0')} ${tipo.codigo}';
+}
+
+/// Tira rosa de un tránsito VFR: sale vacía y el controlador la llena a mano.
+class TiraVfr {
+  final int n;
+  String indicativo = '';
+  String tipo = '';
+  String altitud = '';
+  String procedencia = '';
+  String destino = '';
+  String horaContacto = '';
+  String horaTransferencia = '';
+  TiraVfr(this.n);
+}
+
+/// Normaliza para los VFR: los tokens del intérprete y también los crudos
+/// (sin tildes), para no perder palabras que el intérprete corrige.
+List<String> _tokensVfr(String texto) {
+  final norm = normalizar(texto).split(' ').where((p) => p.isNotEmpty).toList();
+  return norm;
+}
+
+Set<String> _palabrasVfr(String texto) {
+  var t = texto.toLowerCase();
+  const tildes = {'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ü': 'u', 'ñ': 'n'};
+  tildes.forEach((k, v) => t = t.replaceAll(k, v));
+  return {...t.split(RegExp(r'[^a-z0-9]+')).where((p) => p.isNotEmpty), ..._tokensVfr(texto)};
+}
+
+const Set<String> _vfrIngles = {
+  'roger', 'report', 'expect', 'cross', 'crossing', 'overhead', 'threshold', 'tower', 'miles', 'west', 'east', 'station', 'climb', 'descend', 'feet',
+  'traffic', 'sight', 'behind', 'hold', 'orbit', 'maintain', 'the', 'of', 'to', 'and', 'on', 'final', 'proceed', 'continue', 'good', 'day',
+};
+const Set<String> _vfrEspanol = {
+  'recibido', 'notifique', 'prevea', 'cruce', 'cruzar', 'vertical', 'cabecera', 'torre', 'millas', 'oeste', 'este', 'estacion', 'ascienda', 'descienda',
+  'pies', 'transito', 'vista', 'detras', 'espera', 'mantenga', 'la', 'de', 'el', 'y', 'en', 'final', 'continue', 'proceda', 'circule',
+};
+
+/// ¿En qué idioma se le habló al VFR? 'en', 'es' o null si no se sabe.
+String? idiomaVfr(String texto) {
+  final d = idiomaDe(texto);
+  if (d != null) return d;
+  final p = _palabrasVfr(texto);
+  final en = p.where((w) => _vfrIngles.contains(w) && !_vfrEspanol.contains(w)).length;
+  final es = p.where((w) => _vfrEspanol.contains(w) && !_vfrIngles.contains(w)).length;
+  if (en == es) return null;
+  return en > es ? 'en' : 'es';
+}
+
+const Map<String, String> _letrasVfr = {
+  'charlie': 'C', 'charli': 'C', 'romeo': 'R', 'victor': 'V', 'bravo': 'B', 'papa': 'P', 'cr': 'CR', 'vb': 'VB', 'pv': 'PV',
+};
+
+/// El tránsito VFR nombrado en [texto] entre [activos] y la posición de la
+/// palabra donde empieza su indicativo, o null.
+(TransitoVfr, int)? vfrNombrado(String texto, Iterable<TransitoVfr> activos) {
+  final lista = activos.toList();
+  if (lista.isEmpty) return null;
+  final t = _tokensVfr(texto);
+  bool num(String s) => RegExp(r'^\d+$').hasMatch(s);
+  const prefijos = {'november', 'noviembre', 'n', 'hotel', 'india', 'hi', 'otel'};
+  const despues = {'pies', 'feet', 'millas', 'miles', 'nm', 'grados', 'nudos', 'pie'};
+  const antes = {'qnh', 'cabecera', 'pista', 'runway', 'threshold', 'umbral', 'tipoavion'};
+  (TransitoVfr, int)? mejor;
+  var i = 0;
+  while (i < t.length) {
+    if (!num(t[i])) {
+      i++;
+      continue;
+    }
+    var j = i;
+    final sb = StringBuffer();
+    while (j < t.length && num(t[j]) && sb.length < 4) {
+      sb.write(t[j]);
+      j++;
+    }
+    final grupo = sb.toString();
+    final conPrefijo = i > 0 && prefijos.contains(t[i - 1]);
+    final malo = (j < t.length && despues.contains(t[j])) || (i > 0 && antes.contains(t[i - 1]));
+    if (conPrefijo || !malo) {
+      for (final v in lista) {
+        if (v.id.replaceAll(RegExp(r'[^0-9]'), '') != grupo) continue;
+        var ini = i;
+        while (ini > 0 && prefijos.contains(t[ini - 1])) {
+          ini--;
+        }
+        if (mejor == null || ini < mejor.$2) mejor = (v, ini);
+      }
+    }
+    i = j;
+  }
+  if (mejor != null) return mejor;
+  // Solo las letras del final («Charlie Romeo»), si es uno solo.
+  for (var k = 0; k + 1 < t.length && k <= 3; k++) {
+    final a = _letrasVfr[t[k]], b = _letrasVfr[t[k + 1]];
+    final letras = a != null && a.length == 2 ? a : (a != null && b != null ? '$a$b' : null);
+    if (letras == null) continue;
+    final c = lista.where((v) => v.id.endsWith(letras)).toList();
+    if (c.length == 1) return (c.first, k);
+  }
+  return null;
+}
+
+/// Altitud en pies dicha en la orden («1500 pies», «one thousand feet»).
+int? altitudVfr(String texto) {
+  final t = _tokensVfr(texto);
+  for (var i = 1; i < t.length; i++) {
+    if (t[i] != 'pies' && t[i] != 'feet' && t[i] != 'ft') continue;
+    final n = int.tryParse(t[i - 1]);
+    if (n != null) return n;
+  }
+  return null;
+}
+
+/// QNH dicho a un VFR («QNH 29.92», «QNH en la estación 29.92»), en centésimas.
+int? qnhVfr(String texto) {
+  final t = _tokensVfr(texto);
+  for (var i = 0; i < t.length; i++) {
+    if (t[i] != 'qnh') continue;
+    final sb = StringBuffer();
+    for (var j = i + 1; j < t.length && j <= i + 6 && sb.length < 4; j++) {
+      if (RegExp(r'^\d+$').hasMatch(t[j])) sb.write(t[j]);
+    }
+    if (sb.length == 4) return int.parse(sb.toString());
+  }
+  return null;
+}
+
+String _altEn(int ft) {
+  const u = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  final miles = ft ~/ 1000, cientos = (ft % 1000) ~/ 100;
+  return [if (miles > 0) '${u[miles]} thousand', if (cientos > 0) '${u[cientos]} hundred'].join(' ');
+}
+
+extension _MotorVfr on MotorTorre {
+  // ------------------------------------------------------------ voz
+
+  /// Habla el piloto VFR: en su idioma, o (con el idioma por aerolínea
+  /// apagado) en español y colaciona en el idioma en que se le habló.
+  void _vozVfr(TransitoVfr v, String es, String en, {bool colacion = false}) {
+    final ingles = config.idiomaPorAerolinea ? v.ingles : colacion && _ingles;
+    if (ingles) {
+      final h = habladoIngles(en.replaceAllMapped(RegExp(r'(\d+) feet'), (m) => '${_altEn(int.parse(m[1]!))} feet'));
+      _cola.add(Transmision(quien: v.id, texto: en, hablado: h, t: tiempo, ingles: true));
+      return;
+    }
+    _cola.add(Transmision(quien: v.id, texto: es, hablado: es.replaceAll(v.nombre, v.habladoEs), t: tiempo));
+  }
+
+  void _colacionVfr(TransitoVfr v, String es, String en) => _vozVfr(v, '$es, ${v.nombre}.', '$en, ${v.nombre}.', colacion: true);
+
+  String _cruceEs(TransitoVfr v) => v.cruce == 'torre' ? 'vertical torre de control' : 'vertical cabecera 18';
+  String _cruceEn(TransitoVfr v) => v.cruce == 'torre' ? 'overhead control tower' : 'overhead threshold 18';
+
+  // ------------------------------------------------------------ tráfico
+
+  TransitoVfr? _crearVfr({String? id, String? tipo, bool? desdeOeste, bool? ingles, int? altitud, double distancia = distAparicionVfr}) {
+    final usados = vfr.where((v) => !v.fuera).map((v) => v.id).toSet();
+    final libres = indicativosVfr.where((c) => !usados.contains(c.$1) && (id == null || c.$1 == id)).toList();
+    if (libres.isEmpty) return null;
+    final c = libres[_rndVfr.nextInt(libres.length)];
+    final tp = (tipo == null ? null : tipoVfrPorCodigo(tipo)) ?? tiposVfr[_rndVfr.nextInt(tiposVfr.length)];
+    final oeste = desdeOeste ?? _rndVfr.nextBool();
+    final bool habla = switch (config.idioma) {
+      IdiomaPractica.ingles => true,
+      IdiomaPractica.espanol => false,
+      IdiomaPractica.mixto => ingles ?? _rndVfr.nextBool(),
+    };
+    final alt = altitud ?? (altMinVfr + _rndVfr.nextInt((altMaxVfr - altMinVfr) ~/ 100 + 1) * 100);
+    final y = -900.0 + _rndVfr.nextDouble() * 2400;
+    final lado = oeste ? -1.0 : 1.0;
+    final v = TransitoVfr(
+      id: c.$1,
+      nombre: c.$2,
+      habladoEs: c.$3,
+      tipo: tp,
+      ingles: config.idiomaPorAerolinea ? habla : false,
+      desdeOeste: oeste,
+      yRuta: y,
+      pos: P(lado * distancia, y),
+      rumbo: oeste ? 0 : pi,
+      altitud: alt.toDouble(),
+    );
+    vfr.add(v);
+    return v;
+  }
+
+  void _traficoVfr() {
+    if (!config.traficoAutomatico || !config.transitosVfr) return;
+    if (tiempo < _proximoVfr) return;
+    final vivos = vfr.where((v) => !v.fuera).length;
+    if (vivos >= 2) {
+      _proximoVfr = tiempo + 60;
+      return;
+    }
+    final r = _rndVfr.nextDouble();
+    if (r < 0.2 && vivos == 0) {
+      // Dos a la vez: uno por cada lado.
+      _crearVfr(desdeOeste: true);
+      _crearVfr(desdeOeste: false, distancia: distAparicionVfr + _rndVfr.nextDouble() * 0.5 * nm);
+    } else {
+      _crearVfr(desdeOeste: r < 0.6);
+    }
+    _proximoVfr = tiempo + 240 + _rndVfr.nextDouble() * 240;
+  }
+
+  // ------------------------------------------------------------ vuelo
+
+  void _volarHacia(TransitoVfr v, P dest, double dt, {double? vel}) {
+    final d = dest - v.pos;
+    final quiere = atan2(d.y, d.x);
+    final dif = _difAng(v.rumbo, quiere);
+    final maxGiro = 0.11 * dt; // ~6°/s
+    v.rumbo += dif.clamp(-maxGiro, maxGiro);
+    final u = vel ?? v.velocidad;
+    v.pos = v.pos + P(cos(v.rumbo), sin(v.rumbo)) * (u * dt);
+  }
+
+  /// Espera visual: circula en el sitio (el helicóptero, además, más lento).
+  void _orbitar(TransitoVfr v, double dt) {
+    final u = v.tipo.helicoptero ? 40 * 0.5144 : v.velocidad;
+    final radio = v.tipo.helicoptero ? 450.0 : 900.0;
+    v.rumbo += (u / radio) * dt * (v.desdeOeste ? -1 : 1);
+    v.pos = v.pos + P(cos(v.rumbo), sin(v.rumbo)) * (u * dt);
+  }
+
+  P _puntoCruce(TransitoVfr v) => v.cruce == 'torre' ? posTorreControl : grafo.nodos['T18']!;
+
+  /// El avión en final al que debe dejar pasar (null si ya pasó la cabecera).
+  Avion? _transitoEnFinal(TransitoVfr v) {
+    final id = v.transitoId;
+    if (id == null) return null;
+    final a = avion(id);
+    if (a == null || a.fase != Fase.enFinal || a.distFinal <= 0) return null;
+    return a;
+  }
+
+  /// El avión en final más cercano a la cabecera.
+  Avion? _primeroEnFinal() {
+    Avion? r;
+    for (final a in aviones) {
+      if (a.fuera || a.fase != Fase.enFinal || a.distFinal <= 0) continue;
+      if (r == null || a.distFinal < r.distFinal) r = a;
+    }
+    return r;
+  }
+
+  void _faseVfr(TransitoVfr v, FaseVfr f) {
+    v.fase = f;
+    v.tFase = 0;
+  }
+
+  void _moverVfr(TransitoVfr v, double dt) {
+    v.tFase += dt;
+    // Altitud: 500 pies por minuto.
+    final dAlt = v.altObjetivo - v.altitud;
+    v.altitud += dAlt.clamp(-8.4 * dt, 8.4 * dt);
+
+    final dist = v.pos.largo;
+    final reporte = P(v.lado * distReporteVfr, v.cruce == null ? v.yRuta : _puntoCruce(v).y);
+
+    // Notifica el tránsito a la vista unos segundos después de que se lo piden.
+    if (v.vistaPendiente && !v.vistaNotificada && tiempo >= v.tVista) {
+      v.vistaNotificada = true;
+      _vozVfr(v, '${v.nombre}, tránsito a la vista.', '${v.nombre}, traffic in sight.');
+    }
+
+    if (v.espera && v.fase != FaseVfr.despedida && v.fase != FaseVfr.saliendo) {
+      _orbitar(v, dt);
+      return;
+    }
+
+    switch (v.fase) {
+      case FaseVfr.entrando:
+        _volarHacia(v, reporte, dt);
+        if (dist <= distLlamadaVfr) {
+          _faseVfr(v, FaseVfr.llamando);
+          v.tLlamada = tiempo;
+          final alt = v.altObjetivo;
+          _vozVfr(
+            v,
+            'Torre Américas, ${v.nombre}, ${v.tipo.hablado}, en transición desde ${v.origen} hacia ${v.destino}, $alt pies.',
+            '$torreEn, ${v.nombre}, ${v.tipo.hablado}, transitioning from ${v.origen.replaceAll('ü', 'u')} to ${v.destino.replaceAll('ü', 'u')}, $alt feet.',
+          );
+        }
+      case FaseVfr.llamando:
+        if (dist <= distEsperaVfr) {
+          _faseVfr(v, FaseVfr.esperaFuera);
+          break;
+        }
+        _volarHacia(v, reporte, dt);
+        if (tiempo - v.tLlamada > 35 && v.repeticiones < 2) {
+          v.repeticiones++;
+          v.tLlamada = tiempo;
+          _vozVfr(v, 'Torre Américas, ${v.nombre}, ¿cómo me copia?', '$torreEn, ${v.nombre}, how do you read?');
+        }
+      case FaseVfr.esperaFuera:
+        _orbitar(v, dt);
+        if (!v.avisoEspera) {
+          v.avisoEspera = true;
+          _vozVfr(
+            v,
+            'Torre Américas, ${v.nombre}, a 4 millas al ${v.ladoEs} de la estación, en espera visual, solicitamos instrucciones.',
+            '$torreEn, ${v.nombre}, 4 miles ${v.ladoEn} of the station, holding visual, request instructions.',
+          );
+        }
+      case FaseVfr.autorizado:
+        _volarHacia(v, reporte, dt);
+        if (dist <= distReporteVfr + 150 || v.pos.dist(reporte) < 250) {
+          _vozVfr(
+            v,
+            '${v.nombre}, nos encontramos a tres millas al ${v.ladoEs} de la estación.',
+            '${v.nombre}, we are three miles ${v.ladoEn} of the station.',
+          );
+          if (v.detras) {
+            _faseVfr(v, FaseVfr.esperaTransito);
+          } else if (v.cruceAutorizado) {
+            _faseVfr(v, FaseVfr.cruzando);
+          } else {
+            _faseVfr(v, FaseVfr.enReporte);
+          }
+        }
+      case FaseVfr.enReporte:
+        _orbitar(v, dt);
+      case FaseVfr.esperaTransito:
+        if (_transitoEnFinal(v) == null && (!v.vistaPendiente || v.vistaNotificada)) {
+          // El avión ya pasó la cabecera: cruza como se le autorizó.
+          v.cruce ??= 'cabecera';
+          v.cruceAutorizado = true;
+          _faseVfr(v, FaseVfr.cruzando);
+        } else {
+          _orbitar(v, dt);
+        }
+      case FaseVfr.cruzando:
+        final c = _puntoCruce(v);
+        _volarHacia(v, c, dt);
+        if (v.pos.dist(c) < 250) _faseVfr(v, FaseVfr.saliendo);
+      case FaseVfr.saliendo:
+        final c = _puntoCruce(v);
+        _volarHacia(v, P(-v.lado * 14 * nm, c.y), dt);
+        if (dist >= distLlamadaVfr && v.pos.x * v.lado < 0) {
+          _faseVfr(v, FaseVfr.despedida);
+          _vozVfr(
+            v,
+            '${v.nombre}, 10 millas al ${v.otroLadoEs} de la estación.',
+            '${v.nombre}, 10 miles ${v.otroLadoEn} of the station.',
+          );
+        }
+      case FaseVfr.despedida:
+        _volarHacia(v, P(-v.lado * 14 * nm, v.pos.y), dt);
+        if (dist >= distAparicionVfr) v.fuera = true;
+    }
+  }
+
+  // ------------------------------------------------------------ órdenes
+
+  /// Orden de la torre a un tránsito VFR. Devuelve true si se entendió.
+  bool _ordenVfr(TransitoVfr v, String texto, String? idioma) {
+    final p = _palabrasVfr(texto);
+    bool hay(Iterable<String> ws) => ws.any(p.contains);
+    _ingles = idioma == 'en';
+
+    if (config.idiomaPorAerolinea && idioma != null && (idioma == 'en') != v.ingles) {
+      _falta('le habló en ${idioma == 'en' ? 'inglés' : 'español'} a ${v.nombre}, que habla ${v.ingles ? 'inglés' : 'español'}');
+      _colacionVfr(v, 'Solicitamos las instrucciones en español', 'Request instructions in English');
+      return true;
+    }
+
+    if (v.fase == FaseVfr.despedida) {
+      _colacionVfr(v, 'Hasta luego', 'Good day');
+      return true;
+    }
+
+    final cabecera = hay(const ['cabecera', 'cabezera', 'threshold', 'umbral']);
+    final torreCtl = hay(const ['control']) || (hay(const ['torre', 'tower']) && hay(const ['vertical', 'overhead', 'sobre']));
+    final prevea = hay(const ['prevea', 'prevenga', 'expect', 'espere']);
+    final cruza = hay(const ['cruce', 'cruzar', 'cruza', 'cross', 'crossing']);
+    final notifique = hay(const ['notifique', 'report', 'reporte', 'notifica']);
+    final detras = hay(const ['detras', 'behind']);
+    final vista = hay(const ['vista', 'sight']);
+    final transito = hay(const ['transito', 'traffic']);
+    final espera = hay(const ['espera', 'orbite', 'orbita', 'circule', 'hold', 'orbit', 'holding']);
+    final continuar = hay(const ['continue', 'proceda', 'proceed', 'prosiga']);
+    final alt = altitudVfr(texto);
+    final qnh = qnhVfr(texto);
+
+    final es = <String>[], en = <String>[];
+
+    // Ascender / descender entre 800 y 1500 pies.
+    if (alt != null) {
+      if (alt < altMinVfr || alt > altMaxVfr) {
+        _negada = true;
+        _sistema('Los tránsitos VFR vuelan entre $altMinVfr y $altMaxVfr pies.');
+        _colacionVfr(v, 'Negativo, debemos mantenernos entre $altMinVfr y $altMaxVfr pies', 'Unable, we must remain between $altMinVfr and $altMaxVfr feet');
+        return true;
+      }
+      final verboEs = alt > v.altitud + 50 ? 'Ascendemos a' : (alt < v.altitud - 50 ? 'Descendemos a' : 'Mantenemos');
+      final verboEn = alt > v.altitud + 50 ? 'Climbing to' : (alt < v.altitud - 50 ? 'Descending to' : 'Maintaining');
+      v.altObjetivo = alt;
+      es.add('$verboEs $alt pies');
+      en.add('$verboEn $alt feet');
+    }
+
+    final antesDeAutorizar = v.fase == FaseVfr.entrando || v.fase == FaseVfr.llamando || v.fase == FaseVfr.esperaFuera;
+    if (cabecera) v.cruce = 'cabecera';
+    if (torreCtl && !cabecera) v.cruce = 'torre';
+
+    // Tránsito en final: notificar a la vista y cruzar detrás.
+    if (detras || (transito && vista)) {
+      final a = _primeroEnFinal();
+      v.transitoId = a?.id;
+      v.detras = true;
+      v.cruceAutorizado = true;
+      v.espera = false;
+      if (vista && !v.vistaNotificada) {
+        v.vistaPendiente = true;
+        v.tVista = tiempo + 4 + _rndVfr.nextDouble() * 3;
+      }
+      es.add(vista ? 'Notificaremos tránsito a la vista, cruzaremos detrás' : 'Cruzaremos detrás del tránsito');
+      en.add(vista ? 'Will report traffic in sight, will cross behind' : 'Will cross behind the traffic');
+      if (antesDeAutorizar) _faseVfr(v, FaseVfr.autorizado);
+      if (v.fase == FaseVfr.enReporte) _faseVfr(v, FaseVfr.esperaTransito);
+    } else if (cruza && !prevea) {
+      // Cruce autorizado: con un avión a 6 NM o menos en final, sin darle el tránsito, es falta.
+      v.cruce ??= 'cabecera';
+      final a = _primeroEnFinal();
+      if (a != null && a.distFinal <= distTransitoVfr && !v.cruceAutorizado) {
+        _falta('autorizó a ${v.nombre} a cruzar con ${_ind(a)} a ${(a.distFinal / nm).toStringAsFixed(1)} millas en final; dele el tránsito y que cruce detrás');
+      }
+      v.cruceAutorizado = true;
+      v.espera = false;
+      if (qnh != null) es.add('QNH ${(qnh / 100).toStringAsFixed(2)}');
+      if (qnh != null) en.add('QNH ${(qnh / 100).toStringAsFixed(2)}');
+      es.add('Cruzamos ${_cruceEs(v)}, notificaremos 10 millas al ${v.otroLadoEs} de la estación');
+      en.add('Crossing ${_cruceEn(v)}, will report 10 miles ${v.otroLadoEn} of the station');
+      if (antesDeAutorizar) _faseVfr(v, FaseVfr.autorizado);
+      if (v.fase == FaseVfr.enReporte) _faseVfr(v, FaseVfr.cruzando);
+    } else if (antesDeAutorizar && (notifique || prevea || qnh != null || hay(const ['recibido', 'roger']))) {
+      // Primera respuesta de la torre: QNH, cómo prevé cruzar y que notifique a 3 millas.
+      if (qnh == null) {
+        _sistema('A ${v.nombre} le faltó el QNH (el del turno es $qnhTexto).');
+      } else if (qnh != this.qnh) {
+        _sistema('Ojo: le dio QNH ${(qnh / 100).toStringAsFixed(2)} a ${v.nombre}; el QNH del turno es $qnhTexto.');
+      }
+      if (qnh != null) {
+        es.add('QNH ${(qnh / 100).toStringAsFixed(2)}');
+        en.add('QNH ${(qnh / 100).toStringAsFixed(2)}');
+      }
+      if (v.cruce != null) {
+        es.add('prevemos cruzar ${_cruceEs(v)}');
+        en.add('expect to cross ${_cruceEn(v)}');
+      }
+      es.add('notificaremos 3 millas al ${v.ladoEs} de la estación');
+      en.add('will report three miles ${v.ladoEn} of the station');
+      v.espera = false;
+      _faseVfr(v, FaseVfr.autorizado);
+    } else if (prevea && v.cruce != null) {
+      es.add('Prevemos cruzar ${_cruceEs(v)}');
+      en.add('Expect to cross ${_cruceEn(v)}');
+    }
+
+    if (!detras && vista && transito && !v.vistaNotificada) {
+      v.vistaPendiente = true;
+      v.tVista = tiempo + 4 + _rndVfr.nextDouble() * 3;
+    }
+    if (espera && !cruza && !detras) {
+      v.espera = true;
+      es.add('Espera visual');
+      en.add('Holding visual');
+    } else if (continuar && v.espera) {
+      v.espera = false;
+      es.add('Continuamos');
+      en.add('Continuing');
+    }
+
+    if (es.isEmpty) {
+      if (hay(const ['recibido', 'roger', 'copiado'])) {
+        _negada = true; // acusa recibo y nada más
+        return true;
+      }
+      _alerta('No se entendió la instrucción para ${v.nombre}.');
+      return false;
+    }
+    final primeraEs = es.first[0].toUpperCase() + es.first.substring(1);
+    final primeraEn = en.first[0].toUpperCase() + en.first.substring(1);
+    _colacionVfr(v, [primeraEs, ...es.skip(1)].join(', '), [primeraEn, ...en.skip(1)].join(', '));
+    return true;
+  }
+
+  /// «Copa 242, como información, tránsito 3 millas al oeste…»: el avión
+  /// acusa recibo y busca el tránsito.
+  bool _informacionVfr(Avion a, String texto, String? idioma) {
+    if (!vfr.any((v) => !v.fuera)) return false;
+    final p = _palabrasVfr(texto);
+    if (!(p.contains('informacion') || p.contains('information'))) return false;
+    if (!(p.contains('transito') || p.contains('traffic'))) return false;
+    if (_idiomaEquivocado(a, idioma ?? idiomaVfr(texto))) return true;
+    _colacion(a, 'Recibido, buscando el tránsito', null, 'Roger, looking out for the traffic');
+    return true;
+  }
+}

@@ -412,6 +412,8 @@ class _TorreScreenState extends State<TorreScreen> {
       if (l.sistema || l.controlador) continue;
       final a = m.avion(l.quien);
       if (a != null) return m.hablaIngles(a);
+      final v = m.transitoVfr(l.quien);
+      if (v != null) return v.ingles;
     }
     return false;
   }
@@ -1808,7 +1810,7 @@ class _TorreScreenState extends State<TorreScreen> {
           ]),
         ),
         SizedBox(
-          height: verFpl ? 300 : (verTiras ? 230 : 118),
+          height: verFpl ? 300 : (verTiras ? (m.tirasVfr.isEmpty ? 260 : 330) : 118),
           child: verFpl
               ? Column(children: [Expanded(child: _nonActiveFpl(m)), Expanded(child: _departureFpl(m))])
               : (verTiras ? _tiras(m, enColumna: false) : _registro()),
@@ -2021,6 +2023,94 @@ class _TorreScreenState extends State<TorreScreen> {
     );
   }
 
+  /// Cabecera de las tiras rosas, con el botón para crear una vacía.
+  Widget _cabeceraVfr(MotorTorre m) => Container(
+        width: double.infinity,
+        color: const Color(0xFF3A1F2B),
+        padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
+        child: Row(children: [
+          Expanded(child: Text('TRÁNSITOS VFR (${m.tirasVfr.length})', style: const TextStyle(color: Color(0xFFF8BBD0), fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1))),
+          TextButton.icon(
+            key: const ValueKey('nuevaTiraVfr'),
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFF8BBD0), visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+            onPressed: () => setState(m.nuevaTiraVfr),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Tira rosa', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+          ),
+        ]),
+      );
+
+  /// Tira rosa de un tránsito VFR: sale vacía y se llena a mano. El tipo va
+  /// abajo a la derecha del indicativo. Al llegar a 10 NM del otro lado se
+  /// anota la hora de transferencia.
+  Widget _tiraVfr(MotorTorre m, TiraVfr t) {
+    const tinta = Color(0xFF3E0A23), tenue = Color(0xFF8E3B5F);
+    Widget campo(String clave, String pista, String valor, void Function(String) cambiar, {double tam = 12, bool fuerte = false, TextAlign alinear = TextAlign.start, int max = 12, VoidCallback? sello}) => Row(children: [
+          Expanded(
+            child: TextFormField(
+              key: ValueKey('vfr_${clave}_${t.n}'),
+              initialValue: valor,
+              onChanged: cambiar,
+              maxLength: max,
+              textAlign: alinear,
+              textCapitalization: TextCapitalization.characters,
+              inputFormatters: [TextInputFormatter.withFunction((_, n) => n.copyWith(text: n.text.toUpperCase()))],
+              style: TextStyle(color: tinta, fontSize: tam, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace'),
+              decoration: InputDecoration(
+                isCollapsed: true,
+                counterText: '',
+                hintText: pista,
+                hintStyle: const TextStyle(color: tenue, fontSize: 10.5),
+                border: InputBorder.none,
+                filled: true,
+                fillColor: const Color(0x22FFFFFF),
+              ),
+            ),
+          ),
+          if (sello != null)
+            InkWell(
+              key: ValueKey('vfr_sello_${clave}_${t.n}'),
+              onTap: sello,
+              child: const Padding(padding: EdgeInsets.only(left: 2), child: Icon(Icons.schedule, size: 13, color: tenue)),
+            ),
+        ]);
+    Widget columna(int flex, List<Widget> hijos) => Expanded(flex: flex, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: hijos)));
+    void ahora(void Function(String) poner) => setState(() => poner(m.horaTexto));
+    return Container(
+      key: ValueKey('tiraVfr_${t.n}'),
+      margin: const EdgeInsets.fromLTRB(4, 2, 4, 2),
+      padding: const EdgeInsets.fromLTRB(4, 3, 2, 3),
+      decoration: BoxDecoration(color: const Color(0xFFF8BBD0), borderRadius: BorderRadius.circular(3), border: Border.all(color: Colors.black26)),
+      child: Row(children: [
+        columna(5, [
+          campo('indicativo', 'indicativo', t.indicativo, (v) => t.indicativo = v, tam: 13, fuerte: true),
+          const SizedBox(height: 2),
+          campo('tipo', 'tipo', t.tipo, (v) => t.tipo = v, alinear: TextAlign.end, max: 6),
+        ]),
+        columna(2, [campo('altitud', 'alt', t.altitud, (v) => t.altitud = v, max: 5)]),
+        columna(4, [
+          campo('procedencia', 'desde', t.procedencia, (v) => t.procedencia = v),
+          const SizedBox(height: 2),
+          campo('destino', 'hacia', t.destino, (v) => t.destino = v),
+        ]),
+        columna(3, [
+          campo('contacto', 'contacto', t.horaContacto, (v) => t.horaContacto = v, max: 4, sello: () => ahora((h) => t.horaContacto = h)),
+          const SizedBox(height: 2),
+          campo('transferencia', 'transf.', t.horaTransferencia, (v) => t.horaTransferencia = v, max: 4, sello: () => ahora((h) => t.horaTransferencia = h)),
+        ]),
+        IconButton(
+          key: ValueKey('quitarTiraVfr_${t.n}'),
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+          tooltip: 'Quitar tira',
+          onPressed: () => setState(() => m.quitarTiraVfr(t)),
+          icon: const Icon(Icons.close, size: 15, color: tenue),
+        ),
+      ]),
+    );
+  }
+
   Widget _tiras(MotorTorre m, {required bool enColumna}) {
     Widget cab(String t) => Container(
           width: double.infinity,
@@ -2077,11 +2167,24 @@ class _TorreScreenState extends State<TorreScreen> {
       cab('LISTA DE SALIDAS · doble clic para imprimir'),
       Expanded(flex: 2, child: ListView(padding: EdgeInsets.zero, children: [for (final t in pendientes) _tira(m, t, pendiente: true)])),
     ]);
+    // Tiras rosas de los tránsitos VFR: a todo el ancho, debajo de los tableros.
+    final vfr = Column(mainAxisSize: MainAxisSize.min, children: [
+      _cabeceraVfr(m),
+      ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: enColumna ? 190 : 96),
+        child: ListView(key: const ValueKey('listaVfr'), shrinkWrap: true, padding: EdgeInsets.zero, children: [for (final t in m.tirasVfr.reversed) _tiraVfr(m, t)]),
+      ),
+    ]);
     return Container(
       decoration: const BoxDecoration(color: Color(0xFF0F1D23), border: Border(left: BorderSide(color: Colors.white12))),
-      child: enColumna
-          ? Column(children: [Expanded(flex: 4, child: llegadas), Expanded(flex: 6, child: salidas)])
-          : Row(children: [Expanded(child: llegadas), const VerticalDivider(width: 1, color: Colors.white24), Expanded(child: salidas)]),
+      child: Column(children: [
+        Expanded(
+          child: enColumna
+              ? Column(children: [Expanded(flex: 4, child: llegadas), Expanded(flex: 6, child: salidas)])
+              : Row(children: [Expanded(child: llegadas), const VerticalDivider(width: 1, color: Colors.white24), Expanded(child: salidas)]),
+        ),
+        vfr,
+      ]),
     );
   }
 
@@ -3041,6 +3144,8 @@ class _MapaPainter extends CustomPainter {
       tp.paint(c, r.topLeft + const Offset(4, 2));
     }
 
+    _dibujarVfr(c, size, marco);
+
     // Choque.
     if (m.posChoque != null) {
       final o = pt(m.posChoque!);
@@ -3071,6 +3176,58 @@ class _MapaPainter extends CustomPainter {
         Paint()..color = Colors.white70);
     c.restore();
     _texto(c, 'N', no + Offset(sin(giro) * 22, -cos(giro) * 22), tam: 10, color: Colors.white70);
+  }
+
+  /// Tránsitos VFR (rosa): el helicóptero con su rotor, la avioneta con la
+  /// silueta pequeña. Distintivo: matrícula, altitud en cientos y tipo.
+  void _dibujarVfr(Canvas c, Size size, Rect marco) {
+    const rosa = Color(0xFFF48FB1);
+    // Torre de control.
+    final ot = pt(posTorreControl);
+    if (marco.contains(ot)) {
+      c.drawRect(Rect.fromCenter(center: ot, width: 7, height: 7), Paint()..color = const Color(0xFFCFD8DC));
+      if (k > 0.2) _texto(c, 'TWR', ot + const Offset(0, 11), color: const Color(0xFFCFD8DC), tam: 8.5, peso: FontWeight.w600);
+    }
+    for (final v in m.vfr) {
+      var o = pt(v.pos);
+      if (!marco.contains(o)) {
+        final cen = size.center(Offset.zero);
+        final d = o - cen;
+        final sx = d.dx == 0 ? double.infinity : (marco.width / 2) / d.dx.abs();
+        final sy = d.dy == 0 ? double.infinity : (marco.height / 2) / d.dy.abs();
+        o = cen + d * min(sx, sy);
+      }
+      if (v.tipo.helicoptero) {
+        c.drawCircle(o, 5, Paint()..color = rosa);
+        final rotor = Paint()
+          ..color = rosa
+          ..strokeWidth = 1.6;
+        final a = -v.rumbo + giro;
+        for (final da in [pi / 4, -pi / 4]) {
+          final u = Offset(cos(a + da), sin(a + da)) * 9;
+          c.drawLine(o - u, o + u, rotor);
+        }
+      } else {
+        c.save();
+        c.translate(o.dx, o.dy);
+        c.rotate(-v.rumbo + pi / 2 + giro);
+        c.scale(0.6);
+        c.drawPath(_silueta, Paint()..color = rosa);
+        c.restore();
+      }
+      final tp = TextPainter(
+        text: TextSpan(text: v.etiqueta, style: const TextStyle(color: rosa, fontSize: 10, fontWeight: FontWeight.w700)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      var r = Rect.fromLTWH(o.dx + 10, o.dy - 22, tp.width + 8, tp.height + 4);
+      if (r.right > size.width - 3) r = r.shift(Offset(-(r.width + 20), 0));
+      if (r.top < 3) r = r.shift(const Offset(0, 30));
+      c.drawLine(o, r.centerLeft, Paint()
+        ..color = rosa.withValues(alpha: 0.8)
+        ..strokeWidth = 1);
+      c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(3)), Paint()..color = const Color(0xDD000000));
+      tp.paint(c, r.topLeft + const Offset(4, 2));
+    }
   }
 
   /// Silueta de avión apuntando hacia arriba, de unos 20 de largo.

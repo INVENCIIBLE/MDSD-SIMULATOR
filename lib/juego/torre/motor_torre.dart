@@ -9,6 +9,8 @@ import 'aproximacion_rnav.dart';
 import 'fraseologia.dart';
 import 'mdsd_datos.dart';
 
+part 'vfr.dart';
+
 // ---------------------------------------------------------------------------
 // Geometría y grafo
 // ---------------------------------------------------------------------------
@@ -438,6 +440,8 @@ class ConfigTorre {
   /// Con [idiomaPorAerolinea]: mixto (cada aerolínea en el suyo), solo
   /// inglés o solo español.
   final IdiomaPractica idioma;
+  /// Tránsitos VFR que cruzan el aeropuerto (solo con el tráfico automático).
+  final bool transitosVfr;
   const ConfigTorre({
     this.dificultad = Dificultad.facil,
     this.pistaEnUso = '18',
@@ -447,6 +451,7 @@ class ConfigTorre {
     this.posicionesOcultas = true,
     this.idiomaPorAerolinea = true,
     this.idioma = IdiomaPractica.mixto,
+    this.transitosVfr = true,
   });
 }
 
@@ -542,6 +547,13 @@ class MotorTorre {
   final List<Tira> tiras = [];
   final List<_Plan> _plan = [];
 
+  /// Tránsitos VFR en el aire y tiras rosas del panel (ver vfr.dart).
+  final List<TransitoVfr> vfr = [];
+  final List<TiraVfr> tirasVfr = [];
+  int _nTiraVfr = 0;
+  late final Random _rndVfr;
+  double _proximoVfr = 0;
+
   /// Minutos del reloj del turno (0–1439).
   int get minutosReloj => ((config.horaInicio + tiempo) ~/ 60) % 1440;
   String _hhmm(int minutos) {
@@ -609,6 +621,9 @@ class MotorTorre {
 
   MotorTorre([this.config = const ConfigTorre()]) {
     _rnd = Random(config.semilla == 0 ? null : config.semilla);
+    // Aparte de _rnd, para no cambiar el tráfico de las semillas de siempre.
+    _rndVfr = Random(config.semilla == 0 ? null : config.semilla * 17 + 3);
+    _proximoVfr = 45 + _rndVfr.nextDouble() * 60;
     aj = ajustesDificultad[config.dificultad]!;
     final t18 = grafo.nodos['T18']!, t36 = grafo.nodos['T36']!;
     final largo = t18.dist(t36);
@@ -1182,6 +1197,29 @@ class MotorTorre {
     );
   }
 
+  // ------------------------------------------------------------ VFR
+
+  /// Pone un tránsito VFR (para el instructor y las pruebas). [distancia]:
+  /// a qué distancia de la estación aparece (llama a 10 NM).
+  TransitoVfr? crearVfr({String? id, String? tipo, bool? desdeOeste, bool? ingles, int? altitud, double distancia = distAparicionVfr}) =>
+      _crearVfr(id: id, tipo: tipo, desdeOeste: desdeOeste, ingles: ingles, altitud: altitud, distancia: distancia);
+
+  TransitoVfr? transitoVfr(String id) {
+    for (final v in vfr) {
+      if (v.id == id && !v.fuera) return v;
+    }
+    return null;
+  }
+
+  /// Tira rosa nueva, vacía: el controlador la llena a mano.
+  TiraVfr nuevaTiraVfr() {
+    final t = TiraVfr(++_nTiraVfr);
+    tirasVfr.add(t);
+    return t;
+  }
+
+  void quitarTiraVfr(TiraVfr t) => tirasVfr.remove(t);
+
   // ------------------------------------------------------------ tick
 
   void tick(double dt) {
@@ -1197,6 +1235,11 @@ class MotorTorre {
   void _paso(double dt) {
     tiempo += dt;
     _trafico(dt);
+    _traficoVfr();
+    for (final v in List<TransitoVfr>.from(vfr)) {
+      if (!v.fuera) _moverVfr(v, dt);
+    }
+    vfr.removeWhere((v) => v.fuera);
     for (final a in List<Avion>.from(aviones)) {
       if (a.fuera) continue;
       a.tFase += dt;
@@ -2427,6 +2470,8 @@ class MotorTorre {
   /// otro no sea falta (Situaciones).
   bool? inglesPara(String oido, {bool siempre = false}) {
     if (!config.idiomaPorAerolinea && !siempre) return null;
+    final nv = vfrNombrado(oido, vfr.where((v) => !v.fuera));
+    if (nv != null && nv.$2 <= 2) return nv.$1.ingles;
     final o = interpretar(oido, activos);
     if (o.indicativo == null) return null;
     final a = avion(o.indicativo!);
@@ -2437,6 +2482,7 @@ class MotorTorre {
   /// luego no valga en la fase del avión). Si no, vale la pena pedir ayuda
   /// al intérprete.
   bool entiende(String texto) {
+    if (vfrNombrado(texto, vfr.where((v) => !v.fuera)) != null) return true;
     final o = interpretar(texto, activos);
     final a = _destinatario(o);
     return a != null && deducir(a, o) != Accion.ninguna;
@@ -2516,6 +2562,9 @@ class MotorTorre {
     final o = interpretar(texto, activos);
     _ultimaOrden = o;
     _ingles = o.ingles;
+    // A un tránsito VFR: su indicativo al principio, o ningún avión nombrado.
+    final nv = vfrNombrado(texto, vfr.where((v) => !v.fuera));
+    if (nv != null && (nv.$2 <= 2 || o.indicativo == null)) return _ordenVfr(nv.$1, texto, idioma ?? idiomaVfr(texto));
     final a = _destinatario(o);
     if (a == null) {
       if (o.recibido && o.claves.isEmpty) {
@@ -2525,6 +2574,7 @@ class MotorTorre {
       _alerta('No se identificó el indicativo. Diga la aerolínea y el número de vuelo.');
       return false;
     }
+    if (_informacionVfr(a, texto, idioma)) return true;
     final acc = deducir(a, o);
     if (acc == Accion.ninguna && o.recibido) {
       _negada = true; // «Avianca 119, recibido»: acusa recibo y nada más
