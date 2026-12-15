@@ -16,6 +16,7 @@ import '../../juego/torre/aproximacion_rnav.dart';
 import '../../juego/torre/clase.dart';
 import '../../juego/torre/fraseologia.dart';
 import '../../juego/torre/mdsd_datos.dart';
+import '../../juego/torre/medidor.dart';
 import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
 import '../../juego/torre/pizarra.dart';
@@ -30,6 +31,7 @@ part 'diagnostico_voz.dart';
 part 'dibujo.dart';
 part 'en_vivo.dart';
 part 'instructor_screen.dart';
+part 'medidor_mapa.dart';
 part 'ventanas_fpl.dart';
 
 /// Casilla (índice, 0 = la 1 de abajo) donde entra una tira de salida recién
@@ -136,6 +138,10 @@ class _TorreScreenState extends State<TorreScreen> {
   bool idiomaPorAerolinea = true; // la torre debe hablarle a cada avión en su idioma
   IdiomaPractica idioma = IdiomaPractica.mixto; // mixto, solo inglés o solo español
   String pista = '18';
+  // Tránsitos VFR que cruzan de este a oeste (y al revés)
+  bool vfrActivos = true;
+  int cruceVfr = 600; // segundos de 10 NM a 10 NM: 600 real, 420 rápido
+  int descansoVfr = 300; // segundos antes de que vuelva a salir: 120, 300 o 600
 
   // Prueba de micrófono
   bool enMic = false;
@@ -230,6 +236,7 @@ class _TorreScreenState extends State<TorreScreen> {
   Offset _focoIni = Offset.zero;
   final _Etiquetas etiquetas = _Etiquetas();
   String? _arrastra; // distintivo que se está moviendo
+  final _MedidorMapa medidor = _MedidorMapa(); // clic central: distancias
   static const double zoomMin = 0.015, zoomMax = 12;
 
   @override
@@ -285,6 +292,11 @@ class _TorreScreenState extends State<TorreScreen> {
       if (s != null && s.isNotEmpty) ops.servidor = s;
       _textoServidor.text = ops.servidor;
       permitirEspectadores = p.getBool('espectadores') ?? false;
+      vfrActivos = p.getBool('vfrActivos') ?? true;
+      final cruce = int.tryParse(p.getString('cruceVfr') ?? '');
+      if (const [600, 420].contains(cruce)) cruceVfr = cruce!;
+      final descanso = int.tryParse(p.getString('descansoVfr') ?? '');
+      if (const [120, 300, 600].contains(descanso)) descansoVfr = descanso!;
       final vista = p.getString('vistaMenu');
       vistaAncha = vista == null ? null : vista == 'pc';
       final modo = p.getString('modoMenu');
@@ -589,6 +601,9 @@ class _TorreScreenState extends State<TorreScreen> {
           horaInicio: horaAhora,
           idiomaPorAerolinea: idiomaPorAerolinea,
           idioma: idioma,
+          transitosVfr: vfrActivos,
+          duracionCruceVfr: cruceVfr.toDouble(),
+          descansoVfr: descansoVfr.toDouble(),
         ));
       }
       ordenLlegadas
@@ -598,6 +613,9 @@ class _TorreScreenState extends State<TorreScreen> {
         ..clear()
         ..addAll(List.filled(casillasMin, null));
       tirasMarcadas.clear();
+      medidor
+        ..medidas.clear()
+        ..cancelar();
       tirasSacadas.clear();
       horaRodaje.clear();
       horaDespegue.clear();
@@ -899,6 +917,30 @@ class _TorreScreenState extends State<TorreScreen> {
         _segmentos('Pista en uso', [('18', '18'), ('36', '36')], pista, (v) => pista = v),
         _segmentos('Dificultad', [('Fácil', Dificultad.facil), ('Normal', Dificultad.normal), ('Difícil', Dificultad.dificil)], dificultad, (v) => dificultad = v),
         _segmentos('Idioma', [('Mixto', IdiomaPractica.mixto), ('Inglés', IdiomaPractica.ingles), ('Español', IdiomaPractica.espanol)], idioma, (v) => idioma = v),
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            key: const Key('vfrActivos'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Tránsitos VFR del este y del oeste', style: TextStyle(color: Colors.white)),
+            subtitle: const Text('Helicópteros y avionetas que cruzan el aeropuerto', style: TextStyle(color: Colors.white54, fontSize: 12)),
+            value: vfrActivos,
+            onChanged: (v) {
+              setState(() => vfrActivos = v);
+              _guardarPreferencia('vfrActivos', v);
+            },
+          ),
+        ),
+        if (vfrActivos) ...[
+          _segmentos('Cruce de 10 millas a 10 millas', [('10 min (real)', 600), ('7 min (rápido)', 420)], cruceVfr, (v) {
+            cruceVfr = v;
+            _guardarPreferencia('cruceVfr', '$v');
+          }),
+          _segmentos('Descanso antes del siguiente', [('2 min', 120), ('5 min', 300), ('10 min', 600)], descansoVfr, (v) {
+            descansoVfr = v;
+            _guardarPreferencia('descansoVfr', '$v');
+          }),
+        ],
         SwitchListTile(
           key: const Key('permitirEspectadores'),
           contentPadding: EdgeInsets.zero,
@@ -2626,10 +2668,27 @@ class _TorreScreenState extends State<TorreScreen> {
       final giroBase = apaisado ? -pi / 2 + 0.337 : 0.0;
       final base = apaisado ? min(tam.width / 3350, tam.height / 1650) : min(tam.width / 2100, tam.height / 3500);
       final giroTotal = giro + giroBase;
+      Offset aPantalla(P p) => _aPantalla(p, tam, base * zoom, giroTotal, centro);
+      P aMundo(Offset o) => _aMundo(o, tam, base * zoom, giroTotal, centro);
+      medidor.limpiar(m);
       return Stack(children: [
         Positioned.fill(
           child: Listener(
-            onPointerDown: (_) => _foco.unfocus(),
+            onPointerDown: (e) {
+              _foco.unfocus();
+              if (e.kind == PointerDeviceKind.mouse && (e.buttons & kMiddleMouseButton) != 0) {
+                setState(() => medidor.empezar(m, e.localPosition, aPantalla, aMundo));
+              }
+            },
+            onPointerMove: (e) {
+              if (medidor.midiendo) setState(() => medidor.mover(m, e.localPosition, aPantalla, aMundo));
+            },
+            onPointerUp: (e) {
+              if (medidor.midiendo) setState(medidor.soltar);
+            },
+            onPointerCancel: (_) {
+              if (medidor.midiendo) setState(medidor.cancelar);
+            },
             onPointerSignal: (e) {
               if (e is PointerScrollEvent) {
                 setState(() => zoom = (zoom * (e.scrollDelta.dy > 0 ? 0.88 : 1.14)).clamp(zoomMin, zoomMax));
@@ -2678,7 +2737,7 @@ class _TorreScreenState extends State<TorreScreen> {
                 cursor: lapiz.activo ? SystemMouseCursors.precise : MouseCursor.defer,
                 child: CustomPaint(
                   key: const Key('mapa'),
-                  painter: _MapaPainter(m, base * zoom, giroTotal, centro, seleccionado, etiquetas),
+                  painter: _MapaPainter(m, base * zoom, giroTotal, centro, seleccionado, etiquetas, medidor: medidor),
                   size: tam,
                 ),
               ),
@@ -2733,7 +2792,8 @@ class _MapaPainter extends CustomPainter {
   final Offset centro;
   final String? seleccionado;
   final _Etiquetas etiquetas;
-  _MapaPainter(this.m, this.k, this.giro, this.centro, this.seleccionado, this.etiquetas);
+  final _MedidorMapa? medidor;
+  _MapaPainter(this.m, this.k, this.giro, this.centro, this.seleccionado, this.etiquetas, {this.medidor});
 
   late Size _tam;
 
@@ -3145,6 +3205,7 @@ class _MapaPainter extends CustomPainter {
     }
 
     _dibujarVfr(c, size, marco);
+    _dibujarMedidas(c);
 
     // Choque.
     if (m.posChoque != null) {

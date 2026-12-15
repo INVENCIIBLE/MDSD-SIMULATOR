@@ -71,6 +71,11 @@
     }
   </script>
   <!-- Clase con instructor: conexión directa entre navegadores (PeerJS, MIT). -->
+  <script>
+    // El clic central (rueda) es el medidor de distancias del mapa: que el
+    // navegador no active su desplazamiento automático.
+    window.addEventListener('mousedown', function (e) { if (e.button === 1) e.preventDefault(); }, true);
+  </script>
   <script src="peerjs.min.js"></script>
   <script src="sala.js"></script>
   <script src="vestibulo.js"></script>
