@@ -311,7 +311,7 @@ extension _MotorVfr on MotorTorre {
   }
 
   void _traficoVfr() {
-    if (!config.traficoAutomatico || !config.transitosVfr) return;
+    if (!vfrAutomatico) return;
     if (tiempo < _proximoVfr) return;
     final vivos = vfr.where((v) => !v.fuera).length;
     if (vivos >= 2) {
