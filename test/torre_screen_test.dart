@@ -132,4 +132,30 @@ void main() {
     // Todas de la 1 a la 10 ocupadas: la 11.
     expect(casillaParaSalida(tablero({for (var i = 1; i <= 10; i++) i: 'T$i'})) + 1, 11);
   });
+
+  test('tira que sale: las de encima bajan una casilla', () {
+    List<String?> tablero(Map<int, String> ocupadas) => [for (var i = 0; i < 11; i++) ocupadas[i + 1]];
+    Map<int, String> ver(List<String?> c) => {for (var i = 0; i < c.length; i++) if (c[i] != null) i + 1: c[i]!};
+    // Sale B (casilla 5): C y D bajan una; A, debajo, no se mueve.
+    final c = tablero({4: 'A', 5: 'B', 6: 'C', 9: 'D'});
+    final movidas = quitarYBajarTiras(c, (id) => id != 'B');
+    expect(ver(c), {4: 'A', 5: 'C', 8: 'D'});
+    expect(movidas, {'C': 5, 'D': 8}); // índice de donde venían
+    expect(c.length, 11);
+    // Salen dos: cada una hace bajar a las de encima.
+    final d = tablero({1: 'A', 2: 'B', 3: 'C', 4: 'D'});
+    quitarYBajarTiras(d, (id) => id != 'A' && id != 'C');
+    expect(ver(d), {1: 'B', 2: 'D'});
+    // Sin salidas, nada se mueve.
+    final e = tablero({4: 'A'});
+    expect(quitarYBajarTiras(e, (_) => true), isEmpty);
+    expect(ver(e), {4: 'A'});
+  });
+
+  test('botón bajar: todas abajo, sin huecos y en el mismo orden', () {
+    final c = <String?>[null, null, null, 'A', null, 'B', null, null, 'C', null];
+    final movidas = bajarTodasLasTiras(c);
+    expect(c, ['A', 'B', 'C', null, null, null, null, null, null, null]);
+    expect(movidas, {'A': 3, 'B': 5, 'C': 8});
+  });
 }

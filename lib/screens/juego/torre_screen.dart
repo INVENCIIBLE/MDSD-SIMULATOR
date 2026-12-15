@@ -53,6 +53,36 @@ int casillaParaSalida(List<String?> casillas, {int inicial = 3, int tope = 10}) 
   return i < 0 ? casillas.length : i;
 }
 
+/// Saca del tablero las tiras que ya no están ([viva] falso) y baja una
+/// casilla todas las que estaban por encima de cada una que salió. Devuelve,
+/// de las que se movieron, la casilla donde estaban (para animarlas).
+Map<String, int> quitarYBajarTiras(List<String?> casillas, bool Function(String id) viva) {
+  final antes = {for (var i = 0; i < casillas.length; i++) if (casillas[i] != null) casillas[i]!: i};
+  for (var i = casillas.length - 1; i >= 0; i--) {
+    final id = casillas[i];
+    if (id != null && !viva(id)) {
+      casillas.removeAt(i);
+      casillas.add(null);
+    }
+  }
+  return _movidas(casillas, antes);
+}
+
+/// Baja todas las tiras hasta abajo, sin huecos y en el mismo orden.
+Map<String, int> bajarTodasLasTiras(List<String?> casillas) {
+  final antes = {for (var i = 0; i < casillas.length; i++) if (casillas[i] != null) casillas[i]!: i};
+  final tiras = casillas.whereType<String>().toList();
+  for (var i = 0; i < casillas.length; i++) {
+    casillas[i] = i < tiras.length ? tiras[i] : null;
+  }
+  return _movidas(casillas, antes);
+}
+
+Map<String, int> _movidas(List<String?> casillas, Map<String, int> antes) => {
+      for (var i = 0; i < casillas.length; i++)
+        if (casillas[i] != null && antes[casillas[i]] != null && antes[casillas[i]] != i) casillas[i]!: antes[casillas[i]]!,
+    };
+
 class TorreScreen extends StatefulWidget {
   const TorreScreen({super.key});
 
@@ -207,6 +237,10 @@ class _TorreScreenState extends State<TorreScreen> {
   static const int casillasMin = 10;
   final List<String?> ordenLlegadas = List.filled(casillasMin, null, growable: true);
   final List<String?> ordenSalidas = List.filled(casillasMin, null, growable: true);
+  /// Tiras que acaban de bajar: casilla de donde vienen y un número para que
+  /// la animación arranque de nuevo cada vez que bajan.
+  final Map<String, (int, int)> _tirasBajando = {};
+  int _vecesBajadas = 0;
   final Set<String> tirasMarcadas = {}; // check: ya lo autoricé a aterrizar
   final Set<String> tirasSacadas = {}; // sacada del tablero: algo pendiente
   final Map<String, String> horaRodaje = {}, horaDespegue = {};
@@ -1847,10 +1881,9 @@ class _TorreScreenState extends State<TorreScreen> {
       i < 0 ? casillas.add(id) : casillas[i] = id;
     }
 
+    // La que despegó o aterrizó sale y las de encima bajan una casilla.
     for (final casillas in [ordenLlegadas, ordenSalidas]) {
-      for (var i = 0; i < casillas.length; i++) {
-        if (casillas[i] != null && !vivas.containsKey(casillas[i])) casillas[i] = null;
-      }
+      _animarBajada(quitarYBajarTiras(casillas, vivas.containsKey));
     }
     for (final t in m.tiras) {
       if (t.esLlegada) poner(ordenLlegadas, t.id);
@@ -1867,6 +1900,14 @@ class _TorreScreenState extends State<TorreScreen> {
       if (casillas.last != null) casillas.add(null);
     }
   }
+
+  void _animarBajada(Map<String, int> movidas) {
+    if (movidas.isEmpty) return;
+    _vecesBajadas++;
+    movidas.forEach((id, de) => _tirasBajando[id] = (de, _vecesBajadas));
+  }
+
+  void _bajarTiras(List<String?> casillas) => setState(() => _animarBajada(bajarTodasLasTiras(casillas)));
 
   void _moverTira(List<String?> casillas, String id, int a) {
     setState(() {
@@ -2112,11 +2153,23 @@ class _TorreScreenState extends State<TorreScreen> {
   }
 
   Widget _tiras(MotorTorre m, {required bool enColumna}) {
-    Widget cab(String t) => Container(
+    Widget cab(String t, {List<String?>? bajar, String? clave}) => Container(
           width: double.infinity,
           color: const Color(0xFF1B2F38),
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-          child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+          padding: EdgeInsets.fromLTRB(8, bajar == null ? 4 : 0, bajar == null ? 8 : 2, bajar == null ? 4 : 0),
+          child: Row(children: [
+            Expanded(child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1))),
+            if (bajar != null)
+              IconButton(
+                key: Key(clave!),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 22),
+                tooltip: 'Bajar todas las tiras',
+                onPressed: () => _bajarTiras(bajar),
+                icon: const Icon(Icons.vertical_align_bottom, size: 16, color: Colors.white70),
+              ),
+          ]),
         );
     final tactil = defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
     Widget casilla(List<String?> casillas, int i) {
@@ -2124,7 +2177,22 @@ class _TorreScreenState extends State<TorreScreen> {
       final t = id == null ? null : m.tira(id);
       Widget? tira;
       if (t != null) {
-        final w = _tira(m, t);
+        var w = _tira(m, t);
+        final bajando = _tirasBajando[id];
+        if (bajando != null && bajando.$1 > i) {
+          // Viene de más arriba: arranca allá y baja suave hasta su casilla.
+          final (de, vez) = bajando;
+          final tira0 = w;
+          w = TweenAnimationBuilder<double>(
+            key: ValueKey('bajando_${id}_$vez'),
+            tween: Tween(begin: (de - i).toDouble(), end: 0),
+            duration: const Duration(milliseconds: 450),
+            curve: Curves.easeOutCubic,
+            onEnd: () => _tirasBajando.remove(id),
+            builder: (_, d, hijo) => FractionalTranslation(translation: Offset(0, -d), child: hijo),
+            child: tira0,
+          );
+        }
         Widget sombra(BuildContext c) => Material(color: Colors.transparent, child: SizedBox(width: 270, child: Opacity(opacity: 0.85, child: _tira(m, t))));
         tira = tactil
             ? LongPressDraggable<String>(data: id, delay: const Duration(milliseconds: 250), feedback: sombra(context), childWhenDragging: Opacity(opacity: 0.3, child: w), child: w)
@@ -2160,9 +2228,12 @@ class _TorreScreenState extends State<TorreScreen> {
           ),
         );
     final pendientes = m.tiras.where((t) => !t.esLlegada && !t.impresa).toList();
-    final llegadas = Column(children: [cab('LLEGADAS (${ordenLlegadas.whereType<String>().length})'), Expanded(child: panel(ordenLlegadas, _scrollLlegadas))]);
+    final llegadas = Column(children: [
+      cab('LLEGADAS (${ordenLlegadas.whereType<String>().length})', bajar: ordenLlegadas, clave: 'bajarLlegadas'),
+      Expanded(child: panel(ordenLlegadas, _scrollLlegadas)),
+    ]);
     final salidas = Column(children: [
-      cab('SALIDAS (${ordenSalidas.whereType<String>().length})'),
+      cab('SALIDAS (${ordenSalidas.whereType<String>().length})', bajar: ordenSalidas, clave: 'bajarSalidas'),
       Expanded(flex: 3, child: panel(ordenSalidas, _scrollSalidas)),
       cab('LISTA DE SALIDAS · doble clic para imprimir'),
       Expanded(flex: 2, child: ListView(padding: EdgeInsets.zero, children: [for (final t in pendientes) _tira(m, t, pendiente: true)])),

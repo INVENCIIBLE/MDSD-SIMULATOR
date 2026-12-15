@@ -223,6 +223,32 @@ void main() {
     expect(e.resultado!.motivo, 'Se acabó el tiempo.');
   });
 
+  testWidgets('botón bajar: las tiras bajan con un movimiento suave', (t) async {
+    TorreScreen.sonidosActivos = false;
+    TorreScreen.servidorOps = '';
+    t.view.physicalSize = const Size(1440, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    await t.tap(find.byKey(const Key('modo_situaciones')));
+    await t.pump();
+    await t.tap(find.byKey(const Key('situacion_retroceso_p14_p15')));
+    await t.pump(const Duration(milliseconds: 100));
+    final tira = find.text('JBU254').first;
+    final antes = t.getTopLeft(tira).dy;
+    await t.tap(find.byKey(const Key('bajarSalidas')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 150));
+    final medio = t.getTopLeft(tira).dy;
+    await t.pump(const Duration(milliseconds: 600));
+    final despues = t.getTopLeft(tira).dy;
+    // Baja (más abajo en pantalla) y a mitad de camino está entre las dos.
+    expect(despues, greaterThan(antes));
+    expect(medio, greaterThan(antes));
+    expect(medio, lessThan(despues));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('pantalla: análisis, órdenes por escrito y resultado', (t) async {
     TorreScreen.sonidosActivos = false;
     TorreScreen.servidorOps = '';
@@ -518,12 +544,41 @@ void main() {
       expect(e.resultado?.aprobado, isFalse);
     });
 
-    test('si Copa ya pasó por detrás sin la orden, falla por tarde', () {
+    test('sin orden: falla recién cuando pasa también el segundo', () {
       final (m, e) = armar();
       correr(m, e);
       expect(e.resultado?.aprobado, isFalse);
-      expect(e.resultado!.motivo, contains('ya pasó por detrás'));
-      expect(e.tiempo, lessThan(40));
+      expect(e.resultado!.motivo, contains('Los dos tránsitos ya pasaron'));
+      expect(m.avion('AVA629')!.pos.y, greaterThan(1143));
+      expect(e.tiempo, greaterThan(30));
+    });
+
+    /// Deja correr hasta que Copa pasó C-13 y Avianca todavía no.
+    void hastaQuePaseCopa(MotorTorre m, EvaluadorSituacion e) {
+      for (var i = 0; i < 400 && m.avion('CMP820')!.pos.y <= 1143; i++) {
+        m.tick(0.5);
+        e.tick(m, 0.5);
+      }
+      expect(e.terminado, isFalse);
+      expect(m.avion('AVA629')!.pos.y, lessThan(1143));
+    }
+
+    test('ya pasó Copa: queda uno, «after the traffic» vale', () {
+      final (m, e) = armar();
+      hastaQuePaseCopa(m, e);
+      const o = 'UPS 2448 traffic Avianca 629 taxiing behind your position, after the traffic pushback and start up approved runway 18';
+      e.registrar(m, o, m.ejecutar(o));
+      correr(m, e);
+      expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+    });
+
+    test('ya pasó Copa: «after the second traffic» ya no vale', () {
+      final (m, e) = armar();
+      hastaQuePaseCopa(m, e);
+      e.registrar(m, buena, m.ejecutar(buena));
+      correr(m, e);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('después del tránsito'));
     });
   });
 }

@@ -142,6 +142,11 @@ class Situacion {
   /// pasó por detrás) y el ejercicio falla aunque quede tiempo.
   final String? Function(MotorTorre m)? tarde;
 
+  /// Tras cuántos tránsitos debe ir el retroceso condicionado según cómo está
+  /// la escena al dar la orden (si ya pasó uno, falta uno menos). Null = el
+  /// del paso.
+  final int Function(MotorTorre m, int tras)? trasSegun;
+
   /// Órdenes esperadas, en orden, según la pista en uso.
   final List<PasoEsperado> Function(String pista) esperado;
 
@@ -153,6 +158,7 @@ class Situacion {
     required this.preparar,
     required this.esperado,
     this.tarde,
+    this.trasSegun,
     this.pistas = const ['18', '36'],
     this.segundosAnalisis = 20,
     this.segundosLimite = 90,
@@ -278,7 +284,10 @@ class EvaluadorSituacion {
       }
       return;
     }
-    final p = pasos[suyo.first];
+    var p = pasos[suyo.first];
+    if (p.tras != null && situacion.trasSegun != null) {
+      p = PasoEsperado.orden(p.indicativo, p.tipo, variante: p.variante, grupo: p.grupo, tras: situacion.trasSegun!(m, p.tras!));
+    }
     if (p.tipo != tipo) {
       _fallar(m, '${indicativoEscrito(ind)} debía recibir ${p.nombre}, no ${nombreOrden(tipo)}.');
       return;
@@ -420,7 +429,7 @@ final List<Situacion> situaciones = [
     id: 'retroceso_segundo_transito',
     titulo: 'Retroceso tras el segundo tránsito',
     descripcion: 'UPS 2448 está en C-13 y pide retroceso, pero dos salidas ruedan hacia alfa y van a pasar por detrás. '
-        'Apruébele el retroceso a tiempo, antes de que pase el primero, y con la condición correcta.',
+        'Apruébele el retroceso a tiempo y con la condición correcta.',
     imagen: 'assets/situaciones/retroceso_segundo_transito.png',
     pistas: const ['18'],
     preparar: (m) {
@@ -437,10 +446,13 @@ final List<Situacion> situaciones = [
       _hasta(m, () => false, maxSeg: 3);
       _borrarPreparacion(m);
     },
-    // La orden tiene que llegar antes de que Copa pase por detrás de C-13.
-    tarde: (m) => (m.avion('CMP820')?.pos.y ?? 0) > 1143
-        ? 'Copa 820 ya pasó por detrás del UPS: la aprobación con condición tenía que darse antes.'
+    // Hay tiempo hasta que Avianca (el segundo) pase por detrás de C-13. Si
+    // Copa ya pasó cuando se da la orden, queda un solo tránsito por pasar:
+    // entonces la condición correcta es «después del tránsito».
+    tarde: (m) => (m.avion('AVA629')?.pos.y ?? 0) > 1143
+        ? 'Los dos tránsitos ya pasaron por detrás del UPS: la aprobación con condición tenía que darse antes.'
         : null,
+    trasSegun: (m, tras) => (m.avion('CMP820')?.pos.y ?? 0) > 1143 ? tras - 1 : tras,
     esperado: (pista) => const [
       PasoEsperado.orden('UPS2448', Clave.retroceso, tras: 2),
     ],
