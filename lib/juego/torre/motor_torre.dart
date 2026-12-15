@@ -553,6 +553,9 @@ class MotorTorre {
   int _nTiraVfr = 0;
   late final Random _rndVfr;
   double _proximoVfr = 0;
+  /// VFR que aparecen solos. Arranca según la config; en la clase con
+  /// instructor (sin tráfico automático) el instructor lo enciende.
+  late bool vfrAutomatico = config.traficoAutomatico && config.transitosVfr;
 
   /// Minutos del reloj del turno (0–1439).
   int get minutosReloj => ((config.horaInicio + tiempo) ~/ 60) % 1440;

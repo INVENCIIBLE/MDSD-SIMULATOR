@@ -578,7 +578,9 @@ class _TorreScreenState extends State<TorreScreen> {
           return;
         }
         if (j['c'] == 'reiniciar') {
+          final vfrAuto = m.vfrAutomatico;
           _empezar(clase: true, pistaClase: '${j['pista'] ?? m.enUso.nombre}');
+          motor?.vfrAutomatico = vfrAuto; // el instructor lo dejó encendido o apagado
           return;
         }
         final r = aplicarOrden(m, j);

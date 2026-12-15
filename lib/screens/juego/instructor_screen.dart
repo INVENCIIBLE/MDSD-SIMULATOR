@@ -473,6 +473,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
           const SizedBox(height: 14),
           _seccionLlegadas(f),
           const SizedBox(height: 14),
+          _seccionVfr(f),
+          const SizedBox(height: 14),
           _seccionEstacionados(f),
           const SizedBox(height: 14),
           _seccionPosiciones(f),
@@ -575,6 +577,39 @@ class _InstructorScreenState extends State<InstructorScreen> {
         icon: const Icon(Icons.flight_land),
         label: const Text('Poner en final'),
       ),
+    ]);
+  }
+
+  /// Tránsitos VFR que cruzan de este a oeste o de oeste a este.
+  Widget _seccionVfr(FotoClase f) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _Titulo('Tránsitos VFR este / oeste (${f.vfr.length})'),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        FilledButton.tonalIcon(
+          key: const Key('vfrOeste'),
+          onPressed: () => _orden('vfr', {'lado': 'oeste'}),
+          icon: const Icon(Icons.east, size: 18),
+          label: const Text('Desde el oeste'),
+        ),
+        FilledButton.tonalIcon(
+          key: const Key('vfrEste'),
+          onPressed: () => _orden('vfr', {'lado': 'este'}),
+          icon: const Icon(Icons.west, size: 18),
+          label: const Text('Desde el este'),
+        ),
+        TextButton(key: const Key('vfrAzar'), onPressed: () => _orden('vfr'), child: const Text('Al azar')),
+      ]),
+      const SizedBox(height: 4),
+      Row(children: [
+        Switch(key: const Key('vfrAuto'), value: f.vfrAutomatico, onChanged: (v) => _orden('vfrAuto', {'v': v})),
+        const SizedBox(width: 6),
+        const Expanded(
+          child: Text('Que aparezcan solos (uno cada 4 a 8 minutos, a veces dos a la vez)', style: TextStyle(color: Colors.white70, fontSize: 13)),
+        ),
+      ]),
+      for (final v in f.vfr)
+        Text('${v.id} ${v.tipo} · ${(v.altitud / 100).round().toString().padLeft(3, '0')} · desde el ${v.desdeOeste ? 'oeste' : 'este'}',
+            style: const TextStyle(color: Color(0xFFF8BBD0), fontSize: 13)),
     ]);
   }
 
