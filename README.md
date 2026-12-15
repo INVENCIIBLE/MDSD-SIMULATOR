@@ -186,3 +186,18 @@ Como en el sistema de MDPC. En computadora se abren con el botón **FPL** de la 
 - **Departure FPL**: las salidas con ETD, por hora. Un toque en **GND-DEP** deja escoger PENDING, RQ-ATC, PUSH-BACK, TAXYING, RELEASED o TAKE OFF.
 
 TAS, EET y RFL son aproximados por tipo y destino (`lib/juego/torre/plan_vuelo.dart`). El simulador no tiene ruta, SID ni equipos, así que esos campos salen vacíos.
+
+## Tránsitos VFR que cruzan el aeropuerto
+
+Helicópteros y aeronaves ligeras que cruzan de oeste a este o de este a oeste (`lib/juego/torre/vfr.dart`). Solo con el tráfico automático.
+
+- Aparecen a unas 12-13 NM: uno por el oeste, uno por el este o dos a la vez (uno por cada lado). Llaman a 10 NM: «Torre Américas, November 130 Charlie Romeo, Robinson 44, en transición desde El Higüero hacia La Romana, 1000 pies». Desde el este, al revés (desde La Romana hacia El Higüero).
+- Cada uno habla al azar en inglés o en español (o el idioma del ejercicio). Hablarle en el otro es falta.
+- Indicativos: N130CR, N512VB, HI1099, HI565, HI303 y N407PV. Tipos: C172, PA32, C182 (Charlie 182 Tango), C208 Caravan, R66, R44 y Bell 407. Altitud entre 800 y 1500 pies.
+- Torre: «recibido, QNH 29.92, prevea cruzar vertical cabecera 18 (o vertical torre de control), notifique 3 millas al oeste de la estación». A 3 millas notifican y esperan en el sitio. Luego: «cruce vertical cabecera 18 y notifique 10 millas al este de la estación». A 10 millas notifican y se van.
+- Con un avión a 6 NM o menos en final hay que darle el tránsito: «tránsito Boeing 738, 5 millas final, notifique tránsito a la vista, prevea cruzar detrás». Notifica a la vista, espera circulando (el helicóptero más lento) y cruza cuando el avión pasa la cabecera. Autorizar el cruce sin darle el tránsito es falta. A más de 7 NM se autoriza sin problema.
+- «Ascienda a 1500 pies» / «descienda a 1000 pies» (de 800 a 1500). «Mantenga espera visual» y «continúe».
+- Al avión que aterriza: «Copa 242, como información, tránsito 3 millas al oeste de la estación…»: acusa recibo.
+- Sin respuesta, repiten la llamada y a 4 NM quedan en espera visual.
+- **Tira rosa**: botón «Tira rosa» en el panel de tiras. Sale vacía; se llenan a mano indicativo, tipo (abajo a la derecha), altitud, procedencia, destino, hora de contacto y hora de transferencia (el reloj al lado de cada hora pone la hora actual).
+- La torre de control (TWR) se marca en el mapa en una posición aproximada.
