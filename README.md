@@ -121,6 +121,7 @@ Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. L
 Ejercicios cortos y prehechos en el menú principal (tarjeta «Situaciones»), para entrenar el orden de prioridad. Cada uno arma una escena fija sin tráfico automático, deja un tiempo de análisis con el reloj quieto y compara las órdenes del controlador con las esperadas, en orden. Si se sale del orden, no aprueba. Al final muestra lo esperado y lo que dio, con un puntaje.
 
 - **Retrocesos en P-14 y P-15:** pista 18, primero P-14 retroceso largo y luego P-15 retroceso corto; pista 36, al revés. La pista sale al azar.
+- **Retroceso tras el segundo tránsito:** pista 18. UPS 2448 estacionado en C-13 pide retroceso mientras Copa 820 y Avianca 629 ya ruedan hacia alfa por detrás. Hay que aprobarle el retroceso con la condición «después del segundo tránsito» («after the second traffic»), con indicativos o con tipos de avión, antes de que pase el primero. Sin condición, o «después del tránsito», no aprueba.
 
 Los ejercicios están en `lib/juego/torre/situaciones.dart` y sus imágenes en `assets/situaciones/`. Solo se cambian por código.
 
