@@ -22,18 +22,31 @@ class PasoEsperado {
   /// Pasos seguidos con el mismo grupo (no null) pueden darse en cualquier
   /// orden entre sí; el siguiente paso fuera del grupo espera a que estén todos.
   final int? grupo;
+  /// Retroceso condicionado: tras cuántos tránsitos por detrás (1, 2, 3).
+  final int? tras;
 
   /// Retroceso largo ('L') o corto ('C').
   const PasoEsperado(this.indicativo, String retroceso)
       : tipo = Clave.retroceso,
         variante = retroceso,
-        grupo = null;
+        grupo = null,
+        tras = null;
 
   /// Cualquier otra orden (y retroceso sin exigir largo ni corto).
-  const PasoEsperado.orden(this.indicativo, this.tipo, {this.variante, this.grupo});
+  const PasoEsperado.orden(this.indicativo, this.tipo, {this.variante, this.grupo, this.tras});
 
-  String describir() => '${indicativoEscrito(indicativo)}: ${nombreOrden(tipo, variante)}';
+  String get nombre => '${nombreOrden(tipo, variante)}${tras == null ? '' : ' ${condicionTras(tras!)}'}';
+
+  String describir() => '${indicativoEscrito(indicativo)}: $nombre';
 }
+
+/// «después del segundo tránsito» (o sin condición, con 0).
+String condicionTras(int n) => switch (n) {
+      0 => 'sin condición',
+      1 => 'después del tránsito',
+      2 => 'después del segundo tránsito',
+      _ => 'después del tercer tránsito',
+    };
 
 /// Cómo se le dice a cada tipo de orden en el resultado.
 String nombreOrden(Clave tipo, [String? variante]) {
@@ -125,6 +138,15 @@ class Situacion {
   /// Pone los aviones y las tirillas en el motor (vacío, sin tráfico).
   final void Function(MotorTorre m) preparar;
 
+  /// Si devuelve un motivo, la oportunidad ya pasó (p. ej. el tránsito ya
+  /// pasó por detrás) y el ejercicio falla aunque quede tiempo.
+  final String? Function(MotorTorre m)? tarde;
+
+  /// Tras cuántos tránsitos debe ir el retroceso condicionado según cómo está
+  /// la escena al dar la orden (si ya pasó uno, falta uno menos). Null = el
+  /// del paso.
+  final int Function(MotorTorre m, int tras)? trasSegun;
+
   /// Órdenes esperadas, en orden, según la pista en uso.
   final List<PasoEsperado> Function(String pista) esperado;
 
@@ -135,6 +157,8 @@ class Situacion {
     required this.imagen,
     required this.preparar,
     required this.esperado,
+    this.tarde,
+    this.trasSegun,
     this.pistas = const ['18', '36'],
     this.segundosAnalisis = 20,
     this.segundosLimite = 90,
@@ -207,14 +231,14 @@ class EvaluadorSituacion {
   }
 
   String _lista(List<int> idx) {
-    final t = [for (final k in idx) '${indicativoEscrito(pasos[k].indicativo)} (${nombreOrden(pasos[k].tipo, pasos[k].variante)})'];
+    final t = [for (final k in idx) '${indicativoEscrito(pasos[k].indicativo)} (${pasos[k].nombre})'];
     return t.length == 1 ? t.first : '${t.sublist(0, t.length - 1).join(', ')} o ${t.last}';
   }
 
   static bool _varianteOk(PasoEsperado p, Orden o) {
     switch (p.tipo) {
       case Clave.retroceso:
-        return (o.retroceso ?? 'N') == p.variante;
+        return (p.variante == null || (o.retroceso ?? 'N') == p.variante) && (p.tras == null || o.trasTransitos == p.tras);
       case Clave.rodar:
         return o.esperaEn == p.variante && o.posicion == null && o.calles.every((c) => c == p.variante);
       default:
@@ -240,7 +264,8 @@ class EvaluadorSituacion {
     final cuenta = tipos.contains(tipo) || (pendientes.isNotEmpty && _ordenesPrincipales.contains(tipo));
     if (!cuenta || pendientes.isEmpty) return;
     final variante = switch (tipo) {
-      Clave.retroceso => o.retroceso == 'L' ? 'largo' : (o.retroceso == 'C' ? 'corto' : 'sin largo ni corto'),
+      Clave.retroceso => '${o.retroceso == 'L' ? 'largo' : (o.retroceso == 'C' ? 'corto' : 'sin largo ni corto')}'
+          '${pasos.any((p) => p.tras != null) ? ', ${condicionTras(o.trasTransitos)}' : ''}',
       Clave.rodar => [
           if (o.esperaEn != null) 'al punto de espera ${calleHablada(o.esperaEn!)}',
           if (o.posicion != null) 'a posición ${o.posicion}',
@@ -259,13 +284,16 @@ class EvaluadorSituacion {
       }
       return;
     }
-    final p = pasos[suyo.first];
+    var p = pasos[suyo.first];
+    if (p.tras != null && situacion.trasSegun != null) {
+      p = PasoEsperado.orden(p.indicativo, p.tipo, variante: p.variante, grupo: p.grupo, tras: situacion.trasSegun!(m, p.tras!));
+    }
     if (p.tipo != tipo) {
-      _fallar(m, '${indicativoEscrito(ind)} debía recibir ${nombreOrden(p.tipo, p.variante)}, no ${nombreOrden(tipo)}.');
+      _fallar(m, '${indicativoEscrito(ind)} debía recibir ${p.nombre}, no ${nombreOrden(tipo)}.');
       return;
     }
-    if (p.variante != null && !_varianteOk(p, o)) {
-      _fallar(m, '${indicativoEscrito(ind)} debía hacer ${nombreOrden(p.tipo, p.variante)}, no ${tipo == Clave.retroceso ? variante : (variante!.isEmpty ? 'otro rodaje' : 'rodaje $variante')}.');
+    if ((p.variante != null || p.tras != null) && !_varianteOk(p, o)) {
+      _fallar(m, '${indicativoEscrito(ind)} debía hacer ${p.nombre}, no ${tipo == Clave.retroceso ? variante : (variante!.isEmpty ? 'otro rodaje' : 'rodaje $variante')}.');
       return;
     }
     _cumplido[suyo.first] = true;
@@ -300,6 +328,8 @@ class EvaluadorSituacion {
       );
     } else if (tiempo >= situacion.segundosLimite && tCumplido == null) {
       _fallar(m, 'Se acabó el tiempo.');
+    } else if (tCumplido == null && situacion.tarde?.call(m) != null) {
+      _fallar(m, situacion.tarde!(m)!);
     }
   }
 
@@ -393,6 +423,38 @@ final List<Situacion> situaciones = [
       PasoEsperado.orden('UAL241', Clave.despegar, grupo: 1),
       PasoEsperado.orden('AVA119', Clave.rodar, variante: 'A'), // vía alfa; por charlie está mal
       PasoEsperado.orden('CMP242', Clave.retroceso, variante: 'N'), // normal: ni largo ni corto
+    ],
+  ),
+  Situacion(
+    id: 'retroceso_segundo_transito',
+    titulo: 'Retroceso tras el segundo tránsito',
+    descripcion: 'UPS 2448 está en C-13 y pide retroceso, pero dos salidas ruedan hacia alfa y van a pasar por detrás. '
+        'Apruébele el retroceso a tiempo y con la condición correcta.',
+    imagen: 'assets/situaciones/retroceso_segundo_transito.png',
+    pistas: const ['18'],
+    preparar: (m) {
+      // Copa y Avianca salen de C-8 y C-5, retroceden y ya van rodando a alfa
+      // cuando empieza el ejercicio. El UPS queda estacionado en C-13.
+      _salidaLista(m, 'UPS', '2448', 'C13', 15);
+      final copa = _salidaLista(m, 'CMP', '820', 'C8', 10)!;
+      final avianca = _salidaLista(m, 'AVA', '629', 'C5', 12)!;
+      m.ejecutar('copa 820 retroceso y encendido aprobado pista 18');
+      m.ejecutar('avianca 629 retroceso y encendido aprobado pista 18');
+      _hasta(m, () => copa.fase == Fase.listoRodar && avianca.fase == Fase.listoRodar);
+      m.ejecutar('copa 820 ruede al punto de espera alfa pista 18 vía alfa');
+      m.ejecutar('avianca 629 ruede al punto de espera alfa pista 18 vía alfa');
+      _hasta(m, () => false, maxSeg: 3);
+      _borrarPreparacion(m);
+    },
+    // Hay tiempo hasta que Avianca (el segundo) pase por detrás de C-13. Si
+    // Copa ya pasó cuando se da la orden, queda un solo tránsito por pasar:
+    // entonces la condición correcta es «después del tránsito».
+    tarde: (m) => (m.avion('AVA629')?.pos.y ?? 0) > 1143
+        ? 'Los dos tránsitos ya pasaron por detrás del UPS: la aprobación con condición tenía que darse antes.'
+        : null,
+    trasSegun: (m, tras) => (m.avion('CMP820')?.pos.y ?? 0) > 1143 ? tras - 1 : tras,
+    esperado: (pista) => const [
+      PasoEsperado.orden('UPS2448', Clave.retroceso, tras: 2),
     ],
   ),
 ];

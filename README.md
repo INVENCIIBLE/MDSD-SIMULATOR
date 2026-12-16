@@ -69,7 +69,7 @@ Botón **OPS** junto al campo de texto: se mantiene pulsado para transmitir a Op
 
 ## Intérprete de voz con Haiku
 
-Cuando el analizador local no reconoce el avión o la instrucción de una frase (el micrófono oyó mal), y hay servidor de Operaciones configurado, la transcripción se manda a la ruta `/interpretar` del mismo Worker con los aviones activos, las calles, las posiciones y la pista. Claude Haiku devuelve la frase canónica, que se ejecuta si el analizador ya la entiende; en el registro queda «Se oyó … Interpretado: …». Si Haiku no está seguro, o no hay servidor, todo sigue como antes. La pantalla del micrófono muestra lo oído y lo interpretado. Código: `Operaciones.interpretarVoz` y `MotorTorre.entiende`.
+Cuando el analizador local no reconoce el avión o la instrucción de una frase (el micrófono oyó mal), y hay servidor de Operaciones configurado, la transcripción se manda a la ruta `/interpretar` del mismo Worker con los aviones activos, las calles, las posiciones y la pista. Claude Haiku devuelve la frase canónica, que se ejecuta si el analizador ya la entiende; en el registro queda «Se oyó … Interpretado: …». Si Haiku no está seguro, o no hay servidor, todo sigue como antes. La pantalla del micrófono muestra lo oído y lo interpretado. Código: `Operaciones.interpretarVoz` y `MotorTorre.entiende`. Los tránsitos VFR también van en la lista que recibe Haiku (con su indicativo, «November 130 Charlie Romeo», y su estado), y Haiku conoce su fraseología; con un VFR, oír solo el indicativo ya no basta: si la instrucción no se entiende, se le pregunta a Haiku. Si Haiku no contesta, el registro lo dice una vez con el motivo.
 
 ## Quinta tanda
 
@@ -121,6 +121,7 @@ Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. L
 Ejercicios cortos y prehechos en el menú principal (tarjeta «Situaciones»), para entrenar el orden de prioridad. Cada uno arma una escena fija sin tráfico automático, deja un tiempo de análisis con el reloj quieto y compara las órdenes del controlador con las esperadas, en orden. Si se sale del orden, no aprueba. Al final muestra lo esperado y lo que dio, con un puntaje.
 
 - **Retrocesos en P-14 y P-15:** pista 18, primero P-14 retroceso largo y luego P-15 retroceso corto; pista 36, al revés. La pista sale al azar.
+- **Retroceso tras el segundo tránsito:** pista 18. UPS 2448 estacionado en C-13 pide retroceso mientras Copa 820 y Avianca 629 ya ruedan hacia alfa por detrás. Hay que aprobarle el retroceso con la condición «después del segundo tránsito» («after the second traffic»), con indicativos o con tipos de avión. Si Copa ya pasó cuando se da la orden, lo correcto es «después del tránsito». Hay tiempo hasta que pase el segundo; sin condición no aprueba.
 
 Los ejercicios están en `lib/juego/torre/situaciones.dart` y sus imágenes en `assets/situaciones/`. Solo se cambian por código.
 
@@ -186,6 +187,15 @@ Como en el sistema de MDPC. En computadora se abren con el botón **FPL** de la 
 - **Departure FPL**: las salidas con ETD, por hora. Un toque en **GND-DEP** deja escoger PENDING, RQ-ATC, PUSH-BACK, TAXYING, RELEASED o TAKE OFF.
 
 TAS, EET y RFL son aproximados por tipo y destino (`lib/juego/torre/plan_vuelo.dart`). El simulador no tiene ruta, SID ni equipos, así que esos campos salen vacíos.
+
+## Reconocimiento de voz: navegador o Whisper
+
+En la página web, la tarjeta «Turno libre» deja elegir el reconocedor antes de empezar (se guarda para la próxima vez):
+
+- **Navegador** (por defecto): la Web Speech API del navegador, con el paquete `speech_to_text`. Arranca al instante; funciona mejor en Chrome o Edge de computadora.
+- **Whisper**: el modelo `onnx-community/whisper-base` corriendo en el propio navegador con Transformers.js (`web/whisper.js`, puente en `lib/services/whisper/`). Es gratis; se descarga la primera vez (unos 80 MB) y queda guardado. Usa la tarjeta gráfica (WebGPU) si el navegador la ofrece. Solo funciona con la barra espaciadora o el botón del radio: graba mientras se mantiene y, al soltar, escribe lo que se dijo. Con la barra sola detecta el idioma; con Shift o EN, inglés.
+
+En los dos casos Haiku corrige después lo que no se entiende.
 
 ## Tránsitos VFR que cruzan el aeropuerto
 

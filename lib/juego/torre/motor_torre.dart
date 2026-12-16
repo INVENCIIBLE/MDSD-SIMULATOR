@@ -561,7 +561,11 @@ class MotorTorre {
   late final Random _rndVfr;
   double _proximoVfr = 0;
   bool _primerosVfr = false;
+  bool _vfrEstuvoApagado = false;
   final List<(double, bool)> _vfrPorSalir = []; // (cuándo, desde el oeste)
+  /// VFR que aparecen solos. Arranca según la config; en la clase con
+  /// instructor (sin tráfico automático) el instructor lo enciende.
+  late bool vfrAutomatico = config.traficoAutomatico && config.transitosVfr;
 
   /// Minutos del reloj del turno (0–1439).
   int get minutosReloj => ((config.horaInicio + tiempo) ~/ 60) % 1440;
@@ -1210,6 +1214,8 @@ class MotorTorre {
 
   /// Pone un tránsito VFR (para el instructor y las pruebas). [distancia]:
   /// a qué distancia de la estación aparece (llama a 10 NM).
+  String descripcionVfrDe(TransitoVfr v) => descripcionVfr(v);
+
   TransitoVfr? crearVfr({String? id, String? tipo, bool? desdeOeste, bool? ingles, int? altitud, double distancia = distAparicionVfr}) =>
       _crearVfr(id: id, tipo: tipo, desdeOeste: desdeOeste, ingles: ingles, altitud: altitud, distancia: distancia);
 
@@ -2494,8 +2500,9 @@ class MotorTorre {
   /// luego no valga en la fase del avión). Si no, vale la pena pedir ayuda
   /// al intérprete.
   bool entiende(String texto) {
-    if (vfrNombrado(texto, vfr.where((v) => !v.fuera)) != null) return true;
     final o = interpretar(texto, activos);
+    final nv = vfrNombrado(texto, vfr.where((v) => !v.fuera));
+    if (nv != null && (nv.$2 <= 2 || o.indicativo == null)) return _vfrEntiende(nv.$1, texto);
     final a = _destinatario(o);
     return a != null && deducir(a, o) != Accion.ninguna;
   }

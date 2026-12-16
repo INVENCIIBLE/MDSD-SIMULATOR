@@ -126,6 +126,42 @@ void main() {
     expect(p14p16('36', ' efectúe retroceso largo', '').faltas, 1);
   });
 
+  test('«after the second traffic»: el UPS de C-13 espera a que pase también el segundo', () {
+    final m = MotorTorre(situaciones.first.config('18'));
+    m.crearSalida(aerolinea: aerolineaPorCodigo('UPS')!, puesto: 'C13', id: 'UPS2448');
+    m.crearSalida(aerolinea: aerolineaPorCodigo('CMP')!, puesto: 'C10', id: 'CMP820');
+    m.crearSalida(aerolinea: aerolineaPorCodigo('AVA')!, puesto: 'C5', id: 'AVA629');
+    m.ejecutar('copa 820 retroceso y encendido aprobado pista 18');
+    m.ejecutar('avianca 629 retroceso y encendido aprobado pista 18');
+    for (var i = 0; i < 200; i++) {
+      m.tick(0.5);
+    }
+    m.ejecutar('copa 820 ruede al punto de espera alfa pista 18');
+    for (var i = 0; i < 10; i++) {
+      m.tick(0.5);
+    }
+    m.ejecutar('avianca 629 ruede al punto de espera alfa pista 18');
+    for (var i = 0; i < 10; i++) {
+      m.tick(0.5);
+    }
+    m.ejecutar('UPS 2448 traffic Copa 820 taxiing behind your position, additional traffic Avianca 629 about to taxi behind your '
+        'position, after the second traffic pushback and start up approved runway 18');
+    expect(m.faltas, 0, reason: m.ultimoError);
+    final u = m.avion('UPS2448')!, a = m.avion('AVA629')!;
+    for (var i = 0; i < 600 && u.fase == Fase.enPuesto; i++) {
+      m.tick(0.5);
+    }
+    expect(u.fase, Fase.retrocediendo);
+    // Avianca (el segundo) ya pasó C-13 rumbo a alfa: está más al norte.
+    expect(a.pos.y, greaterThan(1143));
+    expect(m.terminado, isFalse, reason: m.motivoFin);
+  });
+
+  test('«second» y «third» cuentan los tránsitos en inglés', () {
+    expect(interpretar('ups 2448 after the second traffic pushback and start up approved', ['UPS2448']).trasTransitos, 2);
+    expect(interpretar('ups 2448 after the third traffic pushback and start up approved', ['UPS2448']).trasTransitos, 3);
+  });
+
   test('desglose: explica los puntos que faltan', () {
     final s = situaciones.first;
     final m = MotorTorre(s.config('18'));
@@ -185,6 +221,32 @@ void main() {
     final e = jugar('36', []);
     expect(e.resultado?.aprobado, isFalse);
     expect(e.resultado!.motivo, 'Se acabó el tiempo.');
+  });
+
+  testWidgets('botón bajar: las tiras bajan con un movimiento suave', (t) async {
+    TorreScreen.sonidosActivos = false;
+    TorreScreen.servidorOps = '';
+    t.view.physicalSize = const Size(1440, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+    await t.tap(find.byKey(const Key('modo_situaciones')));
+    await t.pump();
+    await t.tap(find.byKey(const Key('situacion_retroceso_p14_p15')));
+    await t.pump(const Duration(milliseconds: 100));
+    final tira = find.text('JBU254').first;
+    final antes = t.getTopLeft(tira).dy;
+    await t.tap(find.byKey(const Key('bajarSalidas')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 150));
+    final medio = t.getTopLeft(tira).dy;
+    await t.pump(const Duration(milliseconds: 600));
+    final despues = t.getTopLeft(tira).dy;
+    // Baja (más abajo en pantalla) y a mitad de camino está entre las dos.
+    expect(despues, greaterThan(antes));
+    expect(medio, greaterThan(antes));
+    expect(medio, lessThan(despues));
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('pantalla: análisis, órdenes por escrito y resultado', (t) async {
@@ -406,6 +468,117 @@ void main() {
       final o = interpretar('JBU191 runway 18 cleared for takeoff', const ['JBU191']);
       expect(o.tiene(Clave.despegar), isTrue);
       expect(o.tiene(Clave.listoDespegue), isFalse);
+    });
+  });
+
+  group('retroceso tras el segundo tránsito', () {
+    final s = situaciones.firstWhere((x) => x.id == 'retroceso_segundo_transito');
+    const buena = 'UPS 2448 traffic Copa 820 taxiing behind your position, additional traffic Avianca 629 about to taxi '
+        'behind your position, after the second traffic pushback and start up approved runway 18';
+
+    (MotorTorre, EvaluadorSituacion) armar() {
+      final m = MotorTorre(s.config('18'));
+      s.preparar(m);
+      return (m, EvaluadorSituacion(s, '18'));
+    }
+
+    void correr(MotorTorre m, EvaluadorSituacion e, [int pasos = 400]) {
+      for (var i = 0; i < pasos && !e.terminado; i++) {
+        m.tick(0.5);
+        e.tick(m, 0.5);
+      }
+    }
+
+    test('arranca con el UPS estacionado y los dos ya rodando cerca', () {
+      final (m, _) = armar();
+      expect(m.avion('UPS2448')!.fase, Fase.enPuesto);
+      for (final id in ['CMP820', 'AVA629']) {
+        final a = m.avion(id)!;
+        expect(a.fase, Fase.rodandoSalida, reason: id);
+        expect(a.vel, greaterThan(0), reason: id);
+        expect(a.pos.y, lessThan(1143), reason: '$id todavía no pasó C-13');
+      }
+      expect(m.faltas, 0);
+      expect(m.puntos, 0);
+    });
+
+    test('con la condición del segundo tránsito aprueba, y el UPS espera al segundo', () {
+      final (m, e) = armar();
+      correr(m, e, 10);
+      e.registrar(m, buena, m.ejecutar(buena));
+      correr(m, e);
+      expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+      expect(e.resultado!.puntaje, 100, reason: e.resultado!.desglose.join(' / '));
+      final u = m.avion('UPS2448')!, a = m.avion('AVA629')!;
+      for (var i = 0; i < 600 && u.fase == Fase.enPuesto; i++) {
+        m.tick(0.5);
+      }
+      expect(u.fase, Fase.retrocediendo);
+      expect(a.pos.y, greaterThan(1143));
+      expect(m.terminado, isFalse, reason: m.motivoFin);
+    });
+
+    test('con los tipos de avión en vez de los indicativos también vale', () {
+      final (m, e) = armar();
+      const o = 'UPS 2448 traffic Boeing 737 taxiing behind your position, additional traffic Airbus 320 about to taxi behind '
+          'your position, after the second traffic pushback and start up approved runway 18';
+      e.registrar(m, o, m.ejecutar(o));
+      correr(m, e);
+      expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+    });
+
+    test('«after the traffic» (solo el primero) falla', () {
+      final (m, e) = armar();
+      const o = 'UPS 2448 traffic Copa 820 taxiing behind your position, after the traffic pushback and start up approved runway 18';
+      e.registrar(m, o, m.ejecutar(o));
+      correr(m, e);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('después del segundo tránsito'));
+    });
+
+    test('retroceso sin condición falla', () {
+      final (m, e) = armar();
+      const o = 'UPS 2448 pushback and start up approved runway 18';
+      e.registrar(m, o, m.ejecutar(o));
+      correr(m, e);
+      expect(e.resultado?.aprobado, isFalse);
+    });
+
+    test('sin orden: falla recién cuando pasa también el segundo', () {
+      final (m, e) = armar();
+      correr(m, e);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('Los dos tránsitos ya pasaron'));
+      expect(m.avion('AVA629')!.pos.y, greaterThan(1143));
+      expect(e.tiempo, greaterThan(30));
+    });
+
+    /// Deja correr hasta que Copa pasó C-13 y Avianca todavía no.
+    void hastaQuePaseCopa(MotorTorre m, EvaluadorSituacion e) {
+      for (var i = 0; i < 400 && m.avion('CMP820')!.pos.y <= 1143; i++) {
+        m.tick(0.5);
+        e.tick(m, 0.5);
+      }
+      expect(e.terminado, isFalse);
+      expect(m.avion('AVA629')!.pos.y, lessThan(1143));
+    }
+
+    test('ya pasó Copa: queda uno, «after the traffic» vale', () {
+      final (m, e) = armar();
+      hastaQuePaseCopa(m, e);
+      const o = 'UPS 2448 traffic Avianca 629 taxiing behind your position, after the traffic pushback and start up approved runway 18';
+      e.registrar(m, o, m.ejecutar(o));
+      correr(m, e);
+      expect(e.resultado?.aprobado, isTrue, reason: e.resultado?.motivo);
+    });
+
+    test('ya pasó Copa: «after the second traffic» ya no vale', () {
+      final (m, e) = armar();
+      hastaQuePaseCopa(m, e);
+      e.registrar(m, buena, m.ejecutar(buena));
+      correr(m, e);
+      expect(e.resultado?.aprobado, isFalse);
+      expect(e.resultado!.motivo, contains('después del tránsito'));
     });
   });
 }

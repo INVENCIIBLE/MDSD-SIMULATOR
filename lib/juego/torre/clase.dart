@@ -76,6 +76,28 @@ class FilaAvion {
   bool get enElAire => fase == Fase.enFinal || fase == Fase.frustrada || fase == Fase.enVuelo;
 }
 
+/// Tránsito VFR en la foto (solo lo que hace falta para pintarlo).
+class FilaVfr {
+  final String id, tipo;
+  final bool desdeOeste;
+  final double x, y, rumbo, altitud;
+  final String fase;
+  const FilaVfr({required this.id, required this.tipo, required this.desdeOeste, required this.x, required this.y, required this.rumbo, required this.altitud, this.fase = ''});
+
+  List<Object> aJson() => [id, tipo, desdeOeste ? 1 : 0, x.round(), y.round(), (rumbo * 100).round() / 100, altitud.round(), fase];
+
+  static FilaVfr deJson(List<dynamic> j) => FilaVfr(
+        id: '${j[0]}',
+        tipo: '${j[1]}',
+        desdeOeste: j[2] == 1,
+        x: (j[3] as num).toDouble(),
+        y: (j[4] as num).toDouble(),
+        rumbo: (j[5] as num).toDouble(),
+        altitud: (j[6] as num).toDouble(),
+        fase: j.length > 7 ? '${j[7]}' : '',
+      );
+}
+
 /// Estado del turno del estudiante, tal como lo ve el instructor.
 class FotoClase {
   final String pista, hora;
@@ -90,6 +112,8 @@ class FotoClase {
   final bool barraDelta;
   final int rnav; // partes de la RNAV 18 encendidas (máscara)
   final int rnav36; // partes de la RNAV 36 encendidas (máscara)
+  final List<FilaVfr> vfr;
+  final bool vfrAutomatico;
   const FotoClase({
     required this.pista,
     required this.hora,
@@ -108,6 +132,8 @@ class FotoClase {
     this.barraDelta = true,
     this.rnav = 0x1f,
     this.rnav36 = 0x3f,
+    this.vfr = const [],
+    this.vfrAutomatico = false,
   });
 
   static FotoClase de(MotorTorre m, {bool pausa = false}) => FotoClase(
@@ -126,6 +152,11 @@ class FotoClase {
         barraDelta: m.barraDelta,
         rnav: m.rnav.mascara,
         rnav36: m.rnav36.mascara,
+        vfrAutomatico: m.vfrAutomatico,
+        vfr: [
+          for (final v in m.vfr)
+            if (!v.fuera) FilaVfr(id: v.id, tipo: v.tipo.codigo, desdeOeste: v.desdeOeste, x: v.pos.x, y: v.pos.y, rumbo: v.rumbo, altitud: v.altitud, fase: v.fase.name),
+        ],
         aviones: [
           for (final a in m.aviones)
             if (!a.fuera)
@@ -165,6 +196,8 @@ class FotoClase {
         'rnav': rnav,
         'rnav36': rnav36,
         'av': [for (final a in aviones) a.aJson()],
+        'vfr': [for (final v in vfr) v.aJson()],
+        'vfrAuto': vfrAutomatico,
         'ti': [
           for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora, t.gndDep],
         ],
@@ -190,6 +223,8 @@ class FotoClase {
       rnav: (j['rnav'] as num?)?.toInt() ?? 0x1f,
       rnav36: (j['rnav36'] as num?)?.toInt() ?? 0x3f,
       aviones: [for (final a in (j['av'] as List? ?? const [])) FilaAvion.deJson(a as List)],
+      vfr: [for (final v in (j['vfr'] as List? ?? const [])) FilaVfr.deJson(v as List)],
+      vfrAutomatico: j['vfrAuto'] == true,
       tiras: [
         for (final t in (j['ti'] as List? ?? const []))
           Tira(
@@ -233,6 +268,24 @@ class FotoClase {
     m.tiras
       ..clear()
       ..addAll(tiras);
+    m.vfr
+      ..clear()
+      ..addAll([
+        for (final f in vfr)
+          TransitoVfr(
+            id: f.id,
+            nombre: f.id,
+            habladoEs: f.id,
+            tipo: tipoVfrPorCodigo(f.tipo) ?? tiposVfr.first,
+            ingles: false,
+            desdeOeste: f.desdeOeste,
+            yRuta: f.y,
+            pos: P(f.x, f.y),
+            rumbo: f.rumbo,
+            altitud: f.altitud,
+            velCrucero: caminoCruceVfr / m.config.duracionCruceVfr,
+          ),
+      ]);
     m.tiempo = tiempo;
     m.puntos = puntos;
     m.faltas = faltas;
@@ -277,6 +330,15 @@ String? aplicarOrden(MotorTorre m, Map<String, dynamic> o) {
       final a = m.ponerEnFinal(aerolinea: al, millas: millas, puesto: p);
       if (a == null) return 'No se pudo poner la llegada (¿no hay puestos libres?).';
       return '${a.id} en final a ${millas.round()} NM${a.puesto.isEmpty ? ', sin puesto' : ', puesto ${posicionEscrita(a.puesto)}'}.';
+    case 'vfr':
+      // lado: 'oeste', 'este' o nada (al azar).
+      final lado = o['lado'];
+      final v = m.crearVfr(desdeOeste: lado == 'oeste' ? true : (lado == 'este' ? false : null));
+      if (v == null) return 'No se pudo poner el tránsito VFR (ya hay demasiados).';
+      return '${v.id} (${v.tipo.codigo}) entra desde el ${v.ladoEs}, va a ${v.destino}.';
+    case 'vfrAuto':
+      m.vfrAutomatico = o['v'] == true;
+      return m.vfrAutomatico ? 'Tránsitos VFR automáticos encendidos.' : 'Tránsitos VFR automáticos apagados.';
     case 'puesto':
       final r = m.asignarPuesto('${o['id']}', '${o['puesto']}');
       return r ?? '${o['id']}: puesto ${posicionEscrita('${o['puesto']}')}.';

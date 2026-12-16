@@ -24,6 +24,7 @@ import '../../juego/torre/plan_vuelo.dart';
 import '../../juego/torre/situaciones.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
+import '../../services/whisper/whisper.dart';
 import 'estudio_screen.dart';
 
 part 'cursores.dart';
@@ -54,6 +55,36 @@ int casillaParaSalida(List<String?> casillas, {int inicial = 3, int tope = 10}) 
   final i = casillas.indexOf(null, dentro);
   return i < 0 ? casillas.length : i;
 }
+
+/// Saca del tablero las tiras que ya no están ([viva] falso) y baja una
+/// casilla todas las que estaban por encima de cada una que salió. Devuelve,
+/// de las que se movieron, la casilla donde estaban (para animarlas).
+Map<String, int> quitarYBajarTiras(List<String?> casillas, bool Function(String id) viva) {
+  final antes = {for (var i = 0; i < casillas.length; i++) if (casillas[i] != null) casillas[i]!: i};
+  for (var i = casillas.length - 1; i >= 0; i--) {
+    final id = casillas[i];
+    if (id != null && !viva(id)) {
+      casillas.removeAt(i);
+      casillas.add(null);
+    }
+  }
+  return _movidas(casillas, antes);
+}
+
+/// Baja todas las tiras hasta abajo, sin huecos y en el mismo orden.
+Map<String, int> bajarTodasLasTiras(List<String?> casillas) {
+  final antes = {for (var i = 0; i < casillas.length; i++) if (casillas[i] != null) casillas[i]!: i};
+  final tiras = casillas.whereType<String>().toList();
+  for (var i = 0; i < casillas.length; i++) {
+    casillas[i] = i < tiras.length ? tiras[i] : null;
+  }
+  return _movidas(casillas, antes);
+}
+
+Map<String, int> _movidas(List<String?> casillas, Map<String, int> antes) => {
+      for (var i = 0; i < casillas.length; i++)
+        if (casillas[i] != null && antes[casillas[i]] != null && antes[casillas[i]] != i) casillas[i]!: antes[casillas[i]]!,
+    };
 
 class TorreScreen extends StatefulWidget {
   const TorreScreen({super.key});
@@ -213,6 +244,10 @@ class _TorreScreenState extends State<TorreScreen> {
   static const int casillasMin = 10;
   final List<String?> ordenLlegadas = List.filled(casillasMin, null, growable: true);
   final List<String?> ordenSalidas = List.filled(casillasMin, null, growable: true);
+  /// Tiras que acaban de bajar: casilla de donde vienen y un número para que
+  /// la animación arranque de nuevo cada vez que bajan.
+  final Map<String, (int, int)> _tirasBajando = {};
+  int _vecesBajadas = 0;
   final Set<String> tirasMarcadas = {}; // check: ya lo autoricé a aterrizar
   final Set<String> tirasSacadas = {}; // sacada del tablero: algo pendiente
   final Map<String, String> horaRodaje = {}, horaDespegue = {};
@@ -297,6 +332,8 @@ class _TorreScreenState extends State<TorreScreen> {
       if (const [600, 420].contains(cruce)) cruceVfr = cruce!;
       final descanso = int.tryParse(p.getString('descansoVfr') ?? '');
       if (const [120, 300, 600].contains(descanso)) descansoVfr = descanso!;
+      voz.usarWhisper = kIsWeb && p.getString('reconocedor') == 'whisper';
+      if (voz.usarWhisper) _cargarWhisper();
       final vista = p.getString('vistaMenu');
       vistaAncha = vista == null ? null : vista == 'pc';
       final modo = p.getString('modoMenu');
@@ -318,6 +355,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
   @override
   void dispose() {
+    _avanceWhisper?.cancel();
     HardwareKeyboard.instance.removeHandler(_tecla);
     _reloj?.cancel();
     voz.cerrar();
@@ -556,7 +594,9 @@ class _TorreScreenState extends State<TorreScreen> {
           return;
         }
         if (j['c'] == 'reiniciar') {
+          final vfrAuto = m.vfrAutomatico;
           _empezar(clase: true, pistaClase: '${j['pista'] ?? m.enUso.nombre}');
+          motor?.vfrAutomatico = vfrAuto; // el instructor lo dejó encendido o apagado
           return;
         }
         final r = aplicarOrden(m, j);
@@ -678,6 +718,49 @@ class _TorreScreenState extends State<TorreScreen> {
     );
   }
 
+  // ------------------------------------------------- reconocedor de voz
+
+  Timer? _avanceWhisper;
+
+  /// Descarga Whisper (la primera vez) y muestra el avance en el menú.
+  void _cargarWhisper() {
+    _avanceWhisper?.cancel();
+    _avanceWhisper = Timer.periodic(const Duration(milliseconds: 400), (t) {
+      if (!mounted) return t.cancel();
+      setState(() {});
+      if (Whisper.estado == 'listo' || Whisper.estado == 'error') t.cancel();
+    });
+    Whisper.cargar().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Widget _selectorReconocedor() {
+    if (!kIsWeb) return const SizedBox.shrink();
+    final estado = Whisper.estado;
+    final detalle = !voz.usarWhisper
+        ? 'El del navegador arranca al instante. Funciona mejor en Chrome o Edge de computadora.'
+        : switch (estado) {
+            'listo' => 'Whisper listo${Whisper.dispositivo == 'webgpu' ? ' (con la tarjeta gráfica)' : ''}. Se habla con la barra espaciadora o el botón del radio; al soltar, Whisper escribe lo que dijo.',
+            'error' => 'Whisper no pudo cargar: ${Whisper.error}. Use el del navegador.',
+            'cargando' => 'Descargando Whisper la primera vez (unos 80 MB): ${(Whisper.progreso * 100).round()} %. Después queda guardado.',
+            _ => 'Whisper se descarga la primera vez (unos 80 MB) y queda guardado en el navegador.',
+          };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _segmentos('Reconocimiento de voz', [('Navegador', false), ('Whisper', true)], voz.usarWhisper, (v) {
+        voz.usarWhisper = v;
+        _guardarPreferencia('reconocedor', v ? 'whisper' : 'navegador');
+        if (v) _cargarWhisper();
+      }),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Text(detalle,
+            key: const Key('estadoReconocedor'),
+            style: TextStyle(color: estado == 'error' && voz.usarWhisper ? const Color(0xFFFF8A80) : Colors.white54, fontSize: 12, height: 1.3)),
+      ),
+    ]);
+  }
+
   Future<void> _guardarPreferencia(String clave, Object v) async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -790,9 +873,16 @@ class _TorreScreenState extends State<TorreScreen> {
       _ejecutarTorre(m, r, oido: oido);
       _guardarAprendizaje();
     } else {
+      if (ops.ultimoFallo.isNotEmpty && ops.ultimoFallo != _falloAvisado) {
+        // Una vez por tipo de fallo: si Haiku no contesta, que se sepa.
+        _falloAvisado = ops.ultimoFallo;
+        _anotar(_Linea('SISTEMA', 'Haiku no pudo revisar la frase (${ops.ultimoFallo}). Sigue con lo que oyó el micrófono.', sistema: true));
+      }
       _ejecutarTorre(m, oido);
     }
   }
+
+  String _falloAvisado = '';
 
   void _ejecutarTorre(MotorTorre m, String t, {String? oido}) {
     final antes = aprendizaje.total + aprendizaje.noEntendidas.length;
@@ -914,6 +1004,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
       // ── Paneles de cada modo ──
       final turno = _tarjeta(icono: Icons.flight_takeoff, titulo: 'Turno libre', hijos: [
+        _selectorReconocedor(),
         _segmentos('Pista en uso', [('18', '18'), ('36', '36')], pista, (v) => pista = v),
         _segmentos('Dificultad', [('Fácil', Dificultad.facil), ('Normal', Dificultad.normal), ('Difícil', Dificultad.dificil)], dificultad, (v) => dificultad = v),
         _segmentos('Idioma', [('Mixto', IdiomaPractica.mixto), ('Inglés', IdiomaPractica.ingles), ('Español', IdiomaPractica.espanol)], idioma, (v) => idioma = v),
@@ -1889,10 +1980,9 @@ class _TorreScreenState extends State<TorreScreen> {
       i < 0 ? casillas.add(id) : casillas[i] = id;
     }
 
+    // La que despegó o aterrizó sale y las de encima bajan una casilla.
     for (final casillas in [ordenLlegadas, ordenSalidas]) {
-      for (var i = 0; i < casillas.length; i++) {
-        if (casillas[i] != null && !vivas.containsKey(casillas[i])) casillas[i] = null;
-      }
+      _animarBajada(quitarYBajarTiras(casillas, vivas.containsKey));
     }
     for (final t in m.tiras) {
       if (t.esLlegada) poner(ordenLlegadas, t.id);
@@ -1909,6 +1999,14 @@ class _TorreScreenState extends State<TorreScreen> {
       if (casillas.last != null) casillas.add(null);
     }
   }
+
+  void _animarBajada(Map<String, int> movidas) {
+    if (movidas.isEmpty) return;
+    _vecesBajadas++;
+    movidas.forEach((id, de) => _tirasBajando[id] = (de, _vecesBajadas));
+  }
+
+  void _bajarTiras(List<String?> casillas) => setState(() => _animarBajada(bajarTodasLasTiras(casillas)));
 
   void _moverTira(List<String?> casillas, String id, int a) {
     setState(() {
@@ -2154,11 +2252,23 @@ class _TorreScreenState extends State<TorreScreen> {
   }
 
   Widget _tiras(MotorTorre m, {required bool enColumna}) {
-    Widget cab(String t) => Container(
+    Widget cab(String t, {List<String?>? bajar, String? clave}) => Container(
           width: double.infinity,
           color: const Color(0xFF1B2F38),
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-          child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+          padding: EdgeInsets.fromLTRB(8, bajar == null ? 4 : 0, bajar == null ? 8 : 2, bajar == null ? 4 : 0),
+          child: Row(children: [
+            Expanded(child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1))),
+            if (bajar != null)
+              IconButton(
+                key: Key(clave!),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 22),
+                tooltip: 'Bajar todas las tiras',
+                onPressed: () => _bajarTiras(bajar),
+                icon: const Icon(Icons.vertical_align_bottom, size: 16, color: Colors.white70),
+              ),
+          ]),
         );
     final tactil = defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
     Widget casilla(List<String?> casillas, int i) {
@@ -2166,7 +2276,22 @@ class _TorreScreenState extends State<TorreScreen> {
       final t = id == null ? null : m.tira(id);
       Widget? tira;
       if (t != null) {
-        final w = _tira(m, t);
+        var w = _tira(m, t);
+        final bajando = _tirasBajando[id];
+        if (bajando != null && bajando.$1 > i) {
+          // Viene de más arriba: arranca allá y baja suave hasta su casilla.
+          final (de, vez) = bajando;
+          final tira0 = w;
+          w = TweenAnimationBuilder<double>(
+            key: ValueKey('bajando_${id}_$vez'),
+            tween: Tween(begin: (de - i).toDouble(), end: 0),
+            duration: const Duration(milliseconds: 450),
+            curve: Curves.easeOutCubic,
+            onEnd: () => _tirasBajando.remove(id),
+            builder: (_, d, hijo) => FractionalTranslation(translation: Offset(0, -d), child: hijo),
+            child: tira0,
+          );
+        }
         Widget sombra(BuildContext c) => Material(color: Colors.transparent, child: SizedBox(width: 270, child: Opacity(opacity: 0.85, child: _tira(m, t))));
         tira = tactil
             ? LongPressDraggable<String>(data: id, delay: const Duration(milliseconds: 250), feedback: sombra(context), childWhenDragging: Opacity(opacity: 0.3, child: w), child: w)
@@ -2202,9 +2327,12 @@ class _TorreScreenState extends State<TorreScreen> {
           ),
         );
     final pendientes = m.tiras.where((t) => !t.esLlegada && !t.impresa).toList();
-    final llegadas = Column(children: [cab('LLEGADAS (${ordenLlegadas.whereType<String>().length})'), Expanded(child: panel(ordenLlegadas, _scrollLlegadas))]);
+    final llegadas = Column(children: [
+      cab('LLEGADAS (${ordenLlegadas.whereType<String>().length})', bajar: ordenLlegadas, clave: 'bajarLlegadas'),
+      Expanded(child: panel(ordenLlegadas, _scrollLlegadas)),
+    ]);
     final salidas = Column(children: [
-      cab('SALIDAS (${ordenSalidas.whereType<String>().length})'),
+      cab('SALIDAS (${ordenSalidas.whereType<String>().length})', bajar: ordenSalidas, clave: 'bajarSalidas'),
       Expanded(flex: 3, child: panel(ordenSalidas, _scrollSalidas)),
       cab('LISTA DE SALIDAS · doble clic para imprimir'),
       Expanded(flex: 2, child: ListView(padding: EdgeInsets.zero, children: [for (final t in pendientes) _tira(m, t, pendiente: true)])),
@@ -2284,6 +2412,8 @@ class _TorreScreenState extends State<TorreScreen> {
             child: Text(
               interpretando
                   ? 'Interpretando lo que se oyó…'
+                  : voz.transcribiendo
+                  ? 'Whisper está escribiendo lo que dijo…'
                   : voz.hablando
                   ? 'Piloto hablando…'
                   : (pttPulsado
@@ -2634,6 +2764,8 @@ class _TorreScreenState extends State<TorreScreen> {
               isDense: true,
               hintText: pttPulsado
                   ? (voz.parcial.isEmpty ? (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : 'Transmitiendo…')) : voz.parcial)
+                  : voz.transcribiendo
+                  ? 'Whisper está escribiendo lo que dijo…'
                   : (canalOps ? 'A Operaciones: «posición American 1114»' : 'Escriba la orden: «JetBlue 1164 autorizado a aterrizar»'),
               hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
               border: InputBorder.none,

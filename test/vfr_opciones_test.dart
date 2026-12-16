@@ -78,6 +78,35 @@ void main() {
         expect(nuevo.desdeOeste, !lado);
       }
     });
+
+    test('el instructor los enciende y, si los apaga y los vuelve a encender, empiezan de nuevo', () {
+      final m = MotorTorre(const ConfigTorre(semilla: 5, traficoAutomatico: false));
+      expect(m.vfrAutomatico, isFalse);
+      for (var i = 0; i < 300; i++) {
+        m.tick(1);
+      }
+      expect(m.vfr, isEmpty);
+      m.vfrAutomatico = true;
+      for (var i = 0; i < 300 && m.vfr.isEmpty; i++) {
+        m.tick(1);
+      }
+      expect(m.vfr, isNotEmpty);
+      // Se apagan: los que estaban terminan y no sale ninguno más.
+      m.vfrAutomatico = false;
+      for (final v in m.vfr) {
+        v.fuera = true;
+      }
+      for (var i = 0; i < 900; i++) {
+        m.tick(1);
+      }
+      expect(m.vfr, isEmpty);
+      // Se vuelven a encender: sale otro.
+      m.vfrAutomatico = true;
+      for (var i = 0; i < 300 && m.vfr.isEmpty; i++) {
+        m.tick(1);
+      }
+      expect(m.vfr, isNotEmpty);
+    });
   });
 
   group('Medidor de distancias', () {

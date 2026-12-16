@@ -54,6 +54,33 @@ void main() {
     expect(con.texto, contains('posición P-13'));
   });
 
+  test('VFR del este y del oeste en clase: el instructor los pone y los enciende', () {
+    final m = turnoClase();
+    expect(m.vfrAutomatico, isFalse);
+    m.tick(600);
+    expect(m.vfr, isEmpty);
+    expect(aplicarOrden(m, ordenInstructor('vfr', {'lado': 'oeste'})), contains('desde el oeste'));
+    expect(aplicarOrden(m, ordenInstructor('vfr', {'lado': 'este'})), contains('desde el este'));
+    expect(m.vfr.map((v) => v.desdeOeste), [true, false]);
+    // La foto los lleva y el espejo del instructor los pinta.
+    final f = FotoClase.deJson(jsonDecode(jsonEncode(FotoClase.de(m).aJson())) as Map<String, dynamic>);
+    expect(f.vfr.length, 2);
+    final espejo = MotorTorre(const ConfigTorre(idiomaPorAerolinea: false, traficoAutomatico: false));
+    f.aplicar(espejo);
+    expect(espejo.vfr.map((v) => v.id), m.vfr.map((v) => v.id));
+    expect(espejo.vfr.first.pos.x, closeTo(m.vfr.first.pos.x, 1));
+    // Automáticos.
+    final n = turnoClase();
+    expect(aplicarOrden(n, ordenInstructor('vfrAuto', {'v': true})), contains('encendidos'));
+    expect(FotoClase.de(n).vfrAutomatico, isTrue);
+    for (var i = 0; i < 240 && n.vfr.isEmpty; i++) {
+      n.tick(1);
+    }
+    expect(n.vfr, isNotEmpty);
+    aplicarOrden(n, ordenInstructor('vfrAuto', {'v': false}));
+    expect(n.vfrAutomatico, isFalse);
+  });
+
   test('ocupar, vaciar, llenar y pedir salida', () {
     final m = turnoClase();
     expect(aplicarOrden(m, ordenInstructor('ocupar', {'puesto': 'P15'})), isNull);
@@ -139,15 +166,31 @@ void main() {
     await t.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const Key('mapaInstructor')), findsOneWidget);
     // Llenar la terminal y hacer que uno pida salida.
+    // Un VFR desde el oeste y encender los automáticos.
+    await t.tap(find.byKey(const Key('vfrOeste')));
+    await t.pump();
+    expect(enviados.last, {'t': 'orden', 'c': 'vfr', 'lado': 'oeste'});
+    expect(m.vfr.single.desdeOeste, isTrue);
+    await t.tap(find.byKey(const Key('vfrAuto')));
+    await t.pump();
+    expect(m.vfrAutomatico, isTrue);
+    foto();
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('desde el oeste'), findsOneWidget);
+    await t.ensureVisible(find.text('Llenar todas').first);
+    await t.pump();
     await t.tap(find.text('Llenar todas').first);
     await t.pump();
     foto();
     await t.pump(const Duration(milliseconds: 50));
     expect(find.byIcon(Icons.flight_takeoff), findsNWidgets(mdsdPuestosTerminal.length));
+    await t.ensureVisible(find.byType(ActionChip).first);
+    await t.pump();
     await t.tap(find.byType(ActionChip).first);
     await t.pump();
     expect(enviados.last['c'], 'salida');
     // Poner una llegada sin puesto.
+    await t.scrollUntilVisible(find.byKey(const Key('ponerLlegada')), -300, scrollable: find.byType(Scrollable).last);
     await t.tap(find.byKey(const Key('ponerLlegada')));
     await t.pump();
     m.tick(0.25);

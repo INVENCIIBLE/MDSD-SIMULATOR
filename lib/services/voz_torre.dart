@@ -12,6 +12,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../juego/torre/fraseologia.dart';
 import '../juego/torre/motor_torre.dart';
 import 'mic/mic.dart';
+import 'whisper/whisper.dart';
 
 const _nombresHombre = [
   'jorge', 'diego', 'pablo', 'raul', 'raúl', 'alvaro', 'álvaro', 'emilio', 'tomas', 'tomás', 'carlos', 'juan', 'enrique',
@@ -61,6 +62,14 @@ class VozTorre {
   bool get reconoceElegido => kIsWeb && reconocePorMicrofonoElegido;
   bool get _usaElegido => micId != null && reconoceElegido;
   bool get _oyendo => _stt.isListening || _elegido.oyendo;
+
+  /// Reconocedor elegido antes del turno: false = el del navegador (Web
+  /// Speech API), true = Whisper en el propio navegador. Whisper solo
+  /// funciona con la barra (pulsar para hablar).
+  bool usarWhisper = false;
+  bool get _conWhisper => kIsWeb && usarWhisper;
+  bool _pttWhisper = false; // esta transmisión la graba Whisper
+  bool transcribiendo = false; // Whisper está escribiendo lo que se dijo
 
   // Enlaces con la pantalla
   void Function(String texto)? alEnviar;
@@ -248,6 +257,19 @@ class VozTorre {
     } catch (_) {}
     parcial = '';
     escuchando = false;
+    _pttWhisper = _conWhisper;
+    if (_pttWhisper) {
+      if (!await Whisper.grabar(micId)) {
+        ptt = false;
+        _pttWhisper = false;
+        alAviso?.call('Whisper no pudo usar el micrófono (falta el permiso o el navegador no lo deja). Puede escribir el mensaje.');
+        alCambiar?.call();
+        return false;
+      }
+      escuchando = true;
+      alCambiar?.call();
+      return true;
+    }
     if (!await _prepararStt()) {
       ptt = false;
       alAviso?.call('No hay reconocimiento de voz o falta el permiso de micrófono. Puede escribir el mensaje.');
@@ -262,6 +284,7 @@ class VozTorre {
   /// Se soltó el botón: devuelve lo que se dijo.
   Future<String> pttFin() async {
     if (!ptt) return '';
+    if (_pttWhisper) return _pttFinWhisper();
     await Future<void>.delayed(const Duration(milliseconds: 700)); // deja llegar las últimas palabras
     final texto = '$_pttAcum $parcial'.trim();
     ultimaPttIngles = _pttIngles;
@@ -277,7 +300,29 @@ class VozTorre {
     return texto;
   }
 
-  bool get _controladorHablando => ptt || parcial.isNotEmpty && DateTime.now().difference(_ultimoParcial).inMilliseconds < 1500;
+  Future<String> _pttFinWhisper() async {
+    await Future<void>.delayed(const Duration(milliseconds: 300)); // la última sílaba
+    ptt = false;
+    _pttWhisper = false;
+    ultimaPttIngles = _pttIngles;
+    ultimaPttCambio = false;
+    escuchando = false;
+    transcribiendo = true;
+    alCambiar?.call();
+    var texto = '';
+    try {
+      // Con la barra sola, Whisper detecta el idioma; con Shift o EN, inglés.
+      texto = await Whisper.transcribir(_pttAuto ? '' : (_pttIngles ? 'en' : 'es'));
+    } catch (_) {
+      alAviso?.call('Whisper no pudo escribir lo que dijo (${Whisper.error.isEmpty ? 'no cargó' : Whisper.error}). Puede volver al reconocedor del navegador en el menú.');
+    }
+    transcribiendo = false;
+    alCambiar?.call();
+    _procesarCola();
+    return texto;
+  }
+
+  bool get _controladorHablando => transcribiendo || ptt || parcial.isNotEmpty && DateTime.now().difference(_ultimoParcial).inMilliseconds < 1500;
 
   Future<void> _procesarCola() async {
     if (hablando || _cola.isEmpty || _pausado || _cerrado) return;
@@ -312,6 +357,7 @@ class VozTorre {
   // ------------------------------------------------------------ micrófono
 
   Future<void> _cancelarEscucha() async {
+    if (_pttWhisper) Whisper.cancelar();
     _elegido.cancelar();
     try {
       await _stt.cancel();
@@ -426,6 +472,7 @@ class VozTorre {
 
   Future<void> _escuchar() async {
     if ((!micActivo && !ptt) || !_sttListo || _pausado || (hablando && !ptt) || _cerrado || _oyendo) return;
+    if (_conWhisper) return; // con Whisper solo se escucha con la barra
     parcial = '';
     _enviadoEnSesion = false;
     final ses = _sesion;

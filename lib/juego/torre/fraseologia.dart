@@ -276,7 +276,7 @@ const Map<String, String> _fijo = {
   'cruza': 'cruce', 'cruzar': 'cruce', 'cruzo': 'cruce', 'cruse': 'cruce', 'cross': 'cruce',
   'atras': 'detras', 'behind': 'detras',
   'transitos': 'transito', 'trafico': 'transito', 'traficos': 'transito', 'traffic': 'transito', 'trasito': 'transito', 'trancito': 'transito',
-  'segunda': 'segundo', 'ultimo': 'segundo', 'primer': 'primero', 'primera': 'primero', 'recibida': 'recibido', 'copiado': 'recibido', 'enterado': 'recibido', 'roger': 'recibido',
+  'segunda': 'segundo', 'second': 'segundo', 'tercera': 'tercero', 'third': 'tercero', 'ultimo': 'segundo', 'primer': 'primero', 'primera': 'primero', 'recibida': 'recibido', 'copiado': 'recibido', 'enterado': 'recibido', 'roger': 'recibido',
   'pushback': 'retroceso', 'remolque': 'retroceso', 'empuje': 'retroceso', 'retrocede': 'retroceso', 'retroceda': 'retroceso',
   'encendidos': 'encendido', 'arranque': 'encendido', 'startup': 'encendido', 'puesta': 'encendido',
   'via': 'via', 'bia': 'via', 'vía': 'via',
@@ -921,7 +921,7 @@ Orden interpretar(String texto, Iterable<String> activos) {
 
   // Retroceso condicionado: «luego del tránsito… retroceso aprobado».
   var tras = 0;
-  if (claves.contains(Clave.retroceso) && (hay('transito') || hay('detras')) && (hay('luego') || hay('despues') || hay('detras') || hay('cuando') || hay('pase') || hay('pasen'))) {
+  if (claves.contains(Clave.retroceso) && (hay('transito') || hay('detras')) && (hay('luego') || hay('despues') || hay('after') || hay('detras') || hay('cuando') || hay('pase') || hay('pasen'))) {
     tras = 1;
     for (var i = 0; i < t.length; i++) {
       if (t[i] == 'segundo') tras = max(tras, 2);
