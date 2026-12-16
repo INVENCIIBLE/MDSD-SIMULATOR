@@ -193,7 +193,7 @@ TAS, EET y RFL son aproximados por tipo y destino (`lib/juego/torre/plan_vuelo.d
 En la página web, la tarjeta «Turno libre» deja elegir el reconocedor antes de empezar (se guarda para la próxima vez):
 
 - **Navegador** (por defecto): la Web Speech API del navegador, con el paquete `speech_to_text`. Arranca al instante; funciona mejor en Chrome o Edge de computadora.
-- **Whisper**: el modelo `onnx-community/whisper-base` corriendo en el propio navegador con Transformers.js (`web/whisper.js`, puente en `lib/services/whisper/`). Es gratis; se descarga la primera vez (unos 80 MB) y queda guardado. Usa la tarjeta gráfica (WebGPU) si el navegador la ofrece. Solo funciona con la barra espaciadora o el botón del radio: graba mientras se mantiene y, al soltar, escribe lo que se dijo. Con la barra sola detecta el idioma; con Shift o EN, inglés.
+- **Whisper**: el modelo `onnx-community/whisper-base` corriendo en el propio navegador con Transformers.js (`web/whisper.js`, puente en `lib/services/whisper/`). Es gratis; se descarga la primera vez (unos 80 MB) y queda guardado. Usa la tarjeta gráfica (WebGPU) si el navegador la ofrece. Solo funciona con la barra espaciadora o el botón del radio: graba mientras se mantiene y, al soltar, escribe lo que se dijo. Con la barra sola detecta el idioma; con Shift + barra (o EN), inglés; con Ctrl + barra (o ES), español.
 
 En los dos casos Haiku corrige después lo que no se entiende.
 

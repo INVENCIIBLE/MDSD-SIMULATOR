@@ -101,6 +101,9 @@ class TransitoVfr {
   bool vistaNotificada = false;
   double tVista = 0;
   bool espera = false; // espera visual ordenada por la torre
+  /// Dónde hace la espera visual («3 millas al este de la estación»); null =
+  /// en el sitio donde estaba.
+  P? puntoEspera;
   double tLlamada = 0;
   int repeticiones = 0;
   bool avisoEspera = false;
@@ -259,6 +262,67 @@ int? qnhVfr(String texto) {
   return null;
 }
 
+/// Quita la razón de una espera visual («… due to traffic», «… debido al
+/// tránsito»): no cambia nada y sus palabras podrían leerse como otra orden.
+String sinRazonVfr(String texto) {
+  final t = texto.toLowerCase();
+  final e = RegExp(r'\b(espera|orbite|orbita|orbitar|circule|hold|holding|orbit)\b').firstMatch(t);
+  if (e == null) return texto;
+  final r = RegExp(r'\b(due|debido|because|por|causa|motivo|owing|razon|razón)\b').firstMatch(t.substring(e.end));
+  if (r == null) return texto;
+  return texto.substring(0, e.end + r.start).trim();
+}
+
+/// Rumbos para la espera visual: (x, y) con el este hacia +x y el norte hacia +y.
+const Map<String, (String, String, double, double)> _rumbosVfr = {
+  'E': ('este', 'east', 1, 0),
+  'W': ('oeste', 'west', -1, 0),
+  'N': ('norte', 'north', 0, 1),
+  'S': ('sur', 'south', 0, -1),
+  'NE': ('noreste', 'northeast', 0.7071, 0.7071),
+  'NW': ('noroeste', 'northwest', -0.7071, 0.7071),
+  'SE': ('sureste', 'southeast', 0.7071, -0.7071),
+  'SW': ('suroeste', 'southwest', -0.7071, -0.7071),
+};
+const Map<String, String> _palabraRumboVfr = {
+  'este': 'E', 'east': 'E', 'eco': 'E', 'echo': 'E',
+  'oeste': 'W', 'west': 'W',
+  'norte': 'N', 'north': 'N', 'caranorte': 'N',
+  'sur': 'S', 'south': 'S', 'carasur': 'S',
+  'noreste': 'NE', 'nordeste': 'NE', 'northeast': 'NE',
+  'noroeste': 'NW', 'northwest': 'NW',
+  'sureste': 'SE', 'sudeste': 'SE', 'southeast': 'SE',
+  'suroeste': 'SW', 'sudoeste': 'SW', 'southwest': 'SW',
+};
+
+/// «3 millas al este (de la estación)», «orbit 2.5 miles north west»:
+/// (millas, rumbo 'E', 'NE'…) o null.
+(double, String)? puntoEsperaVfr(String texto) {
+  final crudo = RegExp(r'(\d+)[.,](\d)\s*(millas|milla|miles|mile|nm)\b').firstMatch(texto.toLowerCase());
+  final t = _tokensVfr(texto);
+  const millas = {'millas', 'milla', 'miles', 'mile', 'nm'};
+  for (var i = 1; i < t.length; i++) {
+    if (!millas.contains(t[i])) continue;
+    var n = double.tryParse(t[i - 1]);
+    if (n == null) continue;
+    if (crudo != null && crudo.group(2) == t[i - 1]) n = double.parse('${crudo.group(1)}.${crudo.group(2)}');
+    String? rumbo;
+    for (var j = i + 1; j < t.length && j <= i + 3; j++) {
+      final r = _palabraRumboVfr[t[j]];
+      if (r == null) continue;
+      rumbo = r;
+      final sig = j + 1 < t.length ? _palabraRumboVfr[t[j + 1]] : null;
+      if ((r == 'N' || r == 'S') && (sig == 'E' || sig == 'W')) rumbo = '$r$sig';
+      break;
+    }
+    if (rumbo == null || n <= 0 || n > 20) continue;
+    return (n, rumbo);
+  }
+  return null;
+}
+
+String _millasTexto(double n) => n == n.roundToDouble() ? n.round().toString() : n.toStringAsFixed(1);
+
 String _altEn(int ft) {
   const u = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
   final miles = ft ~/ 1000, cientos = (ft % 1000) ~/ 100;
@@ -381,6 +445,18 @@ extension _MotorVfr on MotorTorre {
     v.pos = v.pos + P(cos(v.rumbo), sin(v.rumbo)) * (u * dt);
   }
 
+  /// Espera visual en un punto: va hasta allí y circula alrededor.
+  void _orbitarEn(TransitoVfr v, P centro, double dt) {
+    final radio = v.tipo.helicoptero ? 450.0 : 900.0;
+    final d = v.pos - centro;
+    final lejos = d.largo > radio * 1.6;
+    final u = lejos || !v.tipo.helicoptero ? v.velocidad : 40 * 0.5144;
+    final sentido = v.desdeOeste ? -1 : 1;
+    final ang = atan2(d.y, d.x) + sentido * 0.6;
+    final objetivo = lejos ? centro : centro + P(cos(ang), sin(ang)) * radio;
+    _volarHacia(v, objetivo, dt, vel: u);
+  }
+
   P _puntoCruce(TransitoVfr v) => v.cruce == 'torre' ? posTorreControl : grafo.nodos['T18']!;
 
   /// El avión en final al que debe dejar pasar (null si ya pasó la cabecera).
@@ -423,7 +499,8 @@ extension _MotorVfr on MotorTorre {
     }
 
     if (v.espera && v.fase != FaseVfr.despedida && v.fase != FaseVfr.saliendo) {
-      _orbitar(v, dt);
+      final pe = v.puntoEspera;
+      pe == null ? _orbitar(v, dt) : _orbitarEn(v, pe, dt);
       return;
     }
 
@@ -543,10 +620,15 @@ extension _MotorVfr on MotorTorre {
       FaseVfr.cruzando => 'cruzando, va a notificar 10 millas al ${v.otroLadoEs}',
       FaseVfr.saliendo || FaseVfr.despedida => 'saliendo, ya notificó 10 millas',
     };
-    return 'tránsito VFR, $que ${v.tipo.codigo}, de ${v.origen} a ${v.destino}, ${v.altitud.round()} pies, $fase';
+    final pe = v.puntoEspera;
+    final espera = !v.espera
+        ? ''
+        : (pe == null ? ', en espera visual' : ', en espera visual a ${_millasTexto(pe.largo / nm)} millas de la estación');
+    return 'tránsito VFR, $que ${v.tipo.codigo}, de ${v.origen} a ${v.destino}, ${v.altitud.round()} pies, $fase$espera';
   }
 
   bool _ordenVfr(TransitoVfr v, String texto, String? idioma) {
+    texto = sinRazonVfr(texto);
     final p = _palabrasVfr(texto);
     bool hay(Iterable<String> ws) => ws.any(p.contains);
     _ingles = idioma == 'en';
@@ -656,10 +738,22 @@ extension _MotorVfr on MotorTorre {
     }
     if (espera && !cruza && !detras) {
       v.espera = true;
-      es.add('Espera visual');
-      en.add('Holding visual');
+      final punto = puntoEsperaVfr(texto);
+      if (punto != null) {
+        final (n, r) = punto;
+        final (rEs, rEn, x, y) = _rumbosVfr[r]!;
+        v.puntoEspera = P(x, y) * (n * nm);
+        final m = _millasTexto(n);
+        es.add('Efectuaremos espera visual $m ${n == 1 ? 'milla' : 'millas'} al $rEs de la estación');
+        en.add('Orbiting $m ${n == 1 ? 'mile' : 'miles'} $rEn of the station');
+      } else {
+        v.puntoEspera = null;
+        es.add('Espera visual');
+        en.add('Holding visual');
+      }
     } else if (continuar && v.espera) {
       v.espera = false;
+      v.puntoEspera = null;
       es.add('Continuamos');
       en.add('Continuing');
     }
