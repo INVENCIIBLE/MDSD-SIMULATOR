@@ -69,7 +69,8 @@ class VozTorre {
   bool usarWhisper = false;
   bool get _conWhisper => kIsWeb && usarWhisper;
   bool _pttWhisper = false; // esta transmisión la graba Whisper
-  bool transcribiendo = false; // Whisper está escribiendo lo que se dijo
+  bool transcribiendo = false;
+  int _nWhisper = 0; // cada transmisión con Whisper // Whisper está escribiendo lo que se dijo
 
   // Enlaces con la pantalla
   void Function(String texto)? alEnviar;
@@ -268,6 +269,7 @@ class VozTorre {
       }
       escuchando = true;
       alCambiar?.call();
+      _parcialesWhisper(++_nWhisper);
       return true;
     }
     if (!await _prepararStt()) {
@@ -300,6 +302,23 @@ class VozTorre {
     return texto;
   }
 
+  /// Mientras se mantiene la barra, Whisper va escribiendo lo que se lleva
+  /// dicho para verlo en pantalla. Solo con la tarjeta gráfica (WebGPU): sin
+  /// ella tarda tanto que retrasaría la frase final.
+  Future<void> _parcialesWhisper(int n) async {
+    if (Whisper.dispositivo != 'webgpu') return;
+    bool sigue() => n == _nWhisper && _pttWhisper && ptt;
+    while (sigue()) {
+      await Future<void>.delayed(const Duration(milliseconds: 1000));
+      if (!sigue()) return;
+      final t = await Whisper.parcial(_pttAuto ? '' : (_pttIngles ? 'en' : 'es'));
+      if (t.isNotEmpty && n == _nWhisper && (ptt || transcribiendo)) {
+        parcial = t;
+        alCambiar?.call();
+      }
+    }
+  }
+
   Future<String> _pttFinWhisper() async {
     await Future<void>.delayed(const Duration(milliseconds: 300)); // la última sílaba
     ptt = false;
@@ -317,6 +336,8 @@ class VozTorre {
       alAviso?.call('Whisper no pudo escribir lo que dijo (${Whisper.error.isEmpty ? 'no cargó' : Whisper.error}). Puede volver al reconocedor del navegador en el menú.');
     }
     transcribiendo = false;
+    _nWhisper++;
+    parcial = '';
     alCambiar?.call();
     _procesarCola();
     return texto;

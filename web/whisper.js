@@ -23,6 +23,35 @@ let dispositivo = '';
 let stream = null;
 let grabadora = null;
 let trozos = [];
+// Whisper hace una cosa a la vez: lo que se va oyendo y la frase final van en cola.
+let cola = Promise.resolve();
+function enCola(f) {
+  const p = cola.then(f, f);
+  cola = p.catch(() => {});
+  return p;
+}
+
+async function decodificar(blob) {
+  if (!blob.size) return null;
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    return buf.getChannelData(0);
+  } finally {
+    ctx.close();
+  }
+}
+
+async function escribir(audio, idioma) {
+  if (!audio || audio.length < 16000 * 0.4) return '';
+  if (!(await cargar())) throw new Error(error || 'Whisper no cargó');
+  const opciones = { task: 'transcribe' };
+  if (idioma === 'es') opciones.language = 'spanish';
+  if (idioma === 'en') opciones.language = 'english';
+  const r = await asr(audio, opciones);
+  const texto = String((r && r.text) || '').replace(/\s+/g, ' ').trim();
+  return INVENTADAS.some((x) => x.test(texto)) ? '' : texto;
+}
 
 async function crear(pipeline, opciones) {
   return pipeline('automatic-speech-recognition', MODELO, opciones);
@@ -109,23 +138,30 @@ async function transcribir(idioma) {
   soltarMicrofono();
   const blob = new Blob(trozos, { type: rec.mimeType || 'audio/webm' });
   trozos = [];
-  if (!blob.size) return '';
-  const ctx = new AudioContext({ sampleRate: 16000 });
-  let audio;
-  try {
-    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-    audio = buf.getChannelData(0);
-  } finally {
-    ctx.close();
-  }
-  if (!audio || audio.length < 16000 * 0.4) return '';
-  if (!(await cargar())) throw new Error(error || 'Whisper no cargó');
-  const opciones = { task: 'transcribe' };
-  if (idioma === 'es') opciones.language = 'spanish';
-  if (idioma === 'en') opciones.language = 'english';
-  const r = await asr(audio, opciones);
-  const texto = String((r && r.text) || '').replace(/\s+/g, ' ').trim();
-  return INVENTADAS.some((x) => x.test(texto)) ? '' : texto;
+  return enCola(async () => escribir(await decodificar(blob), idioma));
+}
+
+// Lo que se lleva dicho mientras todavía se mantiene la barra (para verlo
+// en pantalla). Devuelve '' si no hay nada nuevo o el modelo no está listo.
+async function parcial(idioma) {
+  const rec = grabadora;
+  if (!rec || rec.state !== 'recording' || !asr) return '';
+  const llego = new Promise((r) => {
+    const f = () => { rec.removeEventListener('dataavailable', f); r(); };
+    rec.addEventListener('dataavailable', f);
+  });
+  rec.requestData();
+  await llego;
+  if (grabadora !== rec) return '';
+  const blob = new Blob(trozos, { type: rec.mimeType || 'audio/webm' });
+  return enCola(async () => {
+    if (grabadora !== rec) return '';
+    try {
+      return await escribir(await decodificar(blob), idioma);
+    } catch (_) {
+      return '';
+    }
+  });
 }
 
 function cancelar() {
@@ -141,6 +177,7 @@ window.whisperMdsd = {
   cargar,
   grabar: (id) => grabar(id || ''),
   transcribir: (idioma) => transcribir(idioma || ''),
+  parcial: (idioma) => parcial(idioma || ''),
   cancelar,
   get estado() { return estado; },
   get progreso() { return progreso; },

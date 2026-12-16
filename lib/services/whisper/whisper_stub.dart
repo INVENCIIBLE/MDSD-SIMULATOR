@@ -9,5 +9,6 @@ class Whisper {
   static Future<bool> cargar() async => false;
   static Future<bool> grabar(String? idMicrofono) async => false;
   static Future<String> transcribir(String idioma) async => '';
+  static Future<String> parcial(String idioma) async => '';
   static void cancelar() {}
 }

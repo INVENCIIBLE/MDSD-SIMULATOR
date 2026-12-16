@@ -189,6 +189,10 @@ class _TorreScreenState extends State<TorreScreen> {
   final TextEditingController _textoServidor = TextEditingController();
   bool canalOps = false; // lo escrito va a Operaciones en vez de a los aviones
   String? pttCanal; // 'twr' u 'ops' mientras se mantiene pulsado el radio
+  // Lo último que oyó el micrófono: se ve unos segundos arriba, junto al estado del radio.
+  String _oido = '';
+  DateTime _oidoHasta = DateTime(0);
+  Timer? _borrarOido;
   bool get pttPulsado => pttCanal != null;
   bool opsPensando = false;
 
@@ -358,6 +362,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
   @override
   void dispose() {
+    _borrarOido?.cancel();
     _avanceWhisper?.cancel();
     HardwareKeyboard.instance.removeHandler(_tecla);
     _reloj?.cancel();
@@ -485,6 +490,12 @@ class _TorreScreenState extends State<TorreScreen> {
     setState(() => pttCanal = null);
     final t = await voz.pttFin();
     if (t.trim().isEmpty) return;
+    _oido = t.trim();
+    _oidoHasta = DateTime.now().add(const Duration(seconds: 6));
+    _borrarOido?.cancel();
+    _borrarOido = Timer(const Duration(seconds: 6, milliseconds: 100), () {
+      if (mounted) setState(() {});
+    });
     canal == 'ops' ? _enviarOps(t) : _enviar(t);
   }
 
@@ -2419,15 +2430,7 @@ class _TorreScreenState extends State<TorreScreen> {
           ),
           Expanded(
             child: Text(
-              interpretando
-                  ? 'Interpretando lo que se oyó…'
-                  : voz.transcribiendo
-                  ? 'Whisper está escribiendo lo que dijo…'
-                  : voz.hablando
-                  ? 'Piloto hablando…'
-                  : (pttPulsado
-                      ? (voz.parcial.isNotEmpty ? voz.parcial : (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : (pttCanal == 'twrEs' ? 'Transmitiendo en español…' : 'Transmitiendo…'))))
-                      : 'Mantenga ESPACIO para hablar'),
+              _textoRadio('Mantenga ESPACIO para hablar'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: pttPulsado ? Colors.white : Colors.white54, fontSize: 13, fontStyle: FontStyle.italic),
@@ -2440,6 +2443,26 @@ class _TorreScreenState extends State<TorreScreen> {
         ]),
       ]),
     );
+  }
+
+  /// Lo que dice la línea del radio, arriba: el estado y, al lado, lo que el
+  /// micrófono va detectando («Transmitiendo… «Copa 242 autorizado…»»).
+  String _textoRadio(String enReposo) {
+    String cola(String s) => s.length > 90 ? '…${s.substring(s.length - 90)}' : s;
+    final oido = DateTime.now().isBefore(_oidoHasta) ? _oido : '';
+    if (interpretando) return oido.isEmpty ? 'Interpretando lo que se oyó…' : 'Interpretando lo que se oyó… «${cola(oido)}»';
+    if (pttPulsado) {
+      final estado = pttCanal == 'ops'
+          ? 'Transmitiendo a Operaciones…'
+          : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : (pttCanal == 'twrEs' ? 'Transmitiendo en español…' : 'Transmitiendo…'));
+      return voz.parcial.isEmpty ? estado : '$estado «${cola(voz.parcial)}»';
+    }
+    if (voz.transcribiendo) {
+      return voz.parcial.isEmpty ? 'Whisper está escribiendo lo que dijo…' : 'Whisper está escribiendo lo que dijo… «${cola(voz.parcial)}»';
+    }
+    if (voz.hablando) return 'Piloto hablando…';
+    if (oido.isNotEmpty) return 'Se oyó: «${cola(oido)}»';
+    return enReposo;
   }
 
   /// Botón que muestra u oculta las ventanas Non Active FPL y Departure FPL.
@@ -2777,9 +2800,9 @@ class _TorreScreenState extends State<TorreScreen> {
             decoration: InputDecoration(
               isDense: true,
               hintText: pttPulsado
-                  ? (voz.parcial.isEmpty ? (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : (pttCanal == 'twrEs' ? 'Transmitiendo en español…' : 'Transmitiendo…'))) : voz.parcial)
+                  ? _textoRadio('')
                   : voz.transcribiendo
-                  ? 'Whisper está escribiendo lo que dijo…'
+                  ? _textoRadio('')
                   : (canalOps ? 'A Operaciones: «posición American 1114»' : 'Escriba la orden: «JetBlue 1164 autorizado a aterrizar»'),
               hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
               border: InputBorder.none,
