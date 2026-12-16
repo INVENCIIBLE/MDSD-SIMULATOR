@@ -106,6 +106,7 @@ class _Etiquetas {
   final Map<String, Offset> movidas = {}; // id -> desplazamiento (px) desde el avión
   final Map<String, Rect> cajas = {};
   final Map<String, Offset> avion = {};
+  final Map<String, Offset> vfr = {}; // dónde quedó pintado cada tránsito VFR
 
   String? enPunto(Offset o) {
     String? r;
@@ -600,7 +601,7 @@ class _TorreScreenState extends State<TorreScreen> {
         setState(() => genteClase = nueva);
       case 'config' when !salaPropia:
         // El instructor abrió el turno: arranca (si ya estaba en uno de clase, sigue).
-        if (motor == null || !turnoClase) _empezar(clase: true, pistaClase: '${j['pista'] ?? '18'}');
+        if (motor == null || !turnoClase) _empezar(clase: true, pistaClase: '${j['pista'] ?? '18'}', guiadoClase: j['guiado'] == true);
       case 'orden' when !salaPropia:
         final m = motor;
         if (m == null || !turnoClase) return;
@@ -610,7 +611,7 @@ class _TorreScreenState extends State<TorreScreen> {
         }
         if (j['c'] == 'reiniciar') {
           final vfrAuto = m.vfrAutomatico;
-          _empezar(clase: true, pistaClase: '${j['pista'] ?? m.enUso.nombre}');
+          _empezar(clase: true, pistaClase: '${j['pista'] ?? m.enUso.nombre}', guiadoClase: j['guiado'] is bool ? j['guiado'] as bool : m.guiado);
           motor?.vfrAutomatico = vfrAuto; // el instructor lo dejó encendido o apagado
           return;
         }
@@ -630,7 +631,7 @@ class _TorreScreenState extends State<TorreScreen> {
     });
   }
 
-  void _empezar({bool clase = false, String? pistaClase, Situacion? sit}) {
+  void _empezar({bool clase = false, String? pistaClase, Situacion? sit, bool guiadoClase = false}) {
     turnoClase = clase;
     situacion = sit;
     evalSit = null;
@@ -659,6 +660,7 @@ class _TorreScreenState extends State<TorreScreen> {
           transitosVfr: vfrActivos,
           duracionCruceVfr: cruceVfr.toDouble(),
           descansoVfr: descansoVfr.toDouble(),
+          guiado: clase && guiadoClase, // el instructor mueve los aviones
         ));
       }
       ordenLlegadas
@@ -2589,7 +2591,9 @@ class _TorreScreenState extends State<TorreScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(color: ok ? const Color(0xFF1B5E20) : const Color(0xFF8D6E00), borderRadius: BorderRadius.circular(10)),
           child: Text(
-            salaPropia ? 'En vivo · ${max(0, genteClase.length - 1)} mirando' : 'Clase $claseCodigo${genteClase.length > 2 ? ' · ${genteClase.length}' : ''}',
+            salaPropia
+                ? 'En vivo · ${max(0, genteClase.length - 1)} mirando'
+                : 'Clase $claseCodigo${genteClase.length > 2 ? ' · ${genteClase.length}' : ''}${(motor?.guiado ?? false) ? ' · guiado' : ''}',
             style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
           ),
         ),
@@ -2962,7 +2966,13 @@ class _MapaPainter extends CustomPainter {
   final String? seleccionado;
   final _Etiquetas etiquetas;
   final _MedidorMapa? medidor;
-  _MapaPainter(this.m, this.k, this.giro, this.centro, this.seleccionado, this.etiquetas, {this.medidor});
+
+  /// Ejercicio guiado (solo en el mapa del instructor): se pintan las guías
+  /// de los aviones, los vectores de los VFR y los puntos que está marcando.
+  final bool verGuias;
+  final List<P> trazo;
+  final String? trazoDe;
+  _MapaPainter(this.m, this.k, this.giro, this.centro, this.seleccionado, this.etiquetas, {this.medidor, this.verGuias = false, this.trazo = const [], this.trazoDe});
 
   late Size _tam;
 
@@ -3374,6 +3384,7 @@ class _MapaPainter extends CustomPainter {
     }
 
     _dibujarVfr(c, size, marco);
+    _dibujarGuias(c);
     _dibujarMedidas(c);
 
     // Choque.
@@ -3408,6 +3419,41 @@ class _MapaPainter extends CustomPainter {
     _texto(c, 'N', no + Offset(sin(giro) * 22, -cos(giro) * 22), tam: 10, color: Colors.white70);
   }
 
+  /// Ejercicio guiado: por dónde va cada avión que lleva el instructor, hacia
+  /// dónde va el vector de cada VFR y los puntos que se están marcando.
+  void _dibujarGuias(Canvas c) {
+    if (!verGuias) return;
+    const amarillo = Color(0xFFFFEB3B), rosa = Color(0xFFF48FB1), verde = Color(0xFF69F0AE);
+    Paint linea(Color color) => Paint()
+      ..color = color
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    void camino(P desde, List<P> pts, Color color, {bool numeros = false}) {
+      var o = pt(desde);
+      for (final (i, p) in pts.indexed) {
+        final q = pt(p);
+        c.drawLine(o, q, linea(color));
+        c.drawCircle(q, i == pts.length - 1 ? 5 : 3.5, Paint()..color = color);
+        if (numeros) _texto(c, '${i + 1}', q + const Offset(0, -12), color: color, tam: 10, fondo: true);
+        o = q;
+      }
+    }
+
+    for (final a in m.aviones) {
+      if (a.guia.isNotEmpty) camino(a.pos, a.guia, amarillo);
+    }
+    for (final v in m.vfr) {
+      final vec = v.vector;
+      if (vec != null) camino(v.pos, [vec], rosa);
+    }
+    if (trazoDe != null) {
+      P? desde = m.avion(trazoDe!)?.pos;
+      desde ??= m.transitoVfr(trazoDe!)?.pos;
+      if (desde != null && trazo.isNotEmpty) camino(desde, trazo, verde, numeros: true);
+    }
+  }
+
   /// Tránsitos VFR (rosa): el helicóptero con su rotor, la avioneta con la
   /// silueta pequeña. Distintivo: matrícula, altitud en cientos y tipo.
   void _dibujarVfr(Canvas c, Size size, Rect marco) {
@@ -3418,6 +3464,7 @@ class _MapaPainter extends CustomPainter {
       c.drawRect(Rect.fromCenter(center: ot, width: 7, height: 7), Paint()..color = const Color(0xFFCFD8DC));
       if (k > 0.2) _texto(c, 'TWR', ot + const Offset(0, 11), color: const Color(0xFFCFD8DC), tam: 8.5, peso: FontWeight.w600);
     }
+    etiquetas.vfr.clear();
     for (final v in m.vfr) {
       var o = pt(v.pos);
       if (!marco.contains(o)) {
@@ -3427,6 +3474,7 @@ class _MapaPainter extends CustomPainter {
         final sy = d.dy == 0 ? double.infinity : (marco.height / 2) / d.dy.abs();
         o = cen + d * min(sx, sy);
       }
+      etiquetas.vfr[v.id] = o;
       if (v.tipo.helicoptero) {
         c.drawCircle(o, 5, Paint()..color = rosa);
         final rotor = Paint()

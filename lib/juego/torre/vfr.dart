@@ -109,6 +109,12 @@ class TransitoVfr {
   bool avisoEspera = false;
   bool fuera = false;
 
+  /// Ejercicio guiado: lo lleva el instructor (vector y espera visual).
+  bool manual = false;
+  /// Punto hacia el que vuela con el vector del instructor; al pasarlo sigue
+  /// con ese rumbo.
+  P? vector;
+
   TransitoVfr({
     required this.id,
     required this.nombre,
@@ -335,6 +341,7 @@ extension _MotorVfr on MotorTorre {
   /// Habla el piloto VFR: en su idioma, o (con el idioma por aerolínea
   /// apagado) en español y colaciona en el idioma en que se le habló.
   void _vozVfr(TransitoVfr v, String es, String en, {bool colacion = false}) {
+    if (guiado) return; // en el ejercicio guiado solo habla si el instructor lo indica
     final ingles = config.idiomaPorAerolinea ? v.ingles : colacion && _ingles;
     if (ingles) {
       final h = habladoIngles(en.replaceAllMapped(RegExp(r'(\d+) feet'), (m) => '${_altEn(int.parse(m[1]!))} feet'));
@@ -490,6 +497,10 @@ extension _MotorVfr on MotorTorre {
     v.altitud += dAlt.clamp(-8.4 * dt, 8.4 * dt);
 
     final dist = v.pos.largo;
+    if (v.manual) {
+      _moverVfrManual(v, dt);
+      return;
+    }
     final reporte = P(v.lado * distReporteVfr, v.cruce == null ? v.yRuta : _puntoCruce(v).y);
 
     // Notifica el tránsito a la vista unos segundos después de que se lo piden.
