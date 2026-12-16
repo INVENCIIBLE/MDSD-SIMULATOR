@@ -283,6 +283,7 @@ class FotoClase {
             pos: P(f.x, f.y),
             rumbo: f.rumbo,
             altitud: f.altitud,
+            velCrucero: caminoCruceVfr / m.config.duracionCruceVfr,
           ),
       ]);
     m.tiempo = tiempo;

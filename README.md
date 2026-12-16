@@ -201,7 +201,8 @@ En los dos casos Haiku corrige después lo que no se entiende.
 
 Helicópteros y aeronaves ligeras que cruzan de oeste a este o de este a oeste (`lib/juego/torre/vfr.dart`). Solo con el tráfico automático.
 
-- Aparecen a unas 12-13 NM: uno por el oeste, uno por el este o dos a la vez (uno por cada lado). Llaman a 10 NM: «Torre Américas, November 130 Charlie Romeo, Robinson 44, en transición desde El Higüero hacia La Romana, 1000 pies». Desde el este, al revés (desde La Romana hacia El Higüero).
+- **Antes del turno** (tarjeta «Turno libre»): se activan o desactivan, se elige cuánto tardan de 10 NM de un lado a 10 NM del otro (10 min real o 7 min rápido) y el descanso antes del siguiente (2, 5 o 10 min).
+- Al empezar aparecen a unas 12-13 NM: uno por el oeste, uno por el este o dos a la vez (uno por cada lado). Cuando uno completa su ciclo, tras el descanso sale otro (mismo indicativo u otro) por el lado al que llegó. Llaman a 10 NM: «Torre Américas, November 130 Charlie Romeo, Robinson 44, en transición desde El Higüero hacia La Romana, 1000 pies». Desde el este, al revés (desde La Romana hacia El Higüero).
 - Cada uno habla al azar en inglés o en español (o el idioma del ejercicio). Hablarle en el otro es falta.
 - Indicativos: N130CR, N512VB, HI1099, HI565, HI303 y N407PV. Tipos: C172, PA32, C182 (Charlie 182 Tango), C208 Caravan, R66, R44 y Bell 407. Altitud entre 800 y 1500 pies.
 - Torre: «recibido, QNH 29.92, prevea cruzar vertical cabecera 18 (o vertical torre de control), notifique 3 millas al oeste de la estación». A 3 millas notifican y esperan en el sitio. Luego: «cruce vertical cabecera 18 y notifique 10 millas al este de la estación». A 10 millas notifican y se van.
@@ -211,3 +212,7 @@ Helicópteros y aeronaves ligeras que cruzan de oeste a este o de este a oeste (
 - Sin respuesta, repiten la llamada y a 4 NM quedan en espera visual.
 - **Tira rosa**: botón «Tira rosa» en el panel de tiras. Sale vacía; se llenan a mano indicativo, tipo (abajo a la derecha), altitud, procedencia, destino, hora de contacto y hora de transferencia (el reloj al lado de cada hora pone la hora actual).
 - La torre de control (TWR) se marca en el mapa en una posición aproximada.
+
+## Medidor de distancias
+
+Con el **clic central** (la rueda) del ratón se arrastra desde un avión hasta otro punto del mapa: la línea dice en tiempo real la distancia en millas náuticas y en cuánto tiempo llega, al ritmo de ahora (`lib/juego/torre/medidor.dart`). Se pega a aviones, VFR, el aeródromo (MDSD), las cabeceras 18 y 36 y la torre; si no, mide a ese punto del mapa. Hasta 4 medidas a la vez; un clic central sin arrastrar las borra.

@@ -442,6 +442,11 @@ class ConfigTorre {
   final IdiomaPractica idioma;
   /// Tránsitos VFR que cruzan el aeropuerto (solo con el tráfico automático).
   final bool transitosVfr;
+  /// Segundos que tarda un VFR de 10 NM de un lado a 10 NM del otro (sin
+  /// contar las esperas): 600 (real) o 420 (más rápido).
+  final double duracionCruceVfr;
+  /// Segundos de descanso antes de que vuelva a salir un VFR que completó su ciclo.
+  final double descansoVfr;
   const ConfigTorre({
     this.dificultad = Dificultad.facil,
     this.pistaEnUso = '18',
@@ -452,6 +457,8 @@ class ConfigTorre {
     this.idiomaPorAerolinea = true,
     this.idioma = IdiomaPractica.mixto,
     this.transitosVfr = true,
+    this.duracionCruceVfr = 600,
+    this.descansoVfr = 300,
   });
 }
 
@@ -553,6 +560,9 @@ class MotorTorre {
   int _nTiraVfr = 0;
   late final Random _rndVfr;
   double _proximoVfr = 0;
+  bool _primerosVfr = false;
+  bool _vfrEstuvoApagado = false;
+  final List<(double, bool)> _vfrPorSalir = []; // (cuándo, desde el oeste)
   /// VFR que aparecen solos. Arranca según la config; en la clase con
   /// instructor (sin tráfico automático) el instructor lo enciende.
   late bool vfrAutomatico = config.traficoAutomatico && config.transitosVfr;
@@ -1243,6 +1253,9 @@ class MotorTorre {
     _traficoVfr();
     for (final v in List<TransitoVfr>.from(vfr)) {
       if (!v.fuera) _moverVfr(v, dt);
+    }
+    for (final v in vfr.where((v) => v.fuera)) {
+      _vfrTermino(v);
     }
     vfr.removeWhere((v) => v.fuera);
     for (final a in List<Avion>.from(aviones)) {

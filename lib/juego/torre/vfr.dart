@@ -19,6 +19,9 @@ const double distTransitoVfr = 6 * nm;
 /// Torre de control de MDSD (posición aproximada, entre la terminal y la pista).
 const P posTorreControl = P(-560, -250);
 
+/// Camino de un cruce, de 10 NM a 10 NM (con el desvío a la cabecera o la torre).
+const double caminoCruceVfr = 20.5 * nm;
+
 /// Altitudes permitidas a los VFR (pies).
 const int altMinVfr = 800, altMaxVfr = 1500;
 
@@ -80,6 +83,10 @@ class TransitoVfr {
   final bool ingles;
   final bool desdeOeste;
   final double yRuta; // por dónde viene antes de saber el cruce
+  /// Velocidad de crucero (m/s): la que tarda en ir de 10 NM de un lado a
+  /// 10 NM del otro el tiempo elegido antes de empezar (10 o 7 minutos).
+  final double velCrucero;
+  double vel = 0; // velocidad actual (m/s), para el medidor de distancias
   P pos;
   double rumbo;
   double altitud;
@@ -107,6 +114,7 @@ class TransitoVfr {
     required this.ingles,
     required this.desdeOeste,
     required this.yRuta,
+    required this.velCrucero,
     required this.pos,
     required this.rumbo,
     required this.altitud,
@@ -120,7 +128,7 @@ class TransitoVfr {
   String get otroLadoEs => desdeOeste ? 'este' : 'oeste';
   String get ladoEn => desdeOeste ? 'west' : 'east';
   String get otroLadoEn => desdeOeste ? 'east' : 'west';
-  double get velocidad => tipo.nudos * 0.5144;
+  double get velocidad => velCrucero;
   /// Distintivo del mapa: «N130CR 010 R44».
   String get etiqueta => '$id ${(altitud / 100).round().toString().padLeft(3, '0')} ${tipo.codigo}';
 }
@@ -302,6 +310,7 @@ extension _MotorVfr on MotorTorre {
       ingles: config.idiomaPorAerolinea ? habla : false,
       desdeOeste: oeste,
       yRuta: y,
+      velCrucero: caminoCruceVfr / config.duracionCruceVfr,
       pos: P(lado * distancia, y),
       rumbo: oeste ? 0 : pi,
       altitud: alt.toDouble(),
@@ -310,23 +319,44 @@ extension _MotorVfr on MotorTorre {
     return v;
   }
 
+  /// Al empezar el turno sale uno por el oeste, uno por el este o dos a la
+  /// vez. Cada uno, al completar su ciclo, vuelve a salir (con el mismo
+  /// indicativo u otro) desde el lado opuesto tras el descanso elegido.
   void _traficoVfr() {
-    if (!vfrAutomatico) return;
-    if (tiempo < _proximoVfr) return;
-    final vivos = vfr.where((v) => !v.fuera).length;
-    if (vivos >= 2) {
-      _proximoVfr = tiempo + 60;
+    if (!vfrAutomatico) {
+      _vfrEstuvoApagado = true;
       return;
     }
-    final r = _rndVfr.nextDouble();
-    if (r < 0.2 && vivos == 0) {
-      // Dos a la vez: uno por cada lado.
-      _crearVfr(desdeOeste: true);
-      _crearVfr(desdeOeste: false, distancia: distAparicionVfr + _rndVfr.nextDouble() * 0.5 * nm);
-    } else {
-      _crearVfr(desdeOeste: r < 0.6);
+    // El instructor puede apagarlos y volver a encenderlos: si al encenderlos
+    // ya no queda ninguno en el aire ni por salir, se empieza de nuevo.
+    if (_vfrEstuvoApagado) {
+      _vfrEstuvoApagado = false;
+      if (_primerosVfr && _vfrPorSalir.isEmpty && !vfr.any((v) => !v.fuera)) {
+        _primerosVfr = false;
+        if (_proximoVfr < tiempo) _proximoVfr = tiempo + 30;
+      }
     }
-    _proximoVfr = tiempo + 240 + _rndVfr.nextDouble() * 240;
+    if (!_primerosVfr && tiempo >= _proximoVfr) {
+      _primerosVfr = true;
+      final r = _rndVfr.nextDouble();
+      if (r < 0.2) {
+        _crearVfr(desdeOeste: true);
+        _crearVfr(desdeOeste: false, distancia: distAparicionVfr + _rndVfr.nextDouble() * 0.5 * nm);
+      } else {
+        _crearVfr(desdeOeste: r < 0.6);
+      }
+    }
+    for (final pv in List.of(_vfrPorSalir)) {
+      if (tiempo < pv.$1) continue;
+      _vfrPorSalir.remove(pv);
+      _crearVfr(desdeOeste: pv.$2);
+    }
+  }
+
+  /// Un VFR completó su ciclo: tras el descanso sale otro por el lado al que llegó.
+  void _vfrTermino(TransitoVfr v) {
+    if (!vfrAutomatico) return;
+    _vfrPorSalir.add((tiempo + config.descansoVfr, !v.desdeOeste));
   }
 
   // ------------------------------------------------------------ vuelo
@@ -338,12 +368,14 @@ extension _MotorVfr on MotorTorre {
     final maxGiro = 0.11 * dt; // ~6°/s
     v.rumbo += dif.clamp(-maxGiro, maxGiro);
     final u = vel ?? v.velocidad;
+    v.vel = u;
     v.pos = v.pos + P(cos(v.rumbo), sin(v.rumbo)) * (u * dt);
   }
 
   /// Espera visual: circula en el sitio (el helicóptero, además, más lento).
   void _orbitar(TransitoVfr v, double dt) {
     final u = v.tipo.helicoptero ? 40 * 0.5144 : v.velocidad;
+    v.vel = u;
     final radio = v.tipo.helicoptero ? 450.0 : 900.0;
     v.rumbo += (u / radio) * dt * (v.desdeOeste ? -1 : 1);
     v.pos = v.pos + P(cos(v.rumbo), sin(v.rumbo)) * (u * dt);
