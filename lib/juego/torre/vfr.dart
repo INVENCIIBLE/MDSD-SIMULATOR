@@ -480,6 +480,40 @@ extension _MotorVfr on MotorTorre {
   // ------------------------------------------------------------ órdenes
 
   /// Orden de la torre a un tránsito VFR. Devuelve true si se entendió.
+  /// ¿La frase es una instrucción que [_ordenVfr] sabe cumplir? (sin ejecutarla)
+  bool _vfrEntiende(TransitoVfr v, String texto) {
+    final p = _palabrasVfr(texto);
+    bool hay(Iterable<String> ws) => ws.any(p.contains);
+    if (v.fase == FaseVfr.despedida) return true;
+    final antesDeAutorizar = v.fase == FaseVfr.entrando || v.fase == FaseVfr.llamando || v.fase == FaseVfr.esperaFuera;
+    final prevea = hay(const ['prevea', 'prevenga', 'expect', 'espere']);
+    final cruce = hay(const ['cabecera', 'cabezera', 'threshold', 'umbral', 'control']) || v.cruce != null;
+    return altitudVfr(texto) != null ||
+        hay(const ['detras', 'behind']) ||
+        (hay(const ['transito', 'traffic']) && hay(const ['vista', 'sight'])) ||
+        (hay(const ['cruce', 'cruzar', 'cruza', 'cross', 'crossing']) && !prevea) ||
+        (antesDeAutorizar && (prevea || qnhVfr(texto) != null || hay(const ['notifique', 'report', 'reporte', 'notifica']))) ||
+        (prevea && cruce) ||
+        hay(const ['espera', 'orbite', 'orbita', 'circule', 'hold', 'orbit', 'holding']) ||
+        (v.espera && hay(const ['continue', 'proceda', 'proceed', 'prosiga'])) ||
+        hay(const ['recibido', 'roger', 'copiado']);
+  }
+
+  /// Estado del VFR en palabras, para el intérprete de voz.
+  String descripcionVfr(TransitoVfr v) {
+    final que = v.tipo.helicoptero ? 'helicóptero' : 'avioneta';
+    final fase = switch (v.fase) {
+      FaseVfr.entrando => 'todavía no ha llamado',
+      FaseVfr.llamando || FaseVfr.esperaFuera => 'llamó, espera QNH e instrucciones de cruce',
+      FaseVfr.autorizado => 'va a notificar a 3 millas al ${v.ladoEs} de la estación',
+      FaseVfr.enReporte => 'a 3 millas al ${v.ladoEs}, espera autorización para cruzar',
+      FaseVfr.esperaTransito => 'esperando el tránsito en final para cruzar detrás',
+      FaseVfr.cruzando => 'cruzando, va a notificar 10 millas al ${v.otroLadoEs}',
+      FaseVfr.saliendo || FaseVfr.despedida => 'saliendo, ya notificó 10 millas',
+    };
+    return 'tránsito VFR, $que ${v.tipo.codigo}, de ${v.origen} a ${v.destino}, ${v.altitud.round()} pies, $fase';
+  }
+
   bool _ordenVfr(TransitoVfr v, String texto, String? idioma) {
     final p = _palabrasVfr(texto);
     bool hay(Iterable<String> ws) => ws.any(p.contains);
