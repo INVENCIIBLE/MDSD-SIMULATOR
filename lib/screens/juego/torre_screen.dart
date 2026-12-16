@@ -599,9 +599,21 @@ class _TorreScreenState extends State<TorreScreen> {
         // Al que entra a mirar le llega el dibujo que ya hay.
         if (salaPropia && nueva.length > genteClase.length) salaEnviar(jsonEncode(lapiz.pizarra.todo()));
         setState(() => genteClase = nueva);
+      case 'recargar' when !salaPropia:
+        // El instructor tiene una versión más nueva: tomo la publicada.
+        if (((j['ver'] as num?)?.toInt() ?? 0) > versionClase) recargarPagina();
       case 'config' when !salaPropia:
-        // El instructor abrió el turno: arranca (si ya estaba en uno de clase, sigue).
-        if (motor == null || !turnoClase) _empezar(clase: true, pistaClase: '${j['pista'] ?? '18'}', guiadoClase: j['guiado'] == true);
+        if (((j['ver'] as num?)?.toInt() ?? 0) > versionClase) {
+          recargarPagina();
+          return;
+        }
+        // El instructor abrió el turno: arranca (si ya estaba en uno de clase, sigue,
+        // con el tipo de ejercicio que él tiene puesto).
+        if (motor == null || !turnoClase) {
+          _empezar(clase: true, pistaClase: '${j['pista'] ?? '18'}', guiadoClase: j['guiado'] == true);
+        } else if (j['guiado'] is bool) {
+          setState(() => motor!.guiado = j['guiado'] as bool);
+        }
       case 'orden' when !salaPropia:
         final m = motor;
         if (m == null || !turnoClase) return;

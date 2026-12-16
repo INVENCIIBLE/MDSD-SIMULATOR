@@ -22,3 +22,6 @@ void salaActivarSonido() {}
 final ValueNotifier<Vestibulo> vestibulo = ValueNotifier(const Vestibulo([]));
 void vestibuloIniciar() {}
 void vestibuloEstado(String estado, {String nombre = '', String? sala, bool espectadores = false, bool libre = false, String pista = ''}) {}
+
+/// Recarga la página para tomar la versión publicada (solo en el navegador).
+void recargarPagina() {}

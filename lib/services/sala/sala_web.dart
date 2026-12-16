@@ -102,3 +102,9 @@ void vestibuloEstado(String estado, {String nombre = '', String? sala, bool espe
     jsonEncode({'estado': estado, 'nombre': nombre, 'sala': sala, 'espectadores': espectadores && sala != null, 'libre': libre, 'pista': pista}).toJS,
   );
 }
+
+/// Recarga la página para tomar la versión publicada.
+void recargarPagina() {
+  final l = globalContext['location'];
+  if (l.isA<JSObject>()) (l as JSObject).callMethod<JSAny?>('reload'.toJS);
+}
