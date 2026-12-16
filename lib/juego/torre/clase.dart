@@ -128,6 +128,10 @@ class FilaVfr {
       );
 }
 
+/// Versión de los mensajes de la clase. Súbala cuando el instructor y el
+/// estudiante tengan que ir a la par: el que va atrás recarga su página solo.
+const versionClase = 2;
+
 /// Estado del turno del estudiante, tal como lo ve el instructor.
 class FotoClase {
   final String pista, hora;
@@ -148,6 +152,8 @@ class FotoClase {
   /// Falso si la foto viene de una versión vieja del simulador, que no conoce
   /// el ejercicio guiado (el estudiante no ha recargado la página).
   final bool sabeGuiado;
+  /// Versión de la clase que corre quien mandó la foto ([versionClase]).
+  final int version;
   const FotoClase({
     required this.pista,
     required this.hora,
@@ -170,6 +176,7 @@ class FotoClase {
     this.vfrAutomatico = false,
     this.guiado = false,
     this.sabeGuiado = true,
+    this.version = versionClase,
   });
 
   static FotoClase de(MotorTorre m, {bool pausa = false}) => FotoClase(
@@ -251,6 +258,7 @@ class FotoClase {
         'vfr': [for (final v in vfr) v.aJson()],
         'vfrAuto': vfrAutomatico,
         'guiado': guiado,
+        'ver': version,
         'ti': [
           for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora, t.gndDep],
         ],
@@ -280,6 +288,7 @@ class FotoClase {
       vfrAutomatico: j['vfrAuto'] == true,
       guiado: j['guiado'] == true,
       sabeGuiado: j.containsKey('guiado'),
+      version: (j['ver'] as num?)?.toInt() ?? 1,
       tiras: [
         for (final t in (j['ti'] as List? ?? const []))
           Tira(

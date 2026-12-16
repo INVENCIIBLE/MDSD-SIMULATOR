@@ -17,9 +17,10 @@ class InstructorScreen extends StatefulWidget {
 
   /// Para pruebas: sala ya abierta con este código, sin red.
   final String? codigoPrueba;
+  final bool guiadoPrueba; // pruebas: la sala se abrió en ejercicio guiado
   final void Function(String texto)? enviarPrueba;
   final Stream<String>? entradaPrueba;
-  const InstructorScreen({super.key, this.micId, this.nombre = '', this.invitadoCodigo, this.espectador = false, this.codigoPrueba, this.enviarPrueba, this.entradaPrueba});
+  const InstructorScreen({super.key, this.micId, this.nombre = '', this.invitadoCodigo, this.espectador = false, this.codigoPrueba, this.enviarPrueba, this.entradaPrueba, this.guiadoPrueba = false});
 
   @override
   State<InstructorScreen> createState() => _InstructorScreenState();
@@ -39,8 +40,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
   String pista = '18';
   bool guiado = false; // ejercicio guiado: el instructor mueve los aviones
   _Trazo? trazo;
-  bool? _guiadoPedido; // lo último que pedí con el interruptor, hasta que la foto lo confirme
-  DateTime _tGuiadoPedido = DateTime(2000);
+  DateTime _tOrdenGuiado = DateTime(2000); // última vez que le mandé el tipo de ejercicio
+  DateTime _tRecargar = DateTime(2000);
   String? codigo;
   bool abriendo = false;
   String estado = 'cerrado';
@@ -88,6 +89,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
     _publicarEstado();
     if (widget.codigoPrueba != null) {
       codigo = widget.codigoPrueba;
+      guiado = widget.guiadoPrueba;
       estado = 'conectado';
       _entrada = widget.entradaPrueba?.listen(_alMensaje);
     }
@@ -167,7 +169,27 @@ class _InstructorScreenState extends State<InstructorScreen> {
     if (!invitado && e != antes) _publicarEstado(); // si espera estudiante o ya lo tiene
   }
 
-  void _mandarConfig() => _enviar(jsonEncode({'t': 'config', 'pista': pista, 'guiado': guiado}));
+  void _mandarConfig() => _enviar(jsonEncode({'t': 'config', 'pista': pista, 'guiado': guiado, 'ver': versionClase}));
+
+  /// El tipo de ejercicio lo decide el instructor: si el turno del estudiante
+  /// va distinto (entró antes, se reconectó, se perdió la orden), se le repite.
+  /// Y si su página es más vieja que esta, se le pide que la recargue.
+  void _igualarEstudiante(FotoClase f) {
+    final ahora = DateTime.now();
+    if (f.sabeGuiado && f.version < versionClase && ahora.difference(_tRecargar).inSeconds >= 5) {
+      _tRecargar = ahora;
+      _enviar(jsonEncode({'t': 'recargar', 'ver': versionClase}));
+    }
+    if (f.sabeGuiado && f.guiado != guiado && ahora.difference(_tOrdenGuiado).inMilliseconds >= 1000) {
+      _tOrdenGuiado = ahora;
+      _enviar(jsonEncode(ordenInstructor('guiado', {'v': guiado})));
+    }
+    // Sin el campo: versión anterior al ejercicio guiado; no sabe recargarse sola.
+    if (!f.sabeGuiado && guiado && aviso != _avisoVersionVieja && ahora.difference(_tRecargar).inSeconds >= 20) {
+      _tRecargar = ahora;
+      setState(() => aviso = _avisoVersionVieja);
+    }
+  }
 
   void _orden(String c, [Map<String, dynamic> datos = const {}]) {
     if (!_enviar(jsonEncode(ordenInstructor(c, datos)))) {
@@ -209,6 +231,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
         }
         f.aplicar(espejo!);
         setState(() => foto = f);
+        if (!invitado) _igualarEstudiante(f);
       case 'radio':
         final l = _Linea('${j['quien']}', '${j['texto']}', sistema: j['sistema'] == true, controlador: j['controlador'] == true);
         setState(() {
@@ -528,7 +551,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
             child: TextButton.icon(
               onPressed: () {
                 setState(() => trazo = null);
-                _orden('reiniciar', {'pista': pista, 'guiado': f.guiado});
+                _orden('reiniciar', {'pista': pista, 'guiado': guiado});
               },
               icon: const Icon(Icons.restart_alt, size: 18),
               label: const Text('Reiniciar el turno del estudiante'),
@@ -854,28 +877,22 @@ class _InstructorScreenState extends State<InstructorScreen> {
   // ------------------------------------------------------ ejercicio guiado
 
   static const _avisoVersionVieja =
-      'El estudiante tiene abierta una versión anterior del simulador, que no conoce el ejercicio guiado. Pídale que recargue la página (Ctrl+F5) y vuelva a entrar con el código.';
+      'El estudiante tiene abierta una versión anterior del simulador, que no conoce el ejercicio guiado: por eso no cambia. Pídale que recargue la página (Ctrl+F5, o cerrar la pestaña y abrirla de nuevo) y vuelva a entrar con el código.';
 
   Widget _seccionGuiado(FotoClase f) {
-    // Mientras llega la foto que lo confirma (medio segundo), el interruptor
-    // muestra lo que el instructor acaba de pedir.
-    final pedido = _guiadoPedido;
-    final pendiente = pedido != null && pedido != f.guiado && DateTime.now().difference(_tGuiadoPedido).inMilliseconds < 2500;
-    final v = pendiente ? pedido : f.guiado;
+    // Manda el instructor: el interruptor muestra lo que él escogió y, si la
+    // foto del estudiante dice otra cosa, se le repite la orden (ver _alMensaje).
+    final v = guiado;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const _Titulo('Tipo de ejercicio'),
       Row(children: [
         Switch(key: const Key('guiadoSwitch'), value: v, onChanged: (v) {
-          if (!f.sabeGuiado) {
-            setState(() => aviso = _avisoVersionVieja);
-            return;
-          }
           setState(() {
             trazo = null;
             guiado = v;
-            _guiadoPedido = v;
-            _tGuiadoPedido = DateTime.now();
+            if (!f.sabeGuiado) aviso = _avisoVersionVieja;
           });
+          _tOrdenGuiado = DateTime.now();
           _orden('guiado', {'v': v});
         }),
         const SizedBox(width: 6),
