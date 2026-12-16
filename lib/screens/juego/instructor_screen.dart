@@ -39,6 +39,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
   String pista = '18';
   bool guiado = false; // ejercicio guiado: el instructor mueve los aviones
   _Trazo? trazo;
+  bool? _guiadoPedido; // lo último que pedí con el interruptor, hasta que la foto lo confirme
+  DateTime _tGuiadoPedido = DateTime(2000);
   String? codigo;
   bool abriendo = false;
   String estado = 'cerrado';
@@ -851,20 +853,39 @@ class _InstructorScreenState extends State<InstructorScreen> {
 
   // ------------------------------------------------------ ejercicio guiado
 
+  static const _avisoVersionVieja =
+      'El estudiante tiene abierta una versión anterior del simulador, que no conoce el ejercicio guiado. Pídale que recargue la página (Ctrl+F5) y vuelva a entrar con el código.';
+
   Widget _seccionGuiado(FotoClase f) {
+    // Mientras llega la foto que lo confirma (medio segundo), el interruptor
+    // muestra lo que el instructor acaba de pedir.
+    final pedido = _guiadoPedido;
+    final pendiente = pedido != null && pedido != f.guiado && DateTime.now().difference(_tGuiadoPedido).inMilliseconds < 2500;
+    final v = pendiente ? pedido : f.guiado;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const _Titulo('Tipo de ejercicio'),
       Row(children: [
-        Switch(key: const Key('guiadoSwitch'), value: f.guiado, onChanged: (v) {
-          setState(() => trazo = null);
+        Switch(key: const Key('guiadoSwitch'), value: v, onChanged: (v) {
+          if (!f.sabeGuiado) {
+            setState(() => aviso = _avisoVersionVieja);
+            return;
+          }
+          setState(() {
+            trazo = null;
+            guiado = v;
+            _guiadoPedido = v;
+            _tGuiadoPedido = DateTime.now();
+          });
           _orden('guiado', {'v': v});
         }),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(f.guiado ? 'Guiado: usted mueve los aviones' : 'Por voz: los aviones obedecen al estudiante', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          child: Text(v ? 'Guiado: usted mueve los aviones' : 'Por voz: los aviones obedecen al estudiante', style: const TextStyle(color: Colors.white70, fontSize: 13)),
         ),
       ]),
-      if (f.guiado)
+      if (!f.sabeGuiado)
+        const Text(_avisoVersionVieja, key: Key('avisoVersionVieja'), style: TextStyle(color: Color(0xFFFFB74D), fontSize: 12.5))
+      else if (v)
         const Text(
           'Haga clic (o clic derecho) sobre un avión o un sobrevuelo en el mapa, o en los tres puntos de su fila, para moverlo o indicarle qué decir. '
           'En el rodaje guiado marque los puntos con clic y, en el último, clic derecho y «Terminar aquí». Los pilotos no hablan solos.',

@@ -593,4 +593,35 @@ void main() {
     await t.pump();
     expect(find.textContaining('Usted mueve los aviones'), findsOneWidget);
   });
+
+  testWidgets('el interruptor cambia al instante, y avisa si el estudiante tiene una versión vieja', (t) async {
+    t.view.physicalSize = const Size(1400, 2600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final m = MotorTorre(const ConfigTorre(pistaEnUso: '18', semilla: 3, traficoAutomatico: false));
+    final entrada = StreamController<String>();
+    final enviados = <Map<String, dynamic>>[];
+    await t.pumpWidget(MaterialApp(
+      home: InstructorScreen(codigoPrueba: 'ABC23', entradaPrueba: entrada.stream, enviarPrueba: (s) => enviados.add(jsonDecode(s) as Map<String, dynamic>)),
+    ));
+    // Foto de una versión nueva: el interruptor se mueve sin esperar la foto siguiente.
+    entrada.add(jsonEncode(FotoClase.de(m).aJson()));
+    await t.pump(const Duration(milliseconds: 50));
+    await t.tap(find.byKey(const Key('guiadoSwitch')));
+    await t.pump();
+    expect(t.widget<Switch>(find.byKey(const Key('guiadoSwitch'))).value, isTrue);
+    expect(enviados.where((j) => j['c'] == 'guiado'), hasLength(1));
+
+    // Foto de una versión vieja (sin el campo): no manda la orden y lo explica.
+    enviados.clear();
+    final vieja = FotoClase.de(m).aJson()..remove('guiado');
+    entrada.add(jsonEncode(vieja));
+    await t.pump(const Duration(seconds: 3));
+    expect(find.byKey(const Key('avisoVersionVieja')), findsOneWidget);
+    await t.tap(find.byKey(const Key('guiadoSwitch')));
+    await t.pump();
+    expect(enviados.where((j) => j['c'] == 'guiado'), isEmpty);
+    expect(find.textContaining('recargue la página'), findsWidgets);
+    await entrada.close();
+  });
 }

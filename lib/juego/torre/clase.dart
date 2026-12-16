@@ -145,6 +145,9 @@ class FotoClase {
   final List<FilaVfr> vfr;
   final bool vfrAutomatico;
   final bool guiado; // ejercicio guiado: el instructor mueve los aviones
+  /// Falso si la foto viene de una versión vieja del simulador, que no conoce
+  /// el ejercicio guiado (el estudiante no ha recargado la página).
+  final bool sabeGuiado;
   const FotoClase({
     required this.pista,
     required this.hora,
@@ -166,6 +169,7 @@ class FotoClase {
     this.vfr = const [],
     this.vfrAutomatico = false,
     this.guiado = false,
+    this.sabeGuiado = true,
   });
 
   static FotoClase de(MotorTorre m, {bool pausa = false}) => FotoClase(
@@ -275,6 +279,7 @@ class FotoClase {
       vfr: [for (final v in (j['vfr'] as List? ?? const [])) FilaVfr.deJson(v as List)],
       vfrAutomatico: j['vfrAuto'] == true,
       guiado: j['guiado'] == true,
+      sabeGuiado: j.containsKey('guiado'),
       tiras: [
         for (final t in (j['ti'] as List? ?? const []))
           Tira(
