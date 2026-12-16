@@ -26,6 +26,7 @@ import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
 import '../../services/whisper/whisper.dart';
 import 'estudio_screen.dart';
+import 'examen_ingles_screen.dart';
 
 part 'cursores.dart';
 part 'diagnostico_voz.dart';
@@ -961,10 +962,15 @@ class _TorreScreenState extends State<TorreScreen> {
   Widget _menu() {
     return LayoutBuilder(builder: (context, c) {
       final ancha = vistaAncha ?? c.maxWidth >= 900;
-      final titulo = const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Torre MDSD', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
-        Text('Las Américas · MDSD', style: TextStyle(color: Colors.white60, fontSize: 14)),
-      ]);
+      // Mantener pulsado el título abre la sección secreta (pide el código).
+      final titulo = GestureDetector(
+        key: const Key('tituloMenu'),
+        onLongPress: () => abrirSeccionSecreta(context),
+        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Torre MDSD', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
+          Text('Las Américas · MDSD', style: TextStyle(color: Colors.white60, fontSize: 14)),
+        ]),
+      );
       final nombre = ActionChip(
         key: const Key('nombreUsuario'),
         avatar: const Icon(Icons.person_outline, size: 18),
