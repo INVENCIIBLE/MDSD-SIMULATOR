@@ -808,9 +808,16 @@ class _TorreScreenState extends State<TorreScreen> {
       _ejecutarTorre(m, r, oido: oido);
       _guardarAprendizaje();
     } else {
+      if (ops.ultimoFallo.isNotEmpty && ops.ultimoFallo != _falloAvisado) {
+        // Una vez por tipo de fallo: si Haiku no contesta, que se sepa.
+        _falloAvisado = ops.ultimoFallo;
+        _anotar(_Linea('SISTEMA', 'Haiku no pudo revisar la frase (${ops.ultimoFallo}). Sigue con lo que oyó el micrófono.', sistema: true));
+      }
       _ejecutarTorre(m, oido);
     }
   }
+
+  String _falloAvisado = '';
 
   void _ejecutarTorre(MotorTorre m, String t, {String? oido}) {
     final antes = aprendizaje.total + aprendizaje.noEntendidas.length;

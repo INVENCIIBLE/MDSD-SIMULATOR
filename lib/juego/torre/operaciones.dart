@@ -60,6 +60,10 @@ class Operaciones {
   static List<Map<String, String>> avionesPara(MotorTorre m) => [
         for (final id in m.activos)
           {'id': id, 'nombre': indicativoEscrito(id), 'estado': m.descripcionFase(m.avion(id)!)},
+        // Tránsitos VFR: el indicativo se escribe como en la lista
+        // («November 130 Charlie Romeo», «Hotel India 1099»).
+        for (final v in m.vfr)
+          if (!v.fuera && v.fase != FaseVfr.entrando) {'id': v.id, 'nombre': v.nombre, 'estado': m.descripcionVfrDe(v)},
       ];
 
   /// Le pide a Haiku la frase que el controlador quiso decir cuando el

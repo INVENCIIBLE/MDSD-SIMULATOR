@@ -69,7 +69,7 @@ Botón **OPS** junto al campo de texto: se mantiene pulsado para transmitir a Op
 
 ## Intérprete de voz con Haiku
 
-Cuando el analizador local no reconoce el avión o la instrucción de una frase (el micrófono oyó mal), y hay servidor de Operaciones configurado, la transcripción se manda a la ruta `/interpretar` del mismo Worker con los aviones activos, las calles, las posiciones y la pista. Claude Haiku devuelve la frase canónica, que se ejecuta si el analizador ya la entiende; en el registro queda «Se oyó … Interpretado: …». Si Haiku no está seguro, o no hay servidor, todo sigue como antes. La pantalla del micrófono muestra lo oído y lo interpretado. Código: `Operaciones.interpretarVoz` y `MotorTorre.entiende`.
+Cuando el analizador local no reconoce el avión o la instrucción de una frase (el micrófono oyó mal), y hay servidor de Operaciones configurado, la transcripción se manda a la ruta `/interpretar` del mismo Worker con los aviones activos, las calles, las posiciones y la pista. Claude Haiku devuelve la frase canónica, que se ejecuta si el analizador ya la entiende; en el registro queda «Se oyó … Interpretado: …». Si Haiku no está seguro, o no hay servidor, todo sigue como antes. La pantalla del micrófono muestra lo oído y lo interpretado. Código: `Operaciones.interpretarVoz` y `MotorTorre.entiende`. Los tránsitos VFR también van en la lista que recibe Haiku (con su indicativo, «November 130 Charlie Romeo», y su estado), y Haiku conoce su fraseología; con un VFR, oír solo el indicativo ya no basta: si la instrucción no se entiende, se le pregunta a Haiku. Si Haiku no contesta, el registro lo dice una vez con el motivo.
 
 ## Quinta tanda
 
