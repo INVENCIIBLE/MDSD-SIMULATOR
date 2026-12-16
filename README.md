@@ -188,6 +188,15 @@ Como en el sistema de MDPC. En computadora se abren con el botón **FPL** de la 
 
 TAS, EET y RFL son aproximados por tipo y destino (`lib/juego/torre/plan_vuelo.dart`). El simulador no tiene ruta, SID ni equipos, así que esos campos salen vacíos.
 
+## Reconocimiento de voz: navegador o Whisper
+
+En la página web, la tarjeta «Turno libre» deja elegir el reconocedor antes de empezar (se guarda para la próxima vez):
+
+- **Navegador** (por defecto): la Web Speech API del navegador, con el paquete `speech_to_text`. Arranca al instante; funciona mejor en Chrome o Edge de computadora.
+- **Whisper**: el modelo `onnx-community/whisper-base` corriendo en el propio navegador con Transformers.js (`web/whisper.js`, puente en `lib/services/whisper/`). Es gratis; se descarga la primera vez (unos 80 MB) y queda guardado. Usa la tarjeta gráfica (WebGPU) si el navegador la ofrece. Solo funciona con la barra espaciadora o el botón del radio: graba mientras se mantiene y, al soltar, escribe lo que se dijo. Con la barra sola detecta el idioma; con Shift o EN, inglés.
+
+En los dos casos Haiku corrige después lo que no se entiende.
+
 ## Tránsitos VFR que cruzan el aeropuerto
 
 Helicópteros y aeronaves ligeras que cruzan de oeste a este o de este a oeste (`lib/juego/torre/vfr.dart`). Solo con el tráfico automático.
