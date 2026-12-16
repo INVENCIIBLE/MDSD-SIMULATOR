@@ -25,9 +25,20 @@ class InstructorScreen extends StatefulWidget {
   State<InstructorScreen> createState() => _InstructorScreenState();
 }
 
+/// Lo que el instructor está marcando en el mapa: hasta dónde retrocede un
+/// avión, los puntos de su rodaje o hacia dónde va el vector de un VFR.
+class _Trazo {
+  final String id;
+  final String tipo; // 'retroceso', 'rodaje' o 'vector'
+  final List<P> pts = [];
+  _Trazo(this.id, this.tipo);
+}
+
 class _InstructorScreenState extends State<InstructorScreen> {
   // Sala
   String pista = '18';
+  bool guiado = false; // ejercicio guiado: el instructor mueve los aviones
+  _Trazo? trazo;
   String? codigo;
   bool abriendo = false;
   String estado = 'cerrado';
@@ -154,7 +165,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
     if (!invitado && e != antes) _publicarEstado(); // si espera estudiante o ya lo tiene
   }
 
-  void _mandarConfig() => _enviar(jsonEncode({'t': 'config', 'pista': pista}));
+  void _mandarConfig() => _enviar(jsonEncode({'t': 'config', 'pista': pista, 'guiado': guiado}));
 
   void _orden(String c, [Map<String, dynamic> datos = const {}]) {
     if (!_enviar(jsonEncode(ordenInstructor(c, datos)))) {
@@ -235,7 +246,10 @@ class _InstructorScreenState extends State<InstructorScreen> {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
-        child: ListView(padding: const EdgeInsets.all(20), shrinkWrap: true, children: [
+        // Columna (no lista perezosa): todo queda construido aunque no quepa.
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.arrow_back, color: Colors.white)),
             const Text('Instructor', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
@@ -243,6 +257,27 @@ class _InstructorScreenState extends State<InstructorScreen> {
           const SizedBox(height: 14),
           const _Titulo('Pista en uso'),
           Wrap(children: [chip('Pista 18', '18'), chip('Pista 36', '36')]),
+          const SizedBox(height: 18),
+          const _Titulo('Tipo de ejercicio'),
+          SegmentedButton<bool>(
+            key: const Key('tipoEjercicio'),
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, icon: Icon(Icons.mic, size: 18), label: Text('Por voz')),
+              ButtonSegment(value: true, icon: Icon(Icons.touch_app, size: 18), label: Text('Guiado por el instructor')),
+            ],
+            selected: {guiado},
+            onSelectionChanged: (s) => setState(() => guiado = s.first),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              guiado
+                  ? 'Usted mueve los aviones con el ratón (retroceso, rodaje, llegadas y sobrevuelos) y decide qué dicen. Los pilotos no hablan solos.'
+                  : 'Los aviones obedecen lo que el estudiante dice por el micrófono y los pilotos contestan solos.',
+              style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+            ),
+          ),
           const SizedBox(height: 18),
           const _Titulo('Sala'),
           SegmentedButton<bool>(
@@ -283,7 +318,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
               child: Text('La clase solo funciona en la página web (Chrome o Edge).', style: TextStyle(color: Colors.orangeAccent)),
             ),
           if (aviso.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(aviso, style: const TextStyle(color: Colors.orangeAccent))),
-        ]),
+          ]),
+        ),
       ),
     );
   }
@@ -451,7 +487,9 @@ class _InstructorScreenState extends State<InstructorScreen> {
     final f = foto;
     return Container(
       color: const Color(0xFF101E24),
-      child: ListView(padding: const EdgeInsets.fromLTRB(12, 10, 12, 16), children: [
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (aviso.isNotEmpty)
           Container(
             margin: const EdgeInsets.only(bottom: 8),
@@ -469,6 +507,8 @@ class _InstructorScreenState extends State<InstructorScreen> {
         else if (f == null)
           const Text('Cuando el estudiante entre, aquí maneja el ejercicio.', style: TextStyle(color: Colors.white54))
         else ...[
+          _seccionGuiado(f),
+          const SizedBox(height: 14),
           _seccionLlegada(f),
           const SizedBox(height: 14),
           _seccionLlegadas(f),
@@ -484,13 +524,17 @@ class _InstructorScreenState extends State<InstructorScreen> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: () => _orden('reiniciar', {'pista': pista}),
+              onPressed: () {
+                setState(() => trazo = null);
+                _orden('reiniciar', {'pista': pista, 'guiado': f.guiado});
+              },
               icon: const Icon(Icons.restart_alt, size: 18),
               label: const Text('Reiniciar el turno del estudiante'),
             ),
           ),
         ],
-      ]),
+        ]),
+      ),
     );
   }
 
@@ -608,8 +652,14 @@ class _InstructorScreenState extends State<InstructorScreen> {
         ),
       ]),
       for (final v in f.vfr)
-        Text('${v.id} ${v.tipo} · ${(v.altitud / 100).round().toString().padLeft(3, '0')} · desde el ${v.desdeOeste ? 'oeste' : 'este'}',
-            style: const TextStyle(color: Color(0xFFF8BBD0), fontSize: 13)),
+        Row(children: [
+          Expanded(
+            child: Text(
+                '${v.id} ${v.tipo} · ${(v.altitud / 100).round().toString().padLeft(3, '0')} · desde el ${v.desdeOeste ? 'oeste' : 'este'}${v.espera ? ' · en espera visual' : (v.vector.isNotEmpty ? ' · con vector' : '')}',
+                style: const TextStyle(color: Color(0xFFF8BBD0), fontSize: 13)),
+          ),
+          if (f.guiado) _botonMenu(v.id),
+        ]),
     ]);
   }
 
@@ -643,6 +693,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
             style: const TextStyle(fontSize: 12.5),
           ),
         ),
+        if (f.guiado) _botonMenu(a.id),
         const SizedBox(width: 6),
         SizedBox(
           width: 120,
@@ -683,7 +734,10 @@ class _InstructorScreenState extends State<InstructorScreen> {
       if (pidiendo.isNotEmpty) ...[
         const SizedBox(height: 6),
         for (final a in pidiendo)
-          Text('${a.id}  ${a.estado}', style: const TextStyle(color: Colors.white60, fontSize: 12.5)),
+          Row(children: [
+            Expanded(child: Text('${a.id}  ${a.estado}', style: const TextStyle(color: Colors.white60, fontSize: 12.5))),
+            if (f.guiado) _botonMenu(a.id),
+          ]),
       ],
     ]);
   }
@@ -795,6 +849,353 @@ class _InstructorScreenState extends State<InstructorScreen> {
     ]);
   }
 
+  // ------------------------------------------------------ ejercicio guiado
+
+  Widget _seccionGuiado(FotoClase f) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const _Titulo('Tipo de ejercicio'),
+      Row(children: [
+        Switch(key: const Key('guiadoSwitch'), value: f.guiado, onChanged: (v) {
+          setState(() => trazo = null);
+          _orden('guiado', {'v': v});
+        }),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(f.guiado ? 'Guiado: usted mueve los aviones' : 'Por voz: los aviones obedecen al estudiante', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+        ),
+      ]),
+      if (f.guiado)
+        const Text(
+          'Haga clic (o clic derecho) sobre un avión o un sobrevuelo en el mapa, o en los tres puntos de su fila, para moverlo o indicarle qué decir. '
+          'En el rodaje guiado marque los puntos con clic y, en el último, clic derecho y «Terminar aquí». Los pilotos no hablan solos.',
+          style: TextStyle(color: Colors.white38, fontSize: 12),
+        ),
+    ]);
+  }
+
+  /// Botón de tres puntos que abre el menú de un avión o de un VFR.
+  Widget _botonMenu(String id) => GestureDetector(
+        key: Key('menu-$id'),
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) => _menuDe(id, d.globalPosition),
+        child: const Padding(padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2), child: Icon(Icons.more_vert, size: 18, color: Colors.white70)),
+      );
+
+  /// Avión o VFR pintado cerca de ese punto del mapa.
+  String? _avionEn(Offset local, Size tam, double k, double gt) {
+    final m = espejo;
+    if (m == null) return null;
+    String? mejor;
+    var d = 24.0;
+    for (final a in m.aviones) {
+      final x = (_aPantalla(a.pos, tam, k, gt, centro) - local).distance;
+      if (x < d) {
+        d = x;
+        mejor = a.id;
+      }
+    }
+    etiquetas.vfr.forEach((id, o) {
+      final x = (o - local).distance;
+      if (x < d) {
+        d = x;
+        mejor = id;
+      }
+    });
+    if (mejor != null) return mejor;
+    final e = etiquetas.enPunto(local);
+    return e != null && m.avion(e) != null ? e : null;
+  }
+
+  void _toqueMapa(Offset local, Offset global, Size tam, double k, double gt, bool secundario) {
+    final f = foto, m = espejo;
+    if (f == null || m == null || lapiz.activo) return;
+    final p = _aMundo(local, tam, k, gt, centro);
+    final t = trazo;
+    if (t != null) {
+      if (!secundario) {
+        _puntoTrazo(t, p);
+      } else if (t.tipo == 'rodaje') {
+        _menuTrazo(t, p, global);
+      } else {
+        setState(() => trazo = null);
+      }
+      return;
+    }
+    final id = _avionEn(local, tam, k, gt);
+    if (id == null) return;
+    setState(() => seleccionado = id);
+    if (f.guiado) _menuDe(id, global);
+  }
+
+  /// Un clic mientras se marca: el punto del retroceso o del vector (y se
+  /// manda), o un punto más del rodaje.
+  void _puntoTrazo(_Trazo t, P p) {
+    if (t.tipo == 'vector') {
+      _orden('vfrVector', {'id': t.id, 'x': p.x.round(), 'y': p.y.round()});
+      setState(() => trazo = null);
+      return;
+    }
+    if (!(espejo?.enPavimento(p) ?? true)) {
+      setState(() => aviso = 'Ese punto está fuera de la rampa, la pista y las calles de rodaje.');
+      return;
+    }
+    if (t.tipo == 'retroceso') {
+      _orden('gRetroceso', {'id': t.id, 'modo': 'G', 'x': p.x.round(), 'y': p.y.round()});
+      setState(() => trazo = null);
+      return;
+    }
+    setState(() {
+      aviso = '';
+      t.pts.add(p);
+    });
+  }
+
+  /// Termina el rodaje guiado en el último punto marcado (o también en [aqui]).
+  void _terminarTrazo(_Trazo t, [P? aqui]) {
+    if (aqui != null && (t.pts.isEmpty || t.pts.last.dist(aqui) > 20)) {
+      if (!(espejo?.enPavimento(aqui) ?? true)) {
+        setState(() => aviso = 'Ese punto está fuera de la rampa, la pista y las calles de rodaje.');
+        return;
+      }
+      t.pts.add(aqui);
+    }
+    if (t.pts.isEmpty) {
+      setState(() => aviso = 'Marque al menos un punto.');
+      return;
+    }
+    _orden('gRodar', {
+      'id': t.id,
+      'modo': 'G',
+      'pts': [for (final q in t.pts) ...[q.x.round(), q.y.round()]],
+    });
+    setState(() => trazo = null);
+  }
+
+  Future<void> _menuTrazo(_Trazo t, P p, Offset global) async {
+    final r = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(global.dx, global.dy, global.dx, global.dy),
+      items: [
+        const PopupMenuItem(value: 'fin', child: Text('Terminar aquí')),
+        if (t.pts.isNotEmpty) const PopupMenuItem(value: 'deshacer', child: Text('Quitar el último punto')),
+        const PopupMenuItem(value: 'cancelar', child: Text('Cancelar el rodaje guiado')),
+      ],
+    );
+    if (!mounted || trazo != t) return;
+    switch (r) {
+      case 'fin':
+        _terminarTrazo(t, p);
+      case 'deshacer':
+        setState(() => t.pts.removeLast());
+      case 'cancelar':
+        setState(() => trazo = null);
+    }
+  }
+
+  Widget _barraTrazo(_Trazo t) {
+    final texto = switch (t.tipo) {
+      'retroceso' => 'Retroceso guiado de ${t.id}: haga clic donde debe terminar el retroceso.',
+      'vector' => 'Vector de ${t.id}: haga clic hacia donde se dirige.',
+      _ => 'Rodaje guiado de ${t.id}: ${t.pts.length} ${t.pts.length == 1 ? 'punto' : 'puntos'}. Clic para marcar; en el último, clic derecho y «Terminar aquí».',
+    };
+    return Material(
+      color: const Color(0xEE1B5E20),
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 2, 4, 2),
+        child: Row(children: [
+          Expanded(child: Text(texto, key: const Key('textoTrazo'), style: const TextStyle(color: Colors.white, fontSize: 13))),
+          if (t.tipo == 'rodaje' && t.pts.isNotEmpty) ...[
+            TextButton(key: const Key('trazoDeshacer'), onPressed: () => setState(() => t.pts.removeLast()), child: const Text('Quitar último')),
+            TextButton(key: const Key('trazoTerminar'), onPressed: () => _terminarTrazo(t), child: const Text('Terminar')),
+          ],
+          TextButton(key: const Key('trazoCancelar'), onPressed: () => setState(() => trazo = null), child: const Text('Cancelar')),
+        ]),
+      ),
+    );
+  }
+
+  /// Lo que el instructor puede hacer con ese avión ahora: (texto, acción).
+  List<(String, VoidCallback)> _accionesAvion(FotoClase f, FilaAvion a) {
+    final id = a.id;
+    final r = <(String, VoidCallback)>[];
+    void pon(String t, VoidCallback f) => r.add((t, f));
+    void marcar(String tipo) => setState(() {
+          aviso = '';
+          trazo = _Trazo(id, tipo);
+        });
+    final guiado = ('Rodaje guiado: marcar los puntos en el mapa', () => marcar('rodaje'));
+    final parar = a.mantiene ? ('Continuar', () => _orden('gAccion', {'id': id, 'a': 'continuar'})) : ('Detenerlo', () => _orden('gAccion', {'id': id, 'a': 'detener'}));
+    final despegar = ('Autorizado a despegar', () => _orden('gAccion', {'id': id, 'a': 'despegar'}));
+    final pos = posicionEscrita(a.puesto);
+    switch (a.fase) {
+      case Fase.estacionado:
+        pon('Que llame para salir', () => _orden('salida', {'id': id}));
+      case Fase.enPuesto:
+        pon('Retroceso tradicional', () => _orden('gRetroceso', {'id': id, 'modo': 'T'}));
+        pon('Retroceso tradicional, cara norte', () => _orden('gRetroceso', {'id': id, 'modo': 'T', 'cara': 'N'}));
+        pon('Retroceso tradicional, cara sur', () => _orden('gRetroceso', {'id': id, 'modo': 'T', 'cara': 'S'}));
+        pon('Retroceso guiado: marcar hasta dónde', () => marcar('retroceso'));
+      case Fase.retrocediendo:
+        r.add(parar);
+      case Fase.listoRodar:
+      case Fase.rodandoSalida:
+      case Fase.puntoEspera:
+        final defecto = f.pista == '36' ? 'D' : 'A';
+        for (final e in [defecto, ...['A', 'C', 'D'].where((x) => x != defecto)]) {
+          pon('Rodaje normal al punto de espera ${calleHablada(e)}', () => _orden('gRodar', {'id': id, 'modo': 'T', 'espera': e}));
+        }
+        r.add(guiado);
+        if (a.fase != Fase.listoRodar) {
+          pon('Rodar a posición y mantener (line up and wait)', () => _orden('gAccion', {'id': id, 'a': 'alinear'}));
+          r.add(despegar);
+        }
+        if (a.fase == Fase.rodandoSalida) r.add(parar);
+      case Fase.alineando:
+        r.add(despegar);
+      case Fase.alineado:
+        r.add(despegar);
+        r.add(guiado);
+      case Fase.enFinal:
+      case Fase.enPista:
+        void llegada(String texto, String giro, String via, bool directo) =>
+            pon(texto, () => _orden('gLlegada', {'id': id, 'giro': giro, 'via': via, 'directo': directo}));
+        if (f.pista == '36') {
+          for (final v in const ['C', 'D', 'A']) {
+            llegada('Abandonar por ${calleHablada(v)} y detenerse', 'F', v, false);
+            llegada('Abandonar por ${calleHablada(v)}, directo a la posición $pos', 'F', v, true);
+          }
+        } else {
+          llegada('Giro de 180 en F, abandonar por delta', 'F', 'D', false);
+          llegada('Giro de 180 en F, directo a la posición $pos', 'F', 'D', true);
+          llegada('Giro de 180 al final de pista, abandonar por delta', 'FIN', 'D', false);
+          llegada('Giro de 180 al final de pista, directo a la posición $pos', 'FIN', 'D', true);
+        }
+        if (a.fase == Fase.enFinal) pon('Ida al aire', () => _orden('gAccion', {'id': id, 'a': 'idaAlAire'}));
+        if (a.fase == Fase.enPista) r.add(guiado);
+      case Fase.librando:
+        r.add(guiado);
+      case Fase.pistaLibre:
+      case Fase.rodandoLlegada:
+        pon('Rodaje normal a la posición $pos', () => _orden('gRodar', {'id': id, 'modo': 'T'}));
+        r.add(guiado);
+        if (a.fase == Fase.rodandoLlegada) r.add(parar);
+      case Fase.frustrada:
+      case Fase.despegando:
+      case Fase.enVuelo:
+        break;
+    }
+    pon('Que diga…', () => _dialogoDecir(id));
+    return r;
+  }
+
+  List<(String, VoidCallback)> _accionesVfr(FilaVfr v) => [
+        (
+          'Vector: marcar hacia dónde se dirige',
+          () => setState(() {
+                aviso = '';
+                trazo = _Trazo(v.id, 'vector');
+              })
+        ),
+        v.espera ? ('Continuar (termina la espera visual)', () => _orden('vfrEspera', {'id': v.id, 'v': false})) : ('Espera visual aquí', () => _orden('vfrEspera', {'id': v.id})),
+        ('Llama a la torre (en español)', () => _orden('decir', {'id': v.id, 'clave': 'llamada', 'en': false})),
+        ('Llama a la torre (en inglés)', () => _orden('decir', {'id': v.id, 'clave': 'llamada', 'en': true})),
+        ('Que diga otra cosa…', () => _dialogoDecir(v.id)),
+        ('Quitarlo', () => _orden('vfrQuitar', {'id': v.id})),
+      ];
+
+  /// Menú de un avión o de un VFR en ese punto de la pantalla.
+  Future<void> _menuDe(String id, Offset global) async {
+    final f = foto;
+    if (f == null || invitado) return;
+    final a = f.aviones.where((x) => x.id == id).toList();
+    final v = f.vfr.where((x) => x.id == id).toList();
+    if (a.isEmpty && v.isEmpty) return;
+    final acciones = a.isNotEmpty ? _accionesAvion(f, a.first) : _accionesVfr(v.first);
+    final r = await showMenu<int>(
+      context: context,
+      position: RelativeRect.fromLTRB(global.dx, global.dy, global.dx, global.dy),
+      items: [
+        PopupMenuItem<int>(
+          enabled: false,
+          height: 30,
+          child: Text(a.isNotEmpty ? '${a.first.id} · ${a.first.estado}' : '${v.first.id} ${v.first.tipo}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+        ),
+        for (final (i, x) in acciones.indexed) PopupMenuItem<int>(value: i, height: 36, child: Text(x.$1, style: const TextStyle(fontSize: 13.5))),
+      ],
+    );
+    if (r != null && mounted) acciones[r].$2();
+  }
+
+  /// «Que diga…»: frases según lo que hace el avión (o el VFR), o texto
+  /// libre, en español o en inglés.
+  Future<void> _dialogoDecir(String id) async {
+    final m = espejo, f = foto;
+    if (m == null || f == null) return;
+    final a = m.avion(id);
+    final v = a == null ? m.transitoVfr(id) : null;
+    if (a == null && v == null) return;
+    final frases = a != null ? m.frasesAvion(a) : m.frasesVfr(v!);
+    var en = a != null ? a.aerolinea.ingles : v!.ingles;
+    final libre = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, cambiar) {
+        void decir({String? clave, String? texto}) {
+          _orden('decir', {'id': id, 'clave': ?clave, 'texto': ?texto, 'en': en});
+          Navigator.of(ctx).pop();
+        }
+
+        return AlertDialog(
+          title: Text('¿Qué dice $id?'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SegmentedButton<bool>(
+                  key: const Key('idiomaDecir'),
+                  showSelectedIcon: false,
+                  segments: const [ButtonSegment(value: false, label: Text('Español')), ButtonSegment(value: true, label: Text('Inglés'))],
+                  selected: {en},
+                  onSelectionChanged: (s) => cambiar(() => en = s.first),
+                ),
+                const SizedBox(height: 8),
+                for (final fr in frases)
+                  ListTile(
+                    key: Key('frase-${fr.clave}'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(fr.titulo),
+                    subtitle: Text(en ? fr.en : fr.es, style: const TextStyle(fontSize: 12)),
+                    onTap: () => decir(clave: fr.clave),
+                  ),
+                const SizedBox(height: 6),
+                TextField(
+                  key: const Key('fraseLibre'),
+                  controller: libre,
+                  decoration: const InputDecoration(labelText: 'O escriba lo que dice', isDense: true),
+                  onSubmitted: (t) {
+                    if (t.trim().isNotEmpty) decir(texto: t.trim());
+                  },
+                ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
+            FilledButton(
+              key: const Key('decirLibre'),
+              onPressed: () {
+                if (libre.text.trim().isNotEmpty) decir(texto: libre.text.trim());
+              },
+              child: const Text('Decir lo escrito'),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
   // ----------------------------------------------------------------- mapa
 
   Widget _mapa(MotorTorre m) {
@@ -812,6 +1213,11 @@ class _InstructorScreenState extends State<InstructorScreen> {
               }
             },
             child: GestureDetector(
+              // Ejercicio guiado: clic sobre un avión para moverlo, clic en el
+              // mapa para marcar puntos y clic derecho para terminar.
+              onTapUp: invitado ? null : (d) => _toqueMapa(d.localPosition, d.globalPosition, tam, base * zoom, giro + giroBase, false),
+              onSecondaryTapUp: invitado ? null : (d) => _toqueMapa(d.localPosition, d.globalPosition, tam, base * zoom, giro + giroBase, true),
+              onLongPressStart: invitado ? null : (d) => _toqueMapa(d.localPosition, d.globalPosition, tam, base * zoom, giro + giroBase, true),
               onScaleStart: (d) {
                 _zoomIni = zoom;
                 _giroIni = giro;
@@ -849,10 +1255,11 @@ class _InstructorScreenState extends State<InstructorScreen> {
                 });
               },
               child: MouseRegion(
-                cursor: lapiz.activo ? SystemMouseCursors.precise : MouseCursor.defer,
+                cursor: lapiz.activo || trazo != null ? SystemMouseCursors.precise : MouseCursor.defer,
                 child: CustomPaint(
                   key: const Key('mapaInstructor'),
-                  painter: _MapaPainter(m, base * zoom, giro + giroBase, centro, seleccionado, etiquetas),
+                  painter: _MapaPainter(m, base * zoom, giro + giroBase, centro, seleccionado, etiquetas,
+                      verGuias: !invitado && (foto?.guiado ?? false), trazo: trazo?.pts ?? const [], trazoDe: trazo?.id),
                   size: tam,
                 ),
               ),
@@ -889,6 +1296,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
               ),
           ]),
         ),
+        if (trazo != null) Positioned(left: 8, right: 8, top: 8, child: _barraTrazo(trazo!)),
         if (foto?.pausa ?? false)
           const Positioned(
             left: 8,

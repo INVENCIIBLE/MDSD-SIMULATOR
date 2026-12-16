@@ -10,6 +10,7 @@ import 'fraseologia.dart';
 import 'mdsd_datos.dart';
 
 part 'vfr.dart';
+part 'guiado.dart';
 
 // ---------------------------------------------------------------------------
 // Geometría y grafo
@@ -306,6 +307,13 @@ class Avion {
   bool fueraRampa = false; // al librar sigue hasta antes de la rampa y mantiene
   String? sigueA; // «siga tránsito…»: no arranca hasta que ese tránsito ruede
 
+  // Ejercicio guiado por el instructor (ver guiado.dart)
+  List<P> guia = []; // puntos que le faltan por recorrer, en línea recta
+  bool guiaReversa = false; // los recorre de cola (retroceso)
+  String guiaFin = ''; // qué pasa al terminar: 'retroceso', 'rodaje' o 'empalme'
+  bool libre = false; // está fuera de los nodos del grafo (lo dejó ahí una guía)
+  bool giroFinal = false; // tras aterrizar hace el 180 al final de la pista, no en F
+
   // Vuelo
   double tFase = 0;
   bool transferido = false;
@@ -447,6 +455,9 @@ class ConfigTorre {
   final double duracionCruceVfr;
   /// Segundos de descanso antes de que vuelva a salir un VFR que completó su ciclo.
   final double descansoVfr;
+  /// Ejercicio guiado: el instructor mueve los aviones a mano y los pilotos
+  /// no hablan solos (ver guiado.dart).
+  final bool guiado;
   const ConfigTorre({
     this.dificultad = Dificultad.facil,
     this.pistaEnUso = '18',
@@ -459,6 +470,7 @@ class ConfigTorre {
     this.transitosVfr = true,
     this.duracionCruceVfr = 600,
     this.descansoVfr = 300,
+    this.guiado = false,
   });
 }
 
@@ -544,6 +556,12 @@ class MotorTorre {
     return rama != null && r != null && r.ramas.contains(rama) ? r : null;
   }
   bool _ingles = false; // la orden en curso se dijo en inglés
+
+  /// Ejercicio guiado por el instructor: él mueve los aviones (retroceso,
+  /// rodaje, llegadas, VFR) y los pilotos solo hablan cuando él lo indica.
+  /// Lo que dice el estudiante se anota en el registro y nada más.
+  late bool guiado = config.guiado;
+  String _callado = ''; // lo último que un piloto habría dicho (ejercicio guiado)
 
   double _etaLlegada = 5 + distEntrada / 68; // cuándo toca el umbral la próxima llegada
   double _tSalida = 25;
@@ -750,6 +768,10 @@ class MotorTorre {
 
   /// Habla el piloto en el idioma de su aerolínea: [en] si opera en inglés.
   void _piloto(Avion a, String texto, [String? hablado, String? en, bool colacion = false]) {
+    if (guiado) {
+      _callado = texto; // en el ejercicio guiado solo habla si el instructor lo indica
+      return;
+    }
     final ingles = config.idiomaPorAerolinea ? hablaIngles(a) : colacion && _ingles;
     if (ingles && en != null) {
       _cola.add(Transmision(quien: a.id, texto: en, hablado: habladoIngles(en), t: tiempo, ingles: true));
@@ -812,6 +834,7 @@ class MotorTorre {
   }
 
   bool _sobrePista(Avion b) {
+    if (b.libre && _enTierraFuera.contains(b.fase)) return _sobrePistaGeom(b.pos);
     switch (b.fase) {
       case Fase.enPista:
       case Fase.alineado:
@@ -1287,6 +1310,7 @@ class MotorTorre {
       if (a.giroRampa <= 0) _finGiroRampa(a);
       return;
     }
+    if (_moverGuia(a, dt)) return;
     switch (a.fase) {
       case Fase.enFinal:
         if (a.distFinal > distEntrada) {
@@ -1318,11 +1342,13 @@ class MotorTorre {
         }
         if (!a.revisado900 && a.distFinal < distFrustrada) {
           a.revisado900 = true;
-          if (!a.autAterrizar) {
+          if (guiado) {
+            // El instructor decide: si no ordena la ida al aire, aterriza.
+          } else if (!a.autAterrizar) {
             _frustrar(a, 'no autorizó a ${_ind(a)} a aterrizar a tiempo', sinAutorizacion: true);
             return;
           }
-          if (pistaOcupada(a)) {
+          if (!guiado && pistaOcupada(a)) {
             _frustrar(a, 'pista ocupada con ${_ind(a)} en final corto');
             return;
           }
@@ -1371,7 +1397,9 @@ class MotorTorre {
             if (p.giroEn != null) {
               final sal = p.salida(a.giroVia ?? p.salidaDefecto) ?? p.salidas.last;
               a.salida = sal;
-              final r = grafo.ruta(p.giroEn!, sal.rutaLibrar.first, permitirPista: true) ?? [p.giroEn!, sal.rutaLibrar.first];
+              final desde = a.giroFinal ? p.nodoFinal : p.giroEn!;
+              a.giroFinal = false;
+              final r = grafo.ruta(desde, sal.rutaLibrar.first, permitirPista: true) ?? [desde, sal.rutaLibrar.first];
               a.ruta = [...r, ...sal.rutaLibrar.skip(1)];
             } else {
               final ultima = p.salidas.last;
@@ -1383,6 +1411,33 @@ class MotorTorre {
             a.autPista = true;
             _fase(a, Fase.librando);
           }
+          break;
+        }
+        if (p.giroEn != null && a.salida == null && a.giroFinal) {
+          // Ejercicio guiado: sigue hasta el final de la pista y gira allí.
+          if (a.sPista >= p.largo - 0.5) {
+            a.vel = 0;
+            a.sPista = p.largo;
+            a.pos = grafo.nodos[p.nodoFinal]!;
+            a.giro = 12;
+            a.rumboGiro = a.rumbo;
+            a.giroVia ??= p.salidaDefecto;
+            break;
+          }
+          final vRod = a.expedite ? velExpedito : velBacktrack;
+          if (a.sPista > sToque) {
+            if (a.vel > vRod) {
+              final queda = max(1.0, p.sOrdenGiro + 90 - a.sPista);
+              final dec = (a.vel * a.vel - vRod * vRod) / (2 * queda);
+              a.vel = max(vRod, a.vel - dec * dt);
+            } else {
+              a.vel = vRod;
+            }
+            a.vel = min(a.vel, max(3.0, (p.largo - a.sPista) * 0.5));
+          }
+          a.sPista = min(p.largo, a.sPista + a.vel * dt);
+          a.pos = p.punto(a.sPista);
+          a.rumbo = p.angulo;
           break;
         }
         if (p.giroEn != null && a.salida == null) {
@@ -1598,7 +1653,9 @@ class MotorTorre {
         a.sPista += a.vel * dt;
         a.pos = p.punto(a.sPista);
         a.altitud = min(5000, a.altitud + 35 * dt);
-        if (!a.transferido && a.tFase > 50) {
+        if (guiado && a.tFase > 25) {
+          a.fuera = true; // sin penalizar: aquí nadie lo transfiere por voz
+        } else if (!a.transferido && a.tFase > 50) {
           puntos -= 25;
           ultimoError = 'No transfirió a tiempo a ${_ind(a)} (−25)';
           tUltimoError = tiempo;
@@ -2500,6 +2557,7 @@ class MotorTorre {
   /// luego no valga en la fase del avión). Si no, vale la pena pedir ayuda
   /// al intérprete.
   bool entiende(String texto) {
+    if (guiado) return true; // nada que corregir: el instructor mueve los aviones
     final o = interpretar(texto, activos);
     final nv = vfrNombrado(texto, vfr.where((v) => !v.fuera));
     if (nv != null && (nv.$2 <= 2 || o.indicativo == null)) return _vfrEntiende(nv.$1, texto);
@@ -2510,6 +2568,7 @@ class MotorTorre {
   /// Pausa (s) tras la cual una frase ya completa se ejecuta sola, o null si
   /// todavía no es una orden válida.
   double? pausaParaCortar(String texto) {
+    if (guiado) return null;
     final o = interpretar(texto, activos);
     final a = _destinatario(o);
     if (a == null) return null;
@@ -2546,6 +2605,12 @@ class MotorTorre {
     _qnhColacionado = false;
     _ultimaOrden = null;
     _ultimaAccion = null;
+    if (guiado) {
+      // Ejercicio guiado: lo dicho queda en el registro; el instructor lo oye
+      // y mueve los aviones.
+      _cola.add(Transmision(quien: 'TORRE', texto: texto, controlador: true, t: tiempo));
+      return true;
+    }
     final ok = _ejecutar(texto, idiomaDe(oido ?? texto));
     final o = _ultimaOrden;
     if (ok) {
@@ -2593,7 +2658,12 @@ class MotorTorre {
       _alerta('No se identificó el indicativo. Diga la aerolínea y el número de vuelo.');
       return false;
     }
-    if (_informacionVfr(a, texto, idioma)) return true;
+    return _cumplir(a, o, texto, idioma);
+  }
+
+  /// Cumple la orden [o] ya dirigida al avión [a].
+  bool _cumplir(Avion a, Orden o, String texto, String? idioma) {
+    if (texto.isNotEmpty && _informacionVfr(a, texto, idioma)) return true;
     final acc = deducir(a, o);
     if (acc == Accion.ninguna && o.recibido) {
       _negada = true; // «Avianca 119, recibido»: acusa recibo y nada más
@@ -3273,6 +3343,7 @@ class MotorTorre {
     }
 
     final det = a.vel == 0 && a.mantener ? ' (mantiene)' : (a.vel == 0 ? ' (detenido)' : '');
+    if (a.guia.isNotEmpty && a.guiaFin != 'empalme') return '${a.guiaReversa ? 'Retroceso guiado' : 'Rodaje guiado'}$det';
     switch (a.fase) {
       case Fase.enFinal:
         if (a.distFinal > distEntrada) return 'Aproximando, ${(a.distFinal / nm).toStringAsFixed(0)} NM';
@@ -3281,6 +3352,7 @@ class MotorTorre {
         return 'Ida al aire';
       case Fase.enPista:
         if (a.giro > 0) return 'Giro de 180° en pista';
+        if (a.giroFinal && a.salida == null) return 'En pista, al final para giro de 180';
         if (_esperaGiroPista(a) && a.vel == 0) return 'En pista frente a F, espera instrucción';
         if (_esperaGiroPista(a) && a.sPista >= a.pista.sOrdenGiro) return a.giroVia == null ? 'En pista, pasó D: ordene giro de 180' : 'En pista hacia F para giro de 180';
         return 'En pista, aterrizando';

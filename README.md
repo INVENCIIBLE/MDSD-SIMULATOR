@@ -94,6 +94,22 @@ Cuando el analizador local no reconoce el avión o la instrucción de una frase 
 - Conexión: `web/sala.js` con PeerJS (`web/peerjs.min.js`, MIT). Señalización por el servidor público gratuito de PeerJS y, si las redes no se ven, sus servidores TURN públicos. No usa el Worker. Para probar en local: `?peerhost=127.0.0.1:9000` con un servidor `peer` propio.
 - Código: `lib/juego/torre/clase.dart` (foto y órdenes), `lib/screens/juego/instructor_screen.dart` (panel), `lib/services/sala/` (puente con JS).
 
+## Ejercicio guiado por el instructor
+
+Un tipo de ejercicio dentro de la clase con instructor (instructor, estudiante y, si quieren, invitados): **el instructor mueve los aviones a mano** mientras el estudiante controla por la voz del chat. Se escoge al abrir la sala («Tipo de ejercicio»: *Por voz* o *Guiado por el instructor*) y se puede cambiar en cualquier momento con el interruptor de arriba del panel.
+
+- **Cómo se usa:** clic (o clic derecho; en pantalla táctil, dejar el dedo) sobre un avión o un sobrevuelo en el mapa del instructor, o los tres puntos de su fila en el panel. Sale un menú con lo que ese avión puede hacer ahora.
+- **Retroceso:** *tradicional* (el de siempre; también «cara norte» o «cara sur») o *guiado*: se marca un punto en el mapa y el avión retrocede de cola, en línea recta, hasta ese punto.
+- **Rodaje de las salidas:** *normal al punto de espera* (alfa con la pista 18, delta con la 36; también se ofrecen los otros) o *guiado*: se marcan varios puntos con clic y el avión rueda de punto en punto. En el último, clic derecho y **«Terminar aquí»** (o el botón «Terminar» de la barra verde). Los puntos solo valen sobre la rampa, la pista y las calles de rodaje; fuera de ahí el clic se rechaza.
+- **Line up and wait y despegue:** como siempre (mismo movimiento, misma barra de parada, misma falta si la pista está ocupada), pero los dispara el instructor desde el menú.
+- **Llegadas:** aterrizan solas (la ida al aire la ordena el instructor). Pista 18: «giro de 180 en F» o «giro de 180 al final de pista», y «abandonar por delta» (se detiene con la pista libre) o «directo a la posición». Pista 36: abandonar por charlie, delta o alfa, y detenerse o seguir directo a la posición. Después, rodaje normal a la posición o guiado; si el rodaje guiado termina sobre una posición libre, el avión queda estacionado ahí.
+- **Los aviones no hablan solos.** «Que diga…» abre una lista de frases según lo que hace el avión (pide retroceso, listos para rodar, en final, pista libre, afirmativo…) o un cuadro para escribir cualquier cosa, y se escoge **español o inglés**. Lo que el estudiante dice con la barra queda escrito en la frecuencia, pero no mueve los aviones ni da puntos o faltas.
+- **Sobrevuelos (tránsitos VFR):** «Vector» (se marca un punto y vuela hacia allá; al pasarlo sigue con ese rumbo), «Espera visual aquí» / «Continuar», «Llama a la torre» en español o en inglés, «Que diga otra cosa…» y «Quitarlo». Mientras el instructor no los toque, entran callados y esperan a 4 millas.
+- En el mapa del instructor se ven en amarillo la guía de cada avión, en rosa el vector de cada VFR y en verde los puntos que se están marcando. El estudiante y los invitados no los ven.
+- El avión que queda fuera de las líneas del grafo (tras una guía) se incorpora solo, en línea recta, cuando luego se le da un rodaje normal.
+- Los choques cuentan igual que por voz: si el instructor cruza dos aviones, se acaba el turno.
+- Código: `lib/juego/torre/guiado.dart` (motor), órdenes `guiado`, `gRetroceso`, `gRodar`, `gLlegada`, `gAccion`, `decir`, `vfrVector`, `vfrEspera` y `vfrQuitar` en `clase.dart`, y la sección «ejercicio guiado» de `instructor_screen.dart`. Pruebas en `test/guiado_test.dart`.
+
 ## Sexta tanda: siga tránsito y pista 36 con barra de parada
 
 - **Siga tránsito**: «JetBlue 1164, siga tránsito en frente», «…siga tránsito retrocedido desde P-16 a punto de espera alfa pista 18» o «…siga tránsito en frente al punto de espera alfa pista 18 como número 2 para la salida». El avión no arranca hasta que el otro ruede y luego va detrás (`Clave.siga`, `Orden.sigueDesde`, `Orden.numeroSalida`, `Avion.sigueA`). Si no hay a quién seguir, contesta «Negativo, no identificamos el tránsito a seguir, confirme».

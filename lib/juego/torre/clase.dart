@@ -34,6 +34,10 @@ class FilaAvion {
   final bool pesada, esLlegada, residente, puestoVisible;
   final Fase fase;
   final double x, y, rumbo, distFinal;
+  /// Ejercicio guiado: puntos que le faltan de su guía (x, y, x, y…) y si
+  /// está detenido por el instructor.
+  final List<double> guia;
+  final bool mantiene;
   const FilaAvion({
     required this.id,
     required this.codigo,
@@ -48,11 +52,14 @@ class FilaAvion {
     required this.y,
     required this.rumbo,
     required this.distFinal,
+    this.guia = const [],
+    this.mantiene = false,
   });
 
   List<Object> aJson() => [
         id, codigo, puesto, estado, pesada ? 1 : 0, esLlegada ? 1 : 0, residente ? 1 : 0, puestoVisible ? 1 : 0, fase.index, //
         x.round(), y.round(), (rumbo * 100).round() / 100, distFinal.round(),
+        [for (final g in guia) g.round()], mantiene ? 1 : 0,
       ];
 
   static FilaAvion deJson(List<dynamic> j) => FilaAvion(
@@ -69,6 +76,8 @@ class FilaAvion {
         y: (j[10] as num).toDouble(),
         rumbo: (j[11] as num).toDouble(),
         distFinal: (j[12] as num).toDouble(),
+        guia: j.length > 13 ? [for (final g in j[13] as List) (g as num).toDouble()] : const [],
+        mantiene: j.length > 14 && j[14] == 1,
       );
 
   /// En tierra y quieto en su puesto: puede pedir salida.
@@ -82,9 +91,27 @@ class FilaVfr {
   final bool desdeOeste;
   final double x, y, rumbo, altitud;
   final String fase;
-  const FilaVfr({required this.id, required this.tipo, required this.desdeOeste, required this.x, required this.y, required this.rumbo, required this.altitud, this.fase = ''});
+  /// Ejercicio guiado: habla inglés, está en espera visual y hacia dónde va su vector.
+  final bool ingles, espera;
+  final List<double> vector; // [x, y] o vacío
+  const FilaVfr({
+    required this.id,
+    required this.tipo,
+    required this.desdeOeste,
+    required this.x,
+    required this.y,
+    required this.rumbo,
+    required this.altitud,
+    this.fase = '',
+    this.ingles = false,
+    this.espera = false,
+    this.vector = const [],
+  });
 
-  List<Object> aJson() => [id, tipo, desdeOeste ? 1 : 0, x.round(), y.round(), (rumbo * 100).round() / 100, altitud.round(), fase];
+  List<Object> aJson() => [
+        id, tipo, desdeOeste ? 1 : 0, x.round(), y.round(), (rumbo * 100).round() / 100, altitud.round(), fase, //
+        ingles ? 1 : 0, espera ? 1 : 0, [for (final g in vector) g.round()],
+      ];
 
   static FilaVfr deJson(List<dynamic> j) => FilaVfr(
         id: '${j[0]}',
@@ -95,6 +122,9 @@ class FilaVfr {
         rumbo: (j[5] as num).toDouble(),
         altitud: (j[6] as num).toDouble(),
         fase: j.length > 7 ? '${j[7]}' : '',
+        ingles: j.length > 8 && j[8] == 1,
+        espera: j.length > 9 && j[9] == 1,
+        vector: j.length > 10 ? [for (final g in j[10] as List) (g as num).toDouble()] : const [],
       );
 }
 
@@ -114,6 +144,7 @@ class FotoClase {
   final int rnav36; // partes de la RNAV 36 encendidas (máscara)
   final List<FilaVfr> vfr;
   final bool vfrAutomatico;
+  final bool guiado; // ejercicio guiado: el instructor mueve los aviones
   const FotoClase({
     required this.pista,
     required this.hora,
@@ -134,6 +165,7 @@ class FotoClase {
     this.rnav36 = 0x3f,
     this.vfr = const [],
     this.vfrAutomatico = false,
+    this.guiado = false,
   });
 
   static FotoClase de(MotorTorre m, {bool pausa = false}) => FotoClase(
@@ -153,9 +185,23 @@ class FotoClase {
         rnav: m.rnav.mascara,
         rnav36: m.rnav36.mascara,
         vfrAutomatico: m.vfrAutomatico,
+        guiado: m.guiado,
         vfr: [
           for (final v in m.vfr)
-            if (!v.fuera) FilaVfr(id: v.id, tipo: v.tipo.codigo, desdeOeste: v.desdeOeste, x: v.pos.x, y: v.pos.y, rumbo: v.rumbo, altitud: v.altitud, fase: v.fase.name),
+            if (!v.fuera)
+              FilaVfr(
+                id: v.id,
+                tipo: v.tipo.codigo,
+                desdeOeste: v.desdeOeste,
+                x: v.pos.x,
+                y: v.pos.y,
+                rumbo: v.rumbo,
+                altitud: v.altitud,
+                fase: v.fase.name,
+                ingles: v.ingles,
+                espera: v.espera || (!v.manual && (v.fase == FaseVfr.esperaFuera || v.fase == FaseVfr.enReporte || v.fase == FaseVfr.esperaTransito)),
+                vector: v.manual && !v.espera && v.vector != null ? [v.vector!.x, v.vector!.y] : const [],
+              ),
         ],
         aviones: [
           for (final a in m.aviones)
@@ -174,6 +220,8 @@ class FotoClase {
                 y: a.pos.y,
                 rumbo: a.rumbo,
                 distFinal: a.distFinal,
+                guia: a.guiaFin == 'empalme' ? const [] : [for (final g in a.guia) ...[g.x, g.y]],
+                mantiene: a.mantener,
               ),
         ],
         tiras: List.of(m.tiras),
@@ -198,6 +246,7 @@ class FotoClase {
         'av': [for (final a in aviones) a.aJson()],
         'vfr': [for (final v in vfr) v.aJson()],
         'vfrAuto': vfrAutomatico,
+        'guiado': guiado,
         'ti': [
           for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora, t.gndDep],
         ],
@@ -225,6 +274,7 @@ class FotoClase {
       aviones: [for (final a in (j['av'] as List? ?? const [])) FilaAvion.deJson(a as List)],
       vfr: [for (final v in (j['vfr'] as List? ?? const [])) FilaVfr.deJson(v as List)],
       vfrAutomatico: j['vfrAuto'] == true,
+      guiado: j['guiado'] == true,
       tiras: [
         for (final t in (j['ti'] as List? ?? const []))
           Tira(
@@ -263,7 +313,9 @@ class FotoClase {
             pista: m.enUso,
           )
             ..residente = f.residente
-            ..distFinal = f.distFinal,
+            ..distFinal = f.distFinal
+            ..mantener = f.mantiene
+            ..guia = [for (var k = 0; k + 1 < f.guia.length; k += 2) P(f.guia[k], f.guia[k + 1])],
       ]);
     m.tiras
       ..clear()
@@ -277,15 +329,18 @@ class FotoClase {
             nombre: f.id,
             habladoEs: f.id,
             tipo: tipoVfrPorCodigo(f.tipo) ?? tiposVfr.first,
-            ingles: false,
+            ingles: f.ingles,
             desdeOeste: f.desdeOeste,
             yRuta: f.y,
             pos: P(f.x, f.y),
             rumbo: f.rumbo,
             altitud: f.altitud,
             velCrucero: caminoCruceVfr / m.config.duracionCruceVfr,
-          ),
+          )
+            ..espera = f.espera
+            ..vector = f.vector.length == 2 ? P(f.vector[0], f.vector[1]) : null,
       ]);
+    m.guiado = guiado;
     m.tiempo = tiempo;
     m.puntos = puntos;
     m.faltas = faltas;
@@ -339,6 +394,32 @@ String? aplicarOrden(MotorTorre m, Map<String, dynamic> o) {
     case 'vfrAuto':
       m.vfrAutomatico = o['v'] == true;
       return m.vfrAutomatico ? 'Tránsitos VFR automáticos encendidos.' : 'Tránsitos VFR automáticos apagados.';
+    // ---- Ejercicio guiado: el instructor mueve los aviones (ver guiado.dart)
+    case 'guiado':
+      m.guiado = o['v'] == true;
+      return m.guiado ? 'Ejercicio guiado: usted mueve los aviones y los pilotos no hablan solos.' : 'Ejercicio por voz: los aviones obedecen al estudiante.';
+    case 'gRetroceso':
+      if (o['modo'] == 'G') return m.retrocesoGuiado('${o['id']}', P((o['x'] as num).toDouble(), (o['y'] as num).toDouble()));
+      return m.retrocesoTradicional('${o['id']}', cara: o['cara'] as String?);
+    case 'gRodar':
+      if (o['modo'] == 'G') {
+        final l = [for (final n in (o['pts'] as List? ?? const [])) (n as num).toDouble()];
+        return m.rodajeGuiado('${o['id']}', [for (var k = 0; k + 1 < l.length; k += 2) P(l[k], l[k + 1])]);
+      }
+      return m.rodajeTradicional('${o['id']}', espera: o['espera'] as String?);
+    case 'gLlegada':
+      return m.llegadaGuiada('${o['id']}', giro: '${o['giro'] ?? 'F'}', via: o['via'] as String?, directo: o['directo'] == true);
+    case 'gAccion':
+      return m.accionGuiada('${o['id']}', '${o['a']}');
+    case 'decir':
+      return m.decir('${o['id']}', clave: o['clave'] as String?, texto: o['texto'] as String?, ingles: o['en'] == true);
+    case 'vfrVector':
+      return m.vectorVfr('${o['id']}', P((o['x'] as num).toDouble(), (o['y'] as num).toDouble()));
+    case 'vfrEspera':
+      return m.esperaVfr('${o['id']}', espera: o['v'] != false);
+    case 'vfrQuitar':
+      m.quitarVfr('${o['id']}');
+      return null;
     case 'puesto':
       final r = m.asignarPuesto('${o['id']}', '${o['puesto']}');
       return r ?? '${o['id']}: puesto ${posicionEscrita('${o['puesto']}')}.';
