@@ -9,6 +9,7 @@ extension type _WhisperJs(JSObject _) implements JSObject {
   external JSPromise<JSBoolean> cargar();
   external JSPromise<JSBoolean> grabar(JSString id);
   external JSPromise<JSString> transcribir(JSString idioma);
+  external JSPromise<JSString> parcial(JSString idioma);
   external void cancelar();
   external JSString get estado;
   external JSNumber get progreso;
@@ -60,6 +61,17 @@ class Whisper {
     final w = _w;
     if (w == null) return '';
     return (await w.transcribir(idioma.toJS).toDart).toDart;
+  }
+
+  /// Lo que se lleva dicho mientras se sigue grabando ('' si nada aún).
+  static Future<String> parcial(String idioma) async {
+    final w = _w;
+    if (w == null) return '';
+    try {
+      return (await w.parcial(idioma.toJS).toDart).toDart;
+    } catch (_) {
+      return '';
+    }
   }
 
   static void cancelar() {

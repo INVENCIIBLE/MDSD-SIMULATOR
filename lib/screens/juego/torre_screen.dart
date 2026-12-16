@@ -189,6 +189,10 @@ class _TorreScreenState extends State<TorreScreen> {
   final TextEditingController _textoServidor = TextEditingController();
   bool canalOps = false; // lo escrito va a Operaciones en vez de a los aviones
   String? pttCanal; // 'twr' u 'ops' mientras se mantiene pulsado el radio
+  // Lo último que oyó el micrófono: se ve unos segundos arriba, junto al estado del radio.
+  String _oido = '';
+  DateTime _oidoHasta = DateTime(0);
+  Timer? _borrarOido;
   bool get pttPulsado => pttCanal != null;
   bool opsPensando = false;
 
@@ -309,9 +313,11 @@ class _TorreScreenState extends State<TorreScreen> {
       if (ModalRoute.of(context)?.isCurrent == false) return false; // hay un diálogo abierto
     }
     if (e is KeyDownEvent) {
-      // Shift + barra: se habla en inglés (para las aerolíneas que operan en inglés).
-      _pttAbajo(HardwareKeyboard.instance.isShiftPressed ? 'twrEn' : 'twr');
-    } else if (e is KeyUpEvent && (pttCanal == 'twr' || pttCanal == 'twrEn')) {
+      // Shift + barra: se habla en inglés. Ctrl + barra: en español. La barra
+      // sola deja que el idioma lo ponga el avión (o que Whisper lo detecte).
+      final k = HardwareKeyboard.instance;
+      _pttAbajo(k.isShiftPressed ? 'twrEn' : (k.isControlPressed ? 'twrEs' : 'twr'));
+    } else if (e is KeyUpEvent && (pttCanal == 'twr' || pttCanal == 'twrEn' || pttCanal == 'twrEs')) {
       _pttArriba();
     }
     return true;
@@ -356,6 +362,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
   @override
   void dispose() {
+    _borrarOido?.cancel();
     _avanceWhisper?.cancel();
     HardwareKeyboard.instance.removeHandler(_tecla);
     _reloj?.cancel();
@@ -473,7 +480,8 @@ class _TorreScreenState extends State<TorreScreen> {
     if (pttPulsado || motor == null || pausa) return;
     setState(() => pttCanal = canal);
     // Barra sola: el idioma lo pone el avión. Shift + barra o EN: inglés.
-    await voz.pttInicio(ingles: canal == 'twrEn' ? true : null);
+    // Ctrl + barra o ES: español.
+    await voz.pttInicio(ingles: canal == 'twrEn' ? true : (canal == 'twrEs' ? false : null));
   }
 
   Future<void> _pttArriba() async {
@@ -482,6 +490,12 @@ class _TorreScreenState extends State<TorreScreen> {
     setState(() => pttCanal = null);
     final t = await voz.pttFin();
     if (t.trim().isEmpty) return;
+    _oido = t.trim();
+    _oidoHasta = DateTime.now().add(const Duration(seconds: 6));
+    _borrarOido?.cancel();
+    _borrarOido = Timer(const Duration(seconds: 6, milliseconds: 100), () {
+      if (mounted) setState(() {});
+    });
     canal == 'ops' ? _enviarOps(t) : _enviar(t);
   }
 
@@ -742,7 +756,7 @@ class _TorreScreenState extends State<TorreScreen> {
     final detalle = !voz.usarWhisper
         ? 'El del navegador arranca al instante. Funciona mejor en Chrome o Edge de computadora.'
         : switch (estado) {
-            'listo' => 'Whisper listo${Whisper.dispositivo == 'webgpu' ? ' (con la tarjeta gráfica)' : ''}. Se habla con la barra espaciadora o el botón del radio; al soltar, Whisper escribe lo que dijo.',
+            'listo' => 'Whisper listo${Whisper.dispositivo == 'webgpu' ? ' (con la tarjeta gráfica)' : ''}. Se habla con la barra espaciadora o el botón del radio; al soltar, Whisper escribe lo que dijo. Para que no confunda el idioma: Shift + barra = inglés, Ctrl + barra = español.',
             'error' => 'Whisper no pudo cargar: ${Whisper.error}. Use el del navegador.',
             'cargando' => 'Descargando Whisper la primera vez (unos 80 MB): ${(Whisper.progreso * 100).round()} %. Después queda guardado.',
             _ => 'Whisper se descarga la primera vez (unos 80 MB) y queda guardado en el navegador.',
@@ -897,7 +911,7 @@ class _TorreScreenState extends State<TorreScreen> {
       voz.ultimaPttCambio = false;
       _anotar(_Linea('SISTEMA',
           'El micrófono pasó a ${voz.ultimaPttIngles ? 'inglés' : 'español'} al oír el indicativo y pudo perder palabras. '
-          'Para hablar en inglés desde el principio, use Shift + barra o el botón EN.',
+          'Para fijar el idioma desde el principio, use Shift + barra (o EN) para inglés, o Ctrl + barra (o ES) para español.',
           sistema: true));
     }
     if (mounted) setState(() {});
@@ -1521,7 +1535,7 @@ class _TorreScreenState extends State<TorreScreen> {
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               seccion('Hablar',
-                  'Mantenga la barra espaciadora (o el botón TWR) para hablar como torre y suéltela al terminar. El micrófono escucha en el idioma del avión que nombra. Shift + barra (o el botón EN) fuerzan inglés. También puede escribir la orden.'),
+                  'Mantenga la barra espaciadora (o el botón TWR) para hablar como torre y suéltela al terminar. El micrófono escucha en el idioma del avión que nombra. Shift + barra (o el botón EN) fuerzan inglés, y Ctrl + barra (o el botón ES), español. También puede escribir la orden.'),
               seccion('Pista 18', 'Salidas por la calle A. Las llegadas pasan de D, giran 180 frente a F y abandonan por D o C.'),
               seccion('Pista 36',
                   'Salidas: punto de espera D, ruede a posición y mantenga vía delta (rodaje vía pista). La barra de parada roja de D arranca encendida: apáguela con BARRA D antes de que entren. Llegadas: tras cruzar delta, abandone vía C a la posición o fuera de rampa.'),
@@ -2416,15 +2430,7 @@ class _TorreScreenState extends State<TorreScreen> {
           ),
           Expanded(
             child: Text(
-              interpretando
-                  ? 'Interpretando lo que se oyó…'
-                  : voz.transcribiendo
-                  ? 'Whisper está escribiendo lo que dijo…'
-                  : voz.hablando
-                  ? 'Piloto hablando…'
-                  : (pttPulsado
-                      ? (voz.parcial.isNotEmpty ? voz.parcial : (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : 'Transmitiendo…')))
-                      : 'Mantenga ESPACIO para hablar'),
+              _textoRadio('Mantenga ESPACIO para hablar'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: pttPulsado ? Colors.white : Colors.white54, fontSize: 13, fontStyle: FontStyle.italic),
@@ -2437,6 +2443,26 @@ class _TorreScreenState extends State<TorreScreen> {
         ]),
       ]),
     );
+  }
+
+  /// Lo que dice la línea del radio, arriba: el estado y, al lado, lo que el
+  /// micrófono va detectando («Transmitiendo… «Copa 242 autorizado…»»).
+  String _textoRadio(String enReposo) {
+    String cola(String s) => s.length > 90 ? '…${s.substring(s.length - 90)}' : s;
+    final oido = DateTime.now().isBefore(_oidoHasta) ? _oido : '';
+    if (interpretando) return oido.isEmpty ? 'Interpretando lo que se oyó…' : 'Interpretando lo que se oyó… «${cola(oido)}»';
+    if (pttPulsado) {
+      final estado = pttCanal == 'ops'
+          ? 'Transmitiendo a Operaciones…'
+          : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : (pttCanal == 'twrEs' ? 'Transmitiendo en español…' : 'Transmitiendo…'));
+      return voz.parcial.isEmpty ? estado : '$estado «${cola(voz.parcial)}»';
+    }
+    if (voz.transcribiendo) {
+      return voz.parcial.isEmpty ? 'Whisper está escribiendo lo que dijo…' : 'Whisper está escribiendo lo que dijo… «${cola(voz.parcial)}»';
+    }
+    if (voz.hablando) return 'Piloto hablando…';
+    if (oido.isNotEmpty) return 'Se oyó: «${cola(oido)}»';
+    return enReposo;
   }
 
   /// Botón que muestra u oculta las ventanas Non Active FPL y Departure FPL.
@@ -2708,17 +2734,17 @@ class _TorreScreenState extends State<TorreScreen> {
       _foco.requestFocus();
     }
 
-    Widget radio(String canal, String rotulo, String ayuda, Color color) {
+    Widget radio(String canal, String rotulo, String ayuda, Color color, {bool compacto = false}) {
       final tx = pttCanal == canal;
       return Tooltip(
         message: ayuda,
         child: Listener(
-          key: Key(canal == 'ops' ? 'ptt' : (canal == 'twrEn' ? 'pttTwrEn' : 'pttTwr')),
+          key: Key(canal == 'ops' ? 'ptt' : (canal == 'twrEn' ? 'pttTwrEn' : (canal == 'twrEs' ? 'pttTwrEs' : 'pttTwr'))),
           onPointerDown: (_) => _pttAbajo(canal),
           onPointerUp: (_) => _pttArriba(),
           onPointerCancel: (_) => _pttArriba(),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+            padding: EdgeInsets.symmetric(horizontal: compacto ? 7 : 9, vertical: compacto ? 1 : 7),
             decoration: BoxDecoration(
               color: tx ? const Color(0xFFC62828) : color,
               borderRadius: BorderRadius.circular(18),
@@ -2726,7 +2752,7 @@ class _TorreScreenState extends State<TorreScreen> {
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (tx) ...[const Icon(Icons.graphic_eq, color: Colors.white, size: 15), const SizedBox(width: 3)],
-              Text(tx ? 'TX' : rotulo, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+              Text(tx ? 'TX' : rotulo, style: TextStyle(color: Colors.white, fontSize: compacto ? 10 : 12, fontWeight: FontWeight.w800)),
             ]),
           ),
         ),
@@ -2740,7 +2766,12 @@ class _TorreScreenState extends State<TorreScreen> {
         // Radios: mantener pulsado para transmitir (torre también con la barra espaciadora).
         radio('twr', 'TWR', 'Radio de torre: mantenga pulsado (o la barra espaciadora) para hablar; escucha en el idioma del avión que nombra', const Color(0xFF1B5E20)),
         const SizedBox(width: 4),
-        radio('twrEn', 'EN', 'Radio de torre en inglés: mantenga pulsado (o Shift + barra espaciadora) para hablar en inglés', const Color(0xFF0D47A1)),
+        // Idioma fijo: EN arriba y ES abajo, uno sobre otro para no ocupar más ancho.
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          radio('twrEn', 'EN', 'Radio de torre en inglés: mantenga pulsado (o Shift + barra espaciadora) para hablar en inglés', const Color(0xFF0D47A1), compacto: true),
+          const SizedBox(height: 2),
+          radio('twrEs', 'ES', 'Radio de torre en español: mantenga pulsado (o Ctrl + barra espaciadora) para hablar en español', const Color(0xFF6A1B9A), compacto: true),
+        ]),
         const SizedBox(width: 4),
         radio('ops', opsPensando ? '…' : 'OPS', 'Radio de Operaciones: mantenga pulsado para hablar', const Color(0xFF37474F)),
         const SizedBox(width: 4),
@@ -2769,9 +2800,9 @@ class _TorreScreenState extends State<TorreScreen> {
             decoration: InputDecoration(
               isDense: true,
               hintText: pttPulsado
-                  ? (voz.parcial.isEmpty ? (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : 'Transmitiendo…')) : voz.parcial)
+                  ? _textoRadio('')
                   : voz.transcribiendo
-                  ? 'Whisper está escribiendo lo que dijo…'
+                  ? _textoRadio('')
                   : (canalOps ? 'A Operaciones: «posición American 1114»' : 'Escriba la orden: «JetBlue 1164 autorizado a aterrizar»'),
               hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
               border: InputBorder.none,

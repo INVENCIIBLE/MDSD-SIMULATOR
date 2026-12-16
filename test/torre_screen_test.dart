@@ -25,6 +25,7 @@ void main() {
       // Cada piloto llama en el idioma de su aerolínea.
       expect(find.textContaining(RegExp(r'en final pista 18|on final runway 18')), findsWidgets);
       expect(find.byKey(const Key('pttTwrEn')), findsOneWidget);
+      expect(find.byKey(const Key('pttTwrEs')), findsOneWidget);
       await t.enterText(find.byKey(const Key('orden')), 'buenas tardes');
       await t.tap(find.byKey(const Key('enviar')));
       await t.pump(const Duration(milliseconds: 100));
