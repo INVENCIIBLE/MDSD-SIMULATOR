@@ -23,6 +23,7 @@ import '../../juego/torre/plan_vuelo.dart';
 import '../../juego/torre/situaciones.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
+import '../../services/whisper/whisper.dart';
 import 'estudio_screen.dart';
 
 part 'cursores.dart';
@@ -319,6 +320,8 @@ class _TorreScreenState extends State<TorreScreen> {
       if (s != null && s.isNotEmpty) ops.servidor = s;
       _textoServidor.text = ops.servidor;
       permitirEspectadores = p.getBool('espectadores') ?? false;
+      voz.usarWhisper = kIsWeb && p.getString('reconocedor') == 'whisper';
+      if (voz.usarWhisper) _cargarWhisper();
       final vista = p.getString('vistaMenu');
       vistaAncha = vista == null ? null : vista == 'pc';
       final modo = p.getString('modoMenu');
@@ -340,6 +343,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
   @override
   void dispose() {
+    _avanceWhisper?.cancel();
     HardwareKeyboard.instance.removeHandler(_tecla);
     _reloj?.cancel();
     voz.cerrar();
@@ -696,6 +700,49 @@ class _TorreScreenState extends State<TorreScreen> {
     );
   }
 
+  // ------------------------------------------------- reconocedor de voz
+
+  Timer? _avanceWhisper;
+
+  /// Descarga Whisper (la primera vez) y muestra el avance en el menú.
+  void _cargarWhisper() {
+    _avanceWhisper?.cancel();
+    _avanceWhisper = Timer.periodic(const Duration(milliseconds: 400), (t) {
+      if (!mounted) return t.cancel();
+      setState(() {});
+      if (Whisper.estado == 'listo' || Whisper.estado == 'error') t.cancel();
+    });
+    Whisper.cargar().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Widget _selectorReconocedor() {
+    if (!kIsWeb) return const SizedBox.shrink();
+    final estado = Whisper.estado;
+    final detalle = !voz.usarWhisper
+        ? 'El del navegador arranca al instante. Funciona mejor en Chrome o Edge de computadora.'
+        : switch (estado) {
+            'listo' => 'Whisper listo${Whisper.dispositivo == 'webgpu' ? ' (con la tarjeta gráfica)' : ''}. Se habla con la barra espaciadora o el botón del radio; al soltar, Whisper escribe lo que dijo.',
+            'error' => 'Whisper no pudo cargar: ${Whisper.error}. Use el del navegador.',
+            'cargando' => 'Descargando Whisper la primera vez (unos 80 MB): ${(Whisper.progreso * 100).round()} %. Después queda guardado.',
+            _ => 'Whisper se descarga la primera vez (unos 80 MB) y queda guardado en el navegador.',
+          };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _segmentos('Reconocimiento de voz', [('Navegador', false), ('Whisper', true)], voz.usarWhisper, (v) {
+        voz.usarWhisper = v;
+        _guardarPreferencia('reconocedor', v ? 'whisper' : 'navegador');
+        if (v) _cargarWhisper();
+      }),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Text(detalle,
+            key: const Key('estadoReconocedor'),
+            style: TextStyle(color: estado == 'error' && voz.usarWhisper ? const Color(0xFFFF8A80) : Colors.white54, fontSize: 12, height: 1.3)),
+      ),
+    ]);
+  }
+
   Future<void> _guardarPreferencia(String clave, Object v) async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -939,6 +986,7 @@ class _TorreScreenState extends State<TorreScreen> {
 
       // ── Paneles de cada modo ──
       final turno = _tarjeta(icono: Icons.flight_takeoff, titulo: 'Turno libre', hijos: [
+        _selectorReconocedor(),
         _segmentos('Pista en uso', [('18', '18'), ('36', '36')], pista, (v) => pista = v),
         _segmentos('Dificultad', [('Fácil', Dificultad.facil), ('Normal', Dificultad.normal), ('Difícil', Dificultad.dificil)], dificultad, (v) => dificultad = v),
         _segmentos('Idioma', [('Mixto', IdiomaPractica.mixto), ('Inglés', IdiomaPractica.ingles), ('Español', IdiomaPractica.espanol)], idioma, (v) => idioma = v),
@@ -2322,6 +2370,8 @@ class _TorreScreenState extends State<TorreScreen> {
             child: Text(
               interpretando
                   ? 'Interpretando lo que se oyó…'
+                  : voz.transcribiendo
+                  ? 'Whisper está escribiendo lo que dijo…'
                   : voz.hablando
                   ? 'Piloto hablando…'
                   : (pttPulsado
@@ -2672,6 +2722,8 @@ class _TorreScreenState extends State<TorreScreen> {
               isDense: true,
               hintText: pttPulsado
                   ? (voz.parcial.isEmpty ? (pttCanal == 'ops' ? 'Transmitiendo a Operaciones…' : (pttCanal == 'twrEn' ? 'Transmitiendo en inglés…' : 'Transmitiendo…')) : voz.parcial)
+                  : voz.transcribiendo
+                  ? 'Whisper está escribiendo lo que dijo…'
                   : (canalOps ? 'A Operaciones: «posición American 1114»' : 'Escriba la orden: «JetBlue 1164 autorizado a aterrizar»'),
               hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
               border: InputBorder.none,
