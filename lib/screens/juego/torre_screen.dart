@@ -23,6 +23,7 @@ import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
 import '../../juego/torre/pizarra.dart';
 import '../../juego/torre/plan_vuelo.dart';
+import '../../juego/torre/salidas_sid.dart';
 import '../../juego/torre/situaciones.dart';
 import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
@@ -273,6 +274,7 @@ class _TorreScreenState extends State<TorreScreen> {
   bool _tirasSinGuardar = false; // cambios del menú de tiras aún no guardados
   final Set<String> tirasSacadas = {}; // sacada del tablero: algo pendiente
   final Map<String, String> horaRodaje = {}, horaDespegue = {};
+  final Map<String, String> horaToque = {}, horaCalzos = {}; // llegadas: aterrizaje y llegada a la posición
   bool verTiras = false; // en el teléfono: tiras en lugar del registro
   // Registro de radio flotante sobre el radar (pantalla ancha).
   bool chatAbierto = true;
@@ -712,6 +714,8 @@ class _TorreScreenState extends State<TorreScreen> {
       tirasSacadas.clear();
       horaRodaje.clear();
       horaDespegue.clear();
+      horaToque.clear();
+      horaCalzos.clear();
       registro.clear();
       pausa = false;
       velocidad = 1;
@@ -2166,6 +2170,7 @@ class _TorreScreenState extends State<TorreScreen> {
   }
 
   Widget _tira(MotorTorre m, Tira t, {bool pendiente = false, bool grande = false}) {
+    if (grande) return _tiraReal(m, t, pendiente: pendiente);
     final a = m.avion(t.id);
     // En pantalla ancha las tiras van más grandes: tienen todo el panel derecho.
     final g = grande ? 1.15 : 1.0;
@@ -2272,6 +2277,206 @@ class _TorreScreenState extends State<TorreScreen> {
     );
   }
 
+  /// Tirilla con el formato de las reales de la torre de MDSD (fotos de
+  /// wellington, 2026-12-17). De izquierda a derecha:
+  /// ARR/DEP e indicativo (S = regular, W = RVSM) | hora (ETA/ETD), tipo y
+  /// estela, velocidad | fijo de entrada o salida, hora sobre el fijo y las
+  /// horas a mano | nivel (y autorizado en el recuadro negro) | origen, destino,
+  /// ruta (con la SID si es la 36) y la posición | marcas | matrícula,
+  /// transpondedor y fecha.
+  Widget _tiraReal(MotorTorre? m, Tira t, {bool pendiente = false, String? claveMarcas, String? pista}) {
+    const g = 1.0;
+    final clave = claveMarcas ?? t.id;
+    final esMuestra = claveMarcas != null;
+    final d = datosTirilla(t, pista: pista ?? m?.enUso.nombre ?? '18');
+    final sel = t.id == seleccionado && !esMuestra;
+    final papel = pendiente ? const Color(0xFF546E7A) : (t.esLlegada ? const Color(0xFFE1F5FE) : const Color(0xFFFFFDE7));
+    final tinta = pendiente ? Colors.white : const Color(0xFF111111);
+    final tenue = pendiente ? Colors.white70 : const Color(0xFF37474F);
+    final rayita = BorderSide(color: tinta.withValues(alpha: 0.55), width: 1);
+    final sacada = tirasSacadas.contains(t.id);
+    TextStyle st(double tam, {bool fuerte = false, Color? color}) =>
+        TextStyle(color: color ?? tinta, fontSize: tam, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace', height: 1.15);
+    Widget txt(String v, double tam, {bool fuerte = false, Color? color, int lineas = 1}) =>
+        Text(v, maxLines: lineas, overflow: TextOverflow.clip, softWrap: lineas > 1, style: st(tam, fuerte: fuerte, color: color));
+    Widget col(int flex, Widget hijo, {bool linea = true}) => Expanded(
+          flex: flex,
+          child: Container(
+            height: double.infinity,
+            padding: const EdgeInsets.fromLTRB(3, 2, 2, 2),
+            decoration: BoxDecoration(border: linea ? Border(left: rayita) : null),
+            // Lo que no cabe se corta (pantallas angostas) en vez de desbordar.
+            child: ClipRect(child: OverflowBox(alignment: Alignment.topLeft, minHeight: 0, maxHeight: double.infinity, child: hijo)),
+          ),
+        );
+    // Hora escrita a mano (cuatro cifras).
+    Widget aMano(String nombre, Map<String, String> donde) => SizedBox(
+          width: 36,
+          height: 16,
+          child: Tooltip(
+            message: nombre,
+            child: TextFormField(
+              key: ValueKey('${nombre}_${t.id}'),
+              initialValue: donde[t.id] ?? '',
+              onChanged: (v) => donde[t.id] = v,
+              maxLength: 4,
+              enabled: !pendiente && !esMuestra,
+              keyboardType: TextInputType.number,
+              style: const TextStyle(color: Color(0xFF0D47A1), fontSize: 12.5, fontWeight: FontWeight.w700, fontStyle: FontStyle.italic),
+              decoration: InputDecoration(
+                isCollapsed: true,
+                counterText: '',
+                hintText: '____',
+                hintStyle: TextStyle(color: tenue.withValues(alpha: 0.5), fontSize: 11),
+                border: InputBorder.none,
+              ),
+            ),
+          ),
+        );
+    final etiqueta = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      color: pendiente ? Colors.white24 : const Color(0xFF263238),
+      child: Text(t.esLlegada ? 'ARR' : 'DEP', style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w900, height: 1.2)),
+    );
+    final margen = SizedBox(
+      width: 11,
+      child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+        txt(d.reglas, 9),
+        if (!t.esLlegada)
+          Container(
+            margin: const EdgeInsets.only(top: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 1),
+            decoration: BoxDecoration(border: Border.all(color: tinta, width: 0.8)),
+            child: txt(d.equipo, 7.5),
+          ),
+      ]),
+    );
+    final hora = t.hora.isEmpty ? '----' : t.hora;
+    final nivel = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      txt(d.nivel, 11.5),
+      if (t.esLlegada)
+        Container(
+          margin: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          color: pendiente ? Colors.white : const Color(0xFF111111),
+          child: Text(d.nivelAutorizado, style: st(10.5, fuerte: true, color: pendiente ? Colors.black : Colors.white)),
+        ),
+    ]);
+    final posicion = t.puestoVisible && t.puesto.isNotEmpty ? posicionEscrita(t.puesto) : '';
+    final centro = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        txt(t.origen, 10.5),
+        const Spacer(),
+        txt(t.destino, 10.5),
+      ]),
+      if (!t.esLlegada) txt(d.ruta, 9.5, lineas: 2),
+      if (t.esLlegada)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Align(
+            alignment: Alignment.center,
+            child: Text(posicion.isEmpty ? (t.puesto.isEmpty ? '' : '?') : posicion,
+                style: TextStyle(color: pendiente ? Colors.white : const Color(0xFF0D47A1), fontSize: 17, fontWeight: FontWeight.w700, fontStyle: FontStyle.italic)),
+          ),
+        ),
+      if (!t.esLlegada && posicion.isNotEmpty)
+        Align(alignment: Alignment.centerRight, child: Text(posicion, style: TextStyle(color: pendiente ? Colors.white : const Color(0xFF0D47A1), fontSize: 12, fontWeight: FontWeight.w700, fontStyle: FontStyle.italic))),
+    ]);
+    final marcas = pendiente
+        ? null
+        : _seccionMarcas(
+            llegada: t.esLlegada,
+            g: g,
+            tinta: tinta,
+            tenue: tenue,
+            id: esMuestra ? null : t.id,
+            ancho: 74,
+            alto: 52,
+            valores: marcasTira[clave] ?? const {},
+            tocar: (mk, o) => _tocarMarca(clave, mk, o),
+            marcada: tirasMarcadas.contains(clave),
+            alCheck: () => setState(() => tirasMarcadas.contains(clave) ? tirasMarcadas.remove(clave) : tirasMarcadas.add(clave)),
+          );
+    final cuerpo = Container(
+      transform: sacada ? Matrix4.translationValues(-14, 0, 0) : null,
+      margin: const EdgeInsets.fromLTRB(2, 2, 2, 2),
+      height: 58,
+      padding: const EdgeInsets.fromLTRB(2, 2, 3, 2),
+      decoration: BoxDecoration(
+        color: papel,
+        borderRadius: BorderRadius.circular(2),
+        border: Border.all(color: sacada ? const Color(0xFFFF7043) : (sel ? Colors.white : Colors.black26), width: sacada || sel ? 2 : 1),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        margen,
+        col(
+          15,
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            etiqueta,
+            const SizedBox(height: 6),
+            Text(t.id, maxLines: 1, softWrap: false, style: st(15, fuerte: true)),
+          ]),
+          linea: false,
+        ),
+        col(
+          11,
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            txt(hora, 10.5, fuerte: true),
+            txt('${t.tipo} ${t.categoria}', 10.5),
+            txt(d.velocidad, 10.5),
+          ]),
+        ),
+        col(
+          16,
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            txt(d.fijo, 11, fuerte: true),
+            txt(pendiente || t.hora.isEmpty ? '' : d.horaFijo, 10.5),
+            const SizedBox(height: 4),
+            if (!pendiente)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  aMano(t.esLlegada ? 'aterrizaje' : 'rodaje', t.esLlegada ? horaToque : horaRodaje),
+                  txt('/', 11),
+                  aMano(t.esLlegada ? 'calzos' : 'despegue', t.esLlegada ? horaCalzos : horaDespegue),
+                ]),
+              ),
+          ]),
+        ),
+        col(6, nivel),
+        col(28, centro),
+        ?marcas,
+        col(
+          12,
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            txt(d.matricula, 10),
+            txt(d.transpondedor, 10.5, fuerte: true),
+            txt(d.fecha, 10),
+          ]),
+        ),
+        if (pendiente)
+          IconButton(
+            key: ValueKey('imprimir_${t.id}'),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            tooltip: 'Imprimir tira',
+            onPressed: () => _imprimir(t),
+            icon: const Icon(Icons.print, size: 18, color: Colors.white),
+          ),
+      ]),
+    );
+    if (esMuestra) return cuerpo;
+    return GestureDetector(
+      key: ValueKey('tira_${t.id}'),
+      onTap: () => _elegir(t.id),
+      onDoubleTap: pendiente ? () => _imprimir(t) : null,
+      onSecondaryTap: pendiente ? null : () => setState(() => sacada ? tirasSacadas.remove(t.id) : tirasSacadas.add(t.id)),
+      child: cuerpo,
+    );
+  }
+
   /// Tocar una opción de una marca: queda solo esa; tocarla otra vez la quita.
   void _tocarMarca(String id, String marca, String op) => setState(() {
         final v = marcasTira.putIfAbsent(id, () => {});
@@ -2291,6 +2496,8 @@ class _TorreScreenState extends State<TorreScreen> {
     void Function(String marca, String op)? tocar,
     bool marcada = false,
     VoidCallback? alCheck,
+    double? ancho,
+    double? alto,
   }) {
     Widget marca(MarcaTira mk) {
       final elegida = valores[mk.id];
@@ -2315,8 +2522,8 @@ class _TorreScreenState extends State<TorreScreen> {
     }
 
     return Container(
-      width: 100 * g,
-      height: 36 * g,
+      width: ancho ?? 100 * g,
+      height: alto ?? 36 * g,
       margin: const EdgeInsets.only(left: 4),
       padding: const EdgeInsets.only(left: 3),
       decoration: BoxDecoration(border: Border(left: BorderSide(color: tenue.withValues(alpha: 0.3)))),
@@ -2472,37 +2679,22 @@ class _TorreScreenState extends State<TorreScreen> {
   /// Tira de muestra del menú de tiras, a tamaño de turno: se puede tocar
   /// para ver cómo se marca.
   Widget _muestraTira({required bool llegada}) {
-    const g = 1.15, tinta = Color(0xFF102027), tenue = Color(0xFF455A64);
     final clave = llegada ? 'muestraLlegada' : 'muestraSalida';
-    Widget celda(String a, String b, int flex, {bool fuerte = false}) => Expanded(
-          flex: flex,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(a, maxLines: 1, overflow: TextOverflow.clip, style: TextStyle(color: tinta, fontSize: (fuerte ? 13.5 : 12) * g, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace')),
-            Text(b, maxLines: 1, overflow: TextOverflow.clip, style: const TextStyle(color: tenue, fontSize: 10.5 * g, fontFamily: 'monospace')),
-          ]),
-        );
-    return Container(
+    final t = Tira(
+      id: llegada ? 'JBU724' : 'FFT479',
+      esLlegada: llegada,
+      tipo: llegada ? 'A320' : 'A20N',
+      pesada: false,
+      origen: llegada ? 'KFLL' : 'MDSD',
+      destino: llegada ? 'MDSD' : 'KMCO',
+      puesto: llegada ? 'L3' : 'L4',
+      impresa: true,
+      hora: llegada ? '1056' : '1130',
+    );
+    return Padding(
       key: Key(clave),
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.fromLTRB(8, 4, 5, 4),
-      decoration: BoxDecoration(color: llegada ? const Color(0xFFB3E5FC) : const Color(0xFFFFF59D), borderRadius: BorderRadius.circular(3), border: Border.all(color: Colors.black26)),
-      child: Row(children: [
-        celda(llegada ? 'JBU724' : 'FFT479', llegada ? 'A320/M' : 'A20N/M', 5, fuerte: true),
-        celda(llegada ? 'KFLL' : 'MDSD', llegada ? 'MDSD' : 'KMCO', 3),
-        celda(llegada ? 'L-3' : 'L-4', 'gate', 3),
-        celda(llegada ? '1056' : '1130', llegada ? 'ETA' : 'hora', 3),
-        if (!llegada) ...[celda('1157', 'rodaje', 3), celda('____', 'salida', 3)],
-        _seccionMarcas(
-          llegada: llegada,
-          g: g,
-          tinta: tinta,
-          tenue: tenue,
-          valores: marcasTira[clave] ?? const {},
-          tocar: (mk, o) => _tocarMarca(clave, mk, o),
-          marcada: tirasMarcadas.contains(clave),
-          alCheck: () => setState(() => tirasMarcadas.contains(clave) ? tirasMarcadas.remove(clave) : tirasMarcadas.add(clave)),
-        ),
-      ]),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: _tiraReal(motor, t, claveMarcas: clave, pista: motor?.enUso.nombre ?? '36'),
     );
   }
 
@@ -2731,6 +2923,7 @@ class _TorreScreenState extends State<TorreScreen> {
           dato('QNH', m.qnhTexto),
           dato('Hora', hora()),
           _botonRnav(m),
+          _botonSid(m),
         ]),
         Row(children: [
           boton(pausa ? Icons.play_arrow : Icons.pause, pausa ? 'Reanudar' : 'Pausa', _cambiarPausa, key: const Key('pausa')),
@@ -2850,6 +3043,85 @@ class _TorreScreenState extends State<TorreScreen> {
           ),
           child: Text('RNAV ${r.pista} $estado', style: TextStyle(color: r.ninguna ? Colors.white60 : Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
         ),
+      ),
+    );
+  }
+
+  /// Botón de las salidas normalizadas (SID 5L): solo con la pista 36.
+  Widget _botonSid(MotorTorre m) {
+    if (m.enUso.nombre != '36') return const SizedBox.shrink();
+    final sd = m.sids;
+    final estado = sd.todas ? 'ON' : (sd.ninguna ? 'OFF' : 'PARCIAL');
+    return Tooltip(
+      message: 'Salidas normalizadas SID RNAV pista 36 (serie 5L): encender o apagar el dibujo',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: OutlinedButton(
+          key: const Key('botonSid'),
+          onPressed: () => _menuSid(m),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            backgroundColor: sd.ninguna ? Colors.transparent : const Color(0xFF8D4A00),
+            side: BorderSide(color: sd.ninguna ? Colors.white38 : const Color(0xFFFFCC80)),
+          ),
+          child: Text('SID 36 $estado', style: TextStyle(color: sd.ninguna ? Colors.white60 : Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _menuSid(MotorTorre m) async {
+    final sd = m.sids;
+    const desc = {
+      'IPSIX5L': 'KNAPS – SD216 – IPSIX',
+      'OVUNA5L': 'KNAPS – SD216 – OVUNA',
+      'SERTI5L': 'KNAPS – SD216 – OVUNA – SD217 – SD218 – SERTI',
+      'BACES5L': 'KNAPS – BACES',
+      'NUBIX5L': 'COSCO (sobrevuelo) – SD214 – NUBIX',
+      'TIBEK5L': 'COSCO (sobrevuelo) – SD214 – SD215 – TIBEK',
+    };
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) {
+          void cambia(VoidCallback f) {
+            f();
+            set(() {});
+            setState(() {});
+          }
+
+          return AlertDialog(
+            title: const Text('Salidas normalizadas pista 36'),
+            content: SizedBox(
+              width: 440,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SwitchListTile(
+                  key: const Key('sidTodo'),
+                  title: const Text('Todas', style: TextStyle(fontWeight: FontWeight.w800)),
+                  value: sd.todas,
+                  onChanged: (v) => cambia(() => sd.cambiarTodas(v)),
+                ),
+                const Divider(height: 1),
+                for (final x in sids36)
+                  SwitchListTile(
+                    key: Key('sid_${x.nombre}'),
+                    dense: true,
+                    title: Text(x.nombre.replaceFirst('5L', ' 5L')),
+                    subtitle: Text(desc[x.nombre] ?? '', style: const TextStyle(fontSize: 11.5)),
+                    value: sd.visibles.contains(x.nombre),
+                    onChanged: (v) => cambia(() => sd.cambiar(x.nombre, v)),
+                  ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Esto solo cambia lo que se dibuja: el que despega por la 36 sigue la SID de su tirilla aunque esté apagada.',
+                  style: TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+              ]),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cerrar'))],
+          );
+        },
       ),
     );
   }
@@ -3562,6 +3834,78 @@ class _MapaPainter extends CustomPainter {
     }
   }
 
+  /// Salidas normalizadas (SID 5L) de la pista 36 que estén encendidas.
+  void _dibujarSid(Canvas c) {
+    if (m.enUso.nombre != '36' || m.sids.ninguna) return;
+    const col = Color(0xFFFFB74D), colPunto = Color(0xFFFFE0B2);
+    final tramo = Paint()
+      ..color = col
+      ..strokeWidth = 1.8
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final pts = m.sids.puntos;
+    final hechos = <String>{};
+    final nombres = <String>{};
+    for (final sid in sids36) {
+      if (!m.sids.visibles.contains(sid.nombre)) continue;
+      var de = 'RW36';
+      for (final p in sid.puntos) {
+        final clave = '$de-${p.nombre}';
+        if (hechos.add(clave)) {
+          final a = pt(pts[de]!), b = pt(pts[p.nombre]!);
+          // Discontinua: así no se confunde con la aproximación RNAV.
+          final v = b - a;
+          final largo = v.distance;
+          if (largo > 1) {
+            final u = v / largo;
+            for (var x = 0.0; x < largo; x += 14) {
+              c.drawLine(a + u * x, a + u * min(largo, x + 9), tramo);
+            }
+            // Flecha a 2/3 y rótulo de derrota y distancia.
+            if (largo > 40) {
+              final o = a + v * 0.66;
+              final nor = Offset(-u.dy, u.dx);
+              c.drawPath(
+                  Path()
+                    ..moveTo(o.dx + u.dx * 7, o.dy + u.dy * 7)
+                    ..lineTo(o.dx - u.dx * 5 + nor.dx * 5, o.dy - u.dy * 5 + nor.dy * 5)
+                    ..lineTo(o.dx - u.dx * 5 - nor.dx * 5, o.dy - u.dy * 5 - nor.dy * 5)
+                    ..close(),
+                  Paint()..color = col);
+            }
+            if (largo > 110) _texto(c, p.rotulo, Offset.lerp(a, b, 0.4)! + Offset(-u.dy, u.dx) * 12, color: col, tam: 10, peso: FontWeight.w600);
+          }
+        }
+        nombres.add(p.nombre);
+        de = p.nombre;
+      }
+      // Nombre de la SID junto a su último punto.
+      // Va más allá del punto final, en el sentido del último tramo.
+      final ult = sid.puntos.length > 1 ? pts[sid.puntos[sid.puntos.length - 2].nombre]! : pts['RW36']!;
+      final pf = pt(pts[sid.fin]!), pa = pt(ult);
+      final dir = (pf - pa).distance < 1 ? const Offset(0, 1) : (pf - pa) / (pf - pa).distance;
+      _texto(c, sid.nombre.replaceFirst('5L', ' 5L'), pf + dir * 34, color: col, tam: 10.5, peso: FontWeight.w800);
+    }
+    for (final n in nombres) {
+      final o = pt(pts[n]!);
+      final sobre = sids36.any((s) => s.puntos.any((p) => p.nombre == n && p.sobrevuelo));
+      // Triángulo (fly-over con círculo) para no confundirse con la RNAV.
+      final tri = Path()
+        ..moveTo(o.dx, o.dy - 6)
+        ..lineTo(o.dx + 5.5, o.dy + 4)
+        ..lineTo(o.dx - 5.5, o.dy + 4)
+        ..close();
+      c.drawPath(tri, Paint()..color = colPunto);
+      if (sobre) {
+        c.drawCircle(o, 8, Paint()
+          ..color = colPunto
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2);
+      }
+      _texto(c, n, o + const Offset(0, -15), color: colPunto, tam: 10.5, fondo: false);
+    }
+  }
+
   @override
   void paint(Canvas c, Size size) {
     _tam = size;
@@ -3569,6 +3913,7 @@ class _MapaPainter extends CustomPainter {
     c.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF1E3B2C));
     final g = m.grafo;
     _dibujarRnav(c);
+    _dibujarSid(c);
     Paint linea(Color col, double metros, {double minimo = 1.5}) => Paint()
       ..color = col
       ..strokeWidth = max(minimo, metros * k)
