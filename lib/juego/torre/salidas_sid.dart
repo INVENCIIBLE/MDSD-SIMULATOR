@@ -266,17 +266,22 @@ DatosTirilla datosTirilla(Tira t, {required String pista, String? fecha}) {
 class SalidasSid {
   /// Umbral 36 del simulador (nodo T36), que corresponde a RW36.
   final P umbral;
+
+  /// Final de la pista 36 (extremo norte, nodo T18). Las SID empiezan aquí:
+  /// el que despega sigue recto por la pista hasta pasarlo y luego vira.
+  final P finPista;
   late final Map<String, P> puntos;
 
   /// SID que se dibujan en el mapa (todas encendidas al empezar).
   final Set<String> visibles = {for (final s in sids36) s.nombre};
 
-  SalidasSid(this.umbral) {
+  SalidasSid(this.umbral, this.finPista) {
     final ref = coordenadasSid['RW36']!;
     final cosLat = cos(ref[0] * pi / 180);
     puntos = {
       for (final e in coordenadasSid.entries)
         e.key: umbral + P(-(e.value[1] - ref[1]) * 60 * 1852 * cosLat, (e.value[0] - ref[0]) * 60 * 1852),
+      'FIN36': finPista,
     };
   }
 
@@ -288,8 +293,8 @@ class SalidasSid {
     if (on) visibles.addAll(sids36.map((s) => s.nombre));
   }
 
-  /// Puntos (en metros) de una SID, desde RW36.
-  List<P> traza(Sid s) => [puntos['RW36']!, for (final p in s.puntos) puntos[p.nombre]!];
+  /// Puntos (en metros) de una SID, desde el final de la pista 36.
+  List<P> traza(Sid s) => [finPista, for (final p in s.puntos) puntos[p.nombre]!];
 }
 
 /// Velocidad de crucero de la salida por la SID (m/s, unos 250 kt).
@@ -302,6 +307,14 @@ const double virajeSid = 3 * pi / 180;
 bool volarSid(Avion a, Sid s, SalidasSid g, double dt) {
   if (a.iSid >= s.puntos.length) return true;
   a.vel = min(velSid, a.vel + 1.5 * dt);
+  if (a.sidEnRecta) {
+    // Recto por el rumbo de la pista hasta pasar su final; ahí empieza la SID.
+    a.pos = a.pos + P(cos(a.rumbo), sin(a.rumbo)) * (a.vel * dt);
+    a.altitud = a.altitud + 35 * dt;
+    final falta = g.finPista - a.pos;
+    if (falta.x * cos(a.rumbo) + falta.y * sin(a.rumbo) <= 0) a.sidEnRecta = false;
+    return false;
+  }
   final wp = s.puntos[a.iSid];
   final destino = g.puntos[wp.nombre]!;
   final v = destino - a.pos;
@@ -335,4 +348,11 @@ bool volarSid(Avion a, Sid s, SalidasSid g, double dt) {
   final atras = cos(dif) < 0 && d < 3000; // ya lo pasó
   if (d < anticipo || atras) a.iSid++;
   return a.iSid >= s.puntos.length;
+}
+
+/// Indicativo como se escribe en la tirilla: compañía y número separados
+/// (FDX1387 → FDX 1387).
+String indicativoSeparado(String id) {
+  final p = RegExp(r'^([A-Z]{3})(\d.*)$').firstMatch(id);
+  return p == null ? id : '${p.group(1)} ${p.group(2)}';
 }

@@ -3,9 +3,12 @@
 //
 // El simulador no guarda un plan de vuelo completo: la velocidad (TAS), el
 // tiempo de vuelo (EET) y el nivel (RFL) son valores aproximados por tipo y
-// destino. Lo que el simulador no tiene (ruta, SID, equipos) queda vacío.
+// destino. La ruta, la SID, el código SSR y el nivel salen de la tirilla
+// (`datosTirilla`), así la ventana y la tira dicen lo mismo. Lo que el
+// simulador no tiene (equipos) queda vacío.
 
 import 'motor_torre.dart';
+import 'salidas_sid.dart';
 
 /// Estados de la columna GND-DEP, en el orden en que se usan.
 const List<String> estadosGndDep = ['PENDING', 'RQ-ATC', 'PUSH-BACK', 'TAXYING', 'RELEASED', 'TAKE OFF'];
@@ -37,7 +40,9 @@ int _minutos(String hhmm) => int.parse(hhmm.substring(0, 2)) * 60 + int.parse(hh
 
 /// Datos de una salida tal como se ven en las ventanas de plan de vuelo.
 class PlanVuelo {
-  final String callsign, tipo, wtc, adep, ades, tas, eet, rfl, drw, stand;
+  final String callsign, tipo, wtc, adep, ades, tas, eet, rfl, drw;
+  final String ssr, sid, ruta; // de la tirilla
+  final String cfl, opText; // Departure FPL, editables
   final String etd, eobt, eta; // vacíos hasta poner la ETD
   final String gndDep;
   final bool activo; // ya tiene ETD: está en Departure FPL
@@ -51,7 +56,11 @@ class PlanVuelo {
     required this.eet,
     required this.rfl,
     required this.drw,
-    required this.stand,
+    required this.ssr,
+    required this.sid,
+    required this.ruta,
+    required this.cfl,
+    required this.opText,
     required this.etd,
     required this.eobt,
     required this.eta,
@@ -69,8 +78,7 @@ PlanVuelo planDe(MotorTorre m, Tira t) {
   final etd = t.impresa && t.hora.length == 4 ? t.hora : '';
   final eta = etd.isNotEmpty && eet.isNotEmpty ? _hhmm(_minutos(etd) + _minutos(eet)) : '';
   final eobt = etd.isNotEmpty ? _hhmm(_minutos(etd) - 10) : '';
-  final largo = eet.isNotEmpty && _minutos(eet) >= 360;
-  final corto = eet.isNotEmpty && _minutos(eet) <= 90;
+  final d = datosTirilla(t, pista: m.enUso.nombre);
   return PlanVuelo(
     callsign: t.id,
     tipo: t.tipo,
@@ -79,9 +87,13 @@ PlanVuelo planDe(MotorTorre m, Tira t) {
     ades: t.destino,
     tas: _tasPorTipo[t.tipo] ?? (t.pesada ? 'M082' : 'N0450'),
     eet: eet,
-    rfl: eet.isEmpty ? '' : (largo ? '370' : (corto ? '250' : '350')),
+    rfl: d.nivel,
     drw: m.enUso.nombre,
-    stand: t.puesto,
+    ssr: d.transpondedor,
+    sid: d.sid,
+    ruta: d.ruta,
+    cfl: t.cfl.isNotEmpty ? t.cfl : d.nivel,
+    opText: t.opText,
     etd: etd,
     eobt: eobt,
     eta: eta,
@@ -108,13 +120,33 @@ List<Tira> fplSalidas(MotorTorre m) {
 /// ETD que se pone al tocar el campo: hora actual del simulador + 30 minutos.
 String etdPropuesta(MotorTorre m) => _hhmm(m.minutosReloj + minutosEtd);
 
-/// Pone la ETD (hora actual + 30 min) y pasa el vuelo a Departure FPL; también
-/// imprime su tira. Devuelve null si pasó, o el motivo si no.
-String? activarFpl(MotorTorre m, String id) {
+/// Pone la ETD (la escrita, o la hora actual + 30 min) y pasa el vuelo a
+/// Departure FPL; también imprime su tira. Devuelve null si pasó, o el motivo
+/// si no.
+String? activarFpl(MotorTorre m, String id, [String? etd, int? desde]) {
   final t = m.tira(id);
   if (t == null) return 'Ese vuelo ya no existe.';
+  if (t.esLlegada) return 'Las llegadas no llevan ETD.';
   if (t.impresa) return null;
-  return m.imprimirTira(id, etdPropuesta(m));
+  return m.imprimirTira(id, etd ?? etdPropuesta(m), desde: desde);
+}
+
+/// Cambia el nivel autorizado (CFL): tres cifras, 010 a 600. Devuelve null si
+/// quedó, o el motivo si no.
+String? cambiarCfl(MotorTorre m, String id, String valor) {
+  final t = m.tira(id);
+  if (t == null) return 'Ese vuelo ya no existe.';
+  final v = valor.toUpperCase().replaceAll(RegExp(r'^F|[^0-9]'), '');
+  final n = int.tryParse(v);
+  if (v.isEmpty || n == null || n < 10 || n > 600) return 'Escriba el nivel con tres cifras, por ejemplo 350.';
+  t.cfl = n.toString().padLeft(3, '0');
+  return null;
+}
+
+/// Pone el texto libre de OP TEXT.
+void cambiarOpText(MotorTorre m, String id, String texto) {
+  final t = m.tira(id);
+  if (t != null) t.opText = texto.trim();
 }
 
 /// Cambia el estado GND-DEP de una salida.
