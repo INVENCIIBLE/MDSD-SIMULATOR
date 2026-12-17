@@ -539,6 +539,26 @@ String normalizar(String texto) {
   return _numeros(palabras);
 }
 
+/// Minúsculas, sin tildes ni signos y los números dichos en palabras en
+/// cifras («trescientos treinta» -> «330»), sin corregir palabras: para
+/// textos con letras del alfabeto y nombres de puntos (autorizaciones).
+List<String> palabrasConCifras(String texto) {
+  final sb = StringBuffer();
+  for (final r in texto.toLowerCase().runes) {
+    final c = String.fromCharCode(r);
+    sb.write(_tildes[c] ?? c);
+  }
+  var s = sb.toString().replaceAll(RegExp(r'[^a-z0-9 ]'), ' ');
+  s = s.replaceAllMapped(RegExp(r'([a-z])(\d)'), (m) => '${m[1]} ${m[2]}');
+  s = s.replaceAllMapped(RegExp(r'(\d)([a-z])'), (m) => '${m[1]} ${m[2]}');
+  final palabras = s.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  final r = _numeros(palabras);
+  return r.isEmpty ? <String>[] : r.split(' ');
+}
+
+/// Distancia de edición entre dos palabras (se corta pasado [tope]).
+int distanciaPalabras(String a, String b, int tope) => _levenshtein(a, b, tope);
+
 bool _esNumero(String p) => RegExp(r'^\d+$').hasMatch(p);
 
 class _Hallazgo {
