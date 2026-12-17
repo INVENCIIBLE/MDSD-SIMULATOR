@@ -212,9 +212,8 @@ extension _VentanasFpl on _TorreScreenState {
           if (t.esLlegada || t.impresa) return;
           escribiendoEtd = true;
           desde = m.minutosReloj;
-          etdCtl.text = etdPropuesta(m);
-          etdCtl.selection = TextSelection(baseOffset: 0, extentOffset: etdCtl.text.length);
-          aviso = 'Escriba la ETD (hora actual + $minutosEtd min: ${etdPropuesta(m)}) y pulse Enter para imprimir.';
+          etdCtl.clear(); // la hora la escribe el controlador
+          aviso = 'Escriba la ETD (hora actual ${m.horaTexto} + $minutosEtd min) y pulse Enter para imprimir.';
           setDialogo(() {});
           WidgetsBinding.instance.addPostFrameCallback((_) => etdFoco.requestFocus());
         }
@@ -307,7 +306,7 @@ extension _VentanasFpl on _TorreScreenState {
               onSubmitted: etd.enviar,
               style: _fplLetra.copyWith(color: Colors.amberAccent),
               cursorColor: Colors.amberAccent,
-              decoration: const InputDecoration(isCollapsed: true, counterText: '', border: InputBorder.none),
+              decoration: const InputDecoration(isCollapsed: true, counterText: '', border: InputBorder.none, hintText: 'HHMM', hintStyle: TextStyle(color: Colors.white38, fontSize: 12)),
             ),
           )
         : caja('ETD', t.esLlegada ? '' : (sinEtd ? '----' : p.etd), 60, key: const Key('etdPlanning'), onTap: sinEtd ? etd.tocar : null, resaltar: sinEtd);
@@ -393,7 +392,7 @@ extension _VentanasFpl on _TorreScreenState {
                     : (t.esLlegada
                         ? 'Llegada: no lleva ETD.'
                         : (sinEtd
-                            ? 'Toque ETD, escriba la hora (actual + $minutosEtd min: ${etdPropuesta(m)}) y pulse Enter para imprimir.'
+                            ? 'Toque ETD, escriba la hora (actual + $minutosEtd min) y pulse Enter para imprimir.'
                             : 'En Departure FPL. Cambie GND-DEP, CFL y OP TEXT desde allí.')),
                 key: const Key('avisoPlanning'),
                 style: const TextStyle(color: Colors.white, fontSize: 12.5, fontStyle: FontStyle.italic),

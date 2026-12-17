@@ -67,6 +67,16 @@ void main() {
       t += 0.1;
     }
     expect(a.sid, sidEsperada);
+    // Sigue recto por la pista: no vira hasta pasar el final de la 36.
+    final rumbo = a.rumbo, fin = m.sids.finPista;
+    var lejos = 0.0;
+    while (a.sidEnRecta && lejos < 200) {
+      m.tick(0.1);
+      lejos += 0.1;
+      if (a.sidEnRecta) expect(a.rumbo, rumbo);
+    }
+    expect(a.sidEnRecta, isFalse);
+    expect(a.pos.dist(fin), lessThan(300), reason: 'empieza la SID al final de la pista');
     a.transferido = true;
     for (var i = 0; i < 200; i++) {
       m.tick(0.1);

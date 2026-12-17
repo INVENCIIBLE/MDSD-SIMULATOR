@@ -321,6 +321,7 @@ class Avion {
   bool fuera = false; // para quitarlo de la lista
   String? sid; // salida normalizada que vuela tras despegar (solo pista 36)
   int iSid = 0; // punto de la SID hacia el que va
+  bool sidEnRecta = true; // aún sobre la pista: la SID empieza al final de la 36
   bool sinTira = false; // su tirilla ya salió del tablero aunque siga volando
 
   Avion({
@@ -551,7 +552,7 @@ class MotorTorre {
   late final AproximacionRnav rnav36 = AproximacionRnav(cartaRnav36, grafo.nodos['T36']!);
 
   /// Salidas normalizadas (SID 5L) de la pista 36: dibujo y vuelo.
-  late final SalidasSid sids = SalidasSid(grafo.nodos['T36']!);
+  late final SalidasSid sids = SalidasSid(grafo.nodos['T36']!, grafo.nodos['T18']!);
 
   /// RNAV de la pista [p] (o null si no tiene).
   AproximacionRnav? rnavDe(Pista p) => switch (p.nombre) {

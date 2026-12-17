@@ -398,8 +398,8 @@ final List<Situacion> situaciones = [
   Situacion(
     id: 'final_espera_alfa',
     titulo: 'Final, punto de espera, rodaje y retroceso',
-    descripcion: 'Un avión en final a 10 millas, uno en el punto de espera alfa, uno ya retrocedido en P-16 y otro '
-        'pidiendo retroceso en L-1. Dé las instrucciones en el orden de prioridad correcto.',
+    descripcion: 'Uno en final, uno en el punto de espera alfa, uno retrocedido en P-16 y otro pidiendo retroceso. '
+        'Atiéndalos en el orden correcto.',
     imagen: 'assets/situaciones/final_espera_alfa.png',
     pistas: const ['18'],
     preparar: (m) {

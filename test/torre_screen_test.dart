@@ -49,25 +49,24 @@ void main() {
       }
       expect(find.text('LLEGADAS (2)'), findsOneWidget);
       expect(find.text('SALIDAS (0)'), findsOneWidget);
+      // El botón (o doble clic en la tira) abre la Planning Window; la ETD se escribe a mano.
       await t.tap(find.byIcon(Icons.print).first);
       await t.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('Imprimir tira de'), findsOneWidget);
-      await t.enterText(find.byKey(const Key('horaTira')), '99');
-      await t.tap(find.byKey(const Key('imprimir')));
-      await t.pump(const Duration(milliseconds: 100));
-      expect(find.textContaining('Imprimir tira de'), findsOneWidget, reason: 'hora inválida: no imprime');
-      await t.tap(find.text('Cancelar'));
+      expect(find.byKey(const Key('planningWindow')), findsOneWidget);
+      await t.ensureVisible(find.byKey(const Key('etdPlanning')));
+      await t.tap(find.byKey(const Key('etdPlanning')));
       await t.pump(const Duration(milliseconds: 300));
-      await t.tap(find.byIcon(Icons.print).first);
-      await t.pump(const Duration(milliseconds: 300));
-      // La hora no viene puesta: sin escribirla no imprime y dice un ejemplo.
-      expect(t.widget<TextField>(find.byKey(const Key('horaTira'))).controller!.text, isEmpty);
-      await t.tap(find.byKey(const Key('imprimir')));
+      expect(t.widget<TextField>(find.byKey(const Key('etdEntrada'))).controller!.text, isEmpty, reason: 'la hora no viene puesta');
+      final actual = RegExp(r'actual (\d{4})').firstMatch(t.widget<Text>(find.byKey(const Key('avisoPlanning'))).data!)!.group(1)!;
+      await t.enterText(find.byKey(const Key('etdEntrada')), '99');
+      await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pump(const Duration(milliseconds: 100));
-      final aviso = t.widget<TextField>(find.byKey(const Key('horaTira'))).decoration!.errorText!;
-      final ejemplo = RegExp(r'\d{4}').firstMatch(aviso)!.group(0)!;
-      await t.enterText(find.byKey(const Key('horaTira')), ejemplo);
-      await t.tap(find.byKey(const Key('imprimir')));
+      expect(find.text('INACTIVE'), findsOneWidget, reason: 'hora inválida: no imprime');
+      final mins = (int.parse(actual.substring(0, 2)) * 60 + int.parse(actual.substring(2)) + 31) % 1440;
+      await t.enterText(find.byKey(const Key('etdEntrada')), '${(mins ~/ 60).toString().padLeft(2, '0')}${(mins % 60).toString().padLeft(2, '0')}');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.byKey(const Key('cerrarPlanning')));
       await t.pump(const Duration(milliseconds: 300));
       expect(find.text('SALIDAS (1)'), findsOneWidget);
       expect(t.takeException(), isNull);

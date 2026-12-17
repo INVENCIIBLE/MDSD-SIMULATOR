@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/screens/juego/torre_screen.dart';
 
-/// Hora del aviso de la Planning Window («… actual + 30 min: HHMM)…»).
+/// Hora actual + 31 min, leída del aviso de la Planning Window («hora actual HHMM + 30 min»).
 String propuesta(WidgetTester t) {
   final aviso = t.widget<Text>(find.byKey(const Key('avisoPlanning'))).data!;
-  return RegExp(r'min: (\d{4})').firstMatch(aviso)!.group(1)!;
+  final h = RegExp(r'actual (\d{4})').firstMatch(aviso)!.group(1)!;
+  final m = (int.parse(h.substring(0, 2)) * 60 + int.parse(h.substring(2)) + 31) % 1440;
+  return '${(m ~/ 60).toString().padLeft(2, '0')}${(m % 60).toString().padLeft(2, '0')}';
 }
 
 void main() {

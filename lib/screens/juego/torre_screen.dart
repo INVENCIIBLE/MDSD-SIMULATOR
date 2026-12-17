@@ -1146,25 +1146,19 @@ class _TorreScreenState extends State<TorreScreen> {
             decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.04), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
             clipBehavior: Clip.antiAlias,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
+              Image.asset(
+                'assets/situaciones/autorizaciones.png',
                 height: 150,
                 width: double.infinity,
-                color: const Color(0xFF1C3138),
-                padding: const EdgeInsets.all(14),
-                child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(Icons.assignment_turned_in_outlined, color: Color(0xFF64B5F6), size: 40),
-                  SizedBox(height: 8),
-                  Text('COPA 242 AUTORIZADO A MPTO…\nJETBLUE 119 CLEARED TO KMIA…',
-                      textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 11.5, fontFamily: 'monospace')),
-                ]),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(height: 150, color: const Color(0xFF1C3138), child: const Center(child: Icon(Icons.assignment_turned_in_outlined, color: Color(0xFF64B5F6), size: 40))),
               ),
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Autorizaciones ATC', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
+                  _tituloEjercicio('Autorizaciones ATC'),
                   const SizedBox(height: 4),
-                  const Text('Pista 36: seis tránsitos piden su autorización, tres en español y tres en inglés. Dígala en el idioma de cada aerolínea.',
-                      style: TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3)),
+                  _textoEjercicio('Pista 36: seis tránsitos piden su autorización, tres en español y tres en inglés. Dígala en el idioma de cada aerolínea.'),
                   const SizedBox(height: 10),
                   FilledButton.tonalIcon(
                     key: const Key('situacion_autorizaciones'),
@@ -1192,9 +1186,9 @@ class _TorreScreenState extends State<TorreScreen> {
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(sit.titulo, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
+                    _tituloEjercicio(sit.titulo),
                     const SizedBox(height: 4),
-                    Text(sit.descripcion, style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3)),
+                    _textoEjercicio(sit.descripcion),
                     const SizedBox(height: 10),
                     FilledButton.tonalIcon(
                       key: Key('situacion_${sit.id}'),
@@ -2183,48 +2177,19 @@ class _TorreScreenState extends State<TorreScreen> {
     });
   }
 
-  Future<void> _imprimir(Tira t) async {
-    final m = motor;
-    if (m == null) return;
-    final ctrl = TextEditingController(); // la hora se escribe a mano
-    String? error;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, poner) {
-        void aceptar() {
-          final e = m.imprimirTira(t.id, ctrl.text);
-          if (e == null) {
-            Navigator.of(ctx).pop();
-          } else {
-            poner(() => error = e);
-          }
-        }
+  /// Título de una tarjeta de ejercicio: una sola línea (se achica si no cabe),
+  /// así todas las tarjetas quedan del mismo tamaño.
+  Widget _tituloEjercicio(String t) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(t, maxLines: 1, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
+      );
 
-        return AlertDialog(
-          title: Text('Imprimir tira de ${indicativoEscrito(t.id)}'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${t.tipo}/${t.categoria} · ${t.origen} → ${t.destino} · gate ${posicionEscrita(t.puesto)}'),
-            const SizedBox(height: 6),
-            Text('Hora actual ${m.horaTexto}. Ponga la hora de la tira: 30 minutos o más después de la actual.'),
-            TextField(
-              key: const Key('horaTira'),
-              controller: ctrl,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              maxLength: 5,
-              decoration: InputDecoration(labelText: 'Hora (HHMM)', hintText: 'HHMM', errorText: error, errorMaxLines: 3),
-              onSubmitted: (_) => aceptar(),
-            ),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
-            FilledButton(key: const Key('imprimir'), onPressed: aceptar, child: const Text('Imprimir')),
-          ],
-        );
-      }),
-    );
-    if (mounted) setState(() {});
-  }
+  /// Descripción de una tarjeta de ejercicio: siempre el alto de cuatro líneas.
+  Widget _textoEjercicio(String t) => SizedBox(
+        height: 12.5 * 1.3 * 4 + 2,
+        child: Text(t, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3)),
+      );
 
   Widget _tira(MotorTorre m, Tira t, {bool pendiente = false, bool grande = false}) {
     if (grande) return _tiraReal(m, t, pendiente: pendiente);
@@ -2272,7 +2237,7 @@ class _TorreScreenState extends State<TorreScreen> {
     return GestureDetector(
       key: ValueKey('tira_${t.id}'),
       onTap: () => _elegir(t.id),
-      onDoubleTap: pendiente ? () => _imprimir(t) : null,
+      onDoubleTap: pendiente ? () => _abrirPlanning(t.id) : null, // doble clic: Planning Window
       // Clic derecho: saca un poco la tirilla del tablero (algo pendiente).
       onSecondaryTap: pendiente ? null : () => setState(() => sacada ? tirasSacadas.remove(t.id) : tirasSacadas.add(t.id)),
       child: Container(
@@ -2325,8 +2290,8 @@ class _TorreScreenState extends State<TorreScreen> {
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              tooltip: 'Imprimir tira',
-              onPressed: () => _imprimir(t),
+              tooltip: 'Planning Window (ETD para imprimir)',
+              onPressed: () => _abrirPlanning(t.id),
               icon: Icon(Icons.print, size: 17 * g, color: Colors.white),
             ),
         ]),
@@ -2560,8 +2525,8 @@ class _TorreScreenState extends State<TorreScreen> {
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-            tooltip: 'Imprimir tira',
-            onPressed: () => _imprimir(t),
+            tooltip: 'Planning Window (ETD para imprimir)',
+            onPressed: () => _abrirPlanning(t.id),
             icon: const Icon(Icons.print, size: 18, color: Colors.white),
           ),
       ]),
@@ -2570,7 +2535,7 @@ class _TorreScreenState extends State<TorreScreen> {
     return GestureDetector(
       key: ValueKey('tira_${t.id}'),
       onTap: () => _elegir(t.id),
-      onDoubleTap: pendiente ? () => _imprimir(t) : null,
+      onDoubleTap: pendiente ? () => _abrirPlanning(t.id) : null, // doble clic: Planning Window
       onSecondaryTap: pendiente ? null : () => setState(() => sacada ? tirasSacadas.remove(t.id) : tirasSacadas.add(t.id)),
       child: cuerpo,
     );
@@ -3959,7 +3924,7 @@ class _MapaPainter extends CustomPainter {
     final nombres = <String>{};
     for (final sid in sids36) {
       if (!m.sids.visibles.contains(sid.nombre)) continue;
-      var de = 'RW36';
+      var de = 'FIN36'; // la SID empieza al final de la pista 36
       for (final p in sid.puntos) {
         final clave = '$de-${p.nombre}';
         if (hechos.add(clave)) {
@@ -3992,7 +3957,7 @@ class _MapaPainter extends CustomPainter {
       }
       // Nombre de la SID junto a su último punto.
       // Va más allá del punto final, en el sentido del último tramo.
-      final ult = sid.puntos.length > 1 ? pts[sid.puntos[sid.puntos.length - 2].nombre]! : pts['RW36']!;
+      final ult = sid.puntos.length > 1 ? pts[sid.puntos[sid.puntos.length - 2].nombre]! : pts['FIN36']!;
       final pf = pt(pts[sid.fin]!), pa = pt(ult);
       final dir = (pf - pa).distance < 1 ? const Offset(0, 1) : (pf - pa) / (pf - pa).distance;
       _texto(c, sid.nombre.replaceFirst('5L', ' 5L'), pf + dir * 34, color: col, tam: 10.5, peso: FontWeight.w800);
