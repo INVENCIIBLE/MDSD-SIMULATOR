@@ -96,6 +96,27 @@ class Operaciones {
     }
   }
 
+  /// Le pide a Haiku que lea la autorización ATC que dijo el estudiante
+  /// (ejercicio de autorizaciones). Devuelve qué partes dijo bien, o null si
+  /// no hay servidor o falla.
+  Future<Map<String, bool>?> revisarAutorizacion(String oido, {required Map<String, String> esperado, required bool ingles}) async {
+    if (!conHaiku || oido.trim().isEmpty) return null;
+    try {
+      final resp = await _post('/autorizacion', {'oido': oido.trim(), 'idioma': ingles ? 'en' : 'es', 'esperado': esperado}, const Duration(seconds: 8));
+      if (resp.statusCode != 200) {
+        ultimoFallo = 'autorización ${resp.statusCode}';
+        return null;
+      }
+      final partes = (jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>)['partes'];
+      if (partes is! Map) return null;
+      ultimoFallo = '';
+      return {for (final e in partes.entries) '${e.key}': e.value == true};
+    } catch (e) {
+      ultimoFallo = '$e';
+      return null;
+    }
+  }
+
   bool get conHaiku => servidor.trim().startsWith('https://') || servidor.trim().startsWith('http://localhost');
 
   /// Vuelos que Operaciones conoce: las tiras del turno y los que hay en tierra.

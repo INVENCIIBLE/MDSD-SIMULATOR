@@ -1,0 +1,483 @@
+// Ejercicio de autorizaciones ATC (pedido de wellington, 2026-12-17).
+//
+// Como si la pista en uso fuera la 36: cada tránsito sale por una de las SID
+// 5L (IPSIX, OVUNA, SERTI, BACES, NUBIX, TIBEK). El estudiante dice seis
+// autorizaciones, tres en español y tres en inglés, cada una en el idioma de
+// la aerolínea, con este formato:
+//
+//   COPA 242 AUTORIZADO A MIKE PAPA TANGO OSCAR RUTA PLAN DE VUELO, ASCIENDA
+//   VÍA LA SALIDA IPSIX 5 LIMA A NIVEL DE VUELO TRES TRES CERO, CÓDIGO CUATRO
+//   CERO DOS UNO, FRECUENCIA DE SALIDA UNO DOS CUATRO DECIMAL TRES
+//
+//   JETBLUE ONE ONE NINER CLEARED TO KILO MIKE INDIA ALFA AS FILED, CLIMB VIA
+//   THE SID NUBIX FIVE LIMA TO FLIGHT LEVEL 320, SQUAWK 4031, DEPARTURE
+//   FREQUENCY ONE ONE NINER DECIMAL THREE
+//
+// La revisión es local (palabra por palabra, tolerante a los errores comunes
+// del reconocedor). Si algo no aparece y hay servidor, Haiku lee lo que se
+// oyó por si fue el reconocedor el que lo escribió mal.
+
+import 'dart:math';
+
+import 'fraseologia.dart';
+import 'motor_torre.dart' show destinosPorAerolinea, tipoPorAerolinea;
+import 'salidas_sid.dart';
+
+/// Ciudad de cada destino (para la llamada del piloto).
+const Map<String, String> ciudadDestino = {
+  'MPTO': 'Tocumen', 'SKBO': 'Bogotá', 'SKRG': 'Medellín', 'SPJC': 'Lima', 'SEQM': 'Quito', 'MMMX': 'México',
+  'MGGT': 'Guatemala', 'MROC': 'San José', 'MKJP': 'Kingston', 'TNCC': 'Curazao', 'TNCA': 'Aruba', 'TNCM': 'San Martín',
+  'TJSJ': 'San Juan', 'KJFK': 'New York', 'KEWR': 'Newark', 'KBOS': 'Boston', 'KPHL': 'Philadelphia', 'KMIA': 'Miami',
+  'KFLL': 'Fort Lauderdale', 'KMCO': 'Orlando', 'KATL': 'Atlanta', 'KCLT': 'Charlotte', 'KIAD': 'Washington',
+  'KSDF': 'Louisville', 'KMEM': 'Memphis', 'LEMD': 'Madrid',
+};
+
+/// Aerolíneas del ejercicio por idioma (de la lista del simulador).
+const List<String> aerolineasEspanol = ['CMP', 'AVA', 'SHH', 'RPB', 'IBE', 'AEA'];
+const List<String> aerolineasIngles = ['JBU', 'AAL', 'DAL', 'UAL', 'NKS', 'FFT', 'DWI', 'UPS', 'FDX', 'AJT'];
+
+/// Frecuencias de salida que se reparten (las dos de los ejemplos de wellington).
+const List<String> frecuenciasSalida = ['119.3', '124.3'];
+
+const List<String> _cifrasEs = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+const List<String> _cifrasEn = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'niner'];
+
+/// Alfabeto aeronáutico (OACI).
+const Map<String, String> alfabetoOaci = {
+  'A': 'Alfa', 'B': 'Bravo', 'C': 'Charlie', 'D': 'Delta', 'E': 'Echo', 'F': 'Foxtrot', 'G': 'Golf', 'H': 'Hotel',
+  'I': 'India', 'J': 'Juliett', 'K': 'Kilo', 'L': 'Lima', 'M': 'Mike', 'N': 'November', 'O': 'Oscar', 'P': 'Papa',
+  'Q': 'Quebec', 'R': 'Romeo', 'S': 'Sierra', 'T': 'Tango', 'U': 'Uniform', 'V': 'Victor', 'W': 'Whiskey', 'X': 'X-ray',
+  'Y': 'Yankee', 'Z': 'Zulu',
+};
+
+String _cifras(String n, bool ingles) => [
+      for (final c in n.split(''))
+        if (c == '.') 'decimal' else if (int.tryParse(c) != null) (ingles ? _cifrasEn : _cifrasEs)[int.parse(c)]
+    ].join(' ');
+
+String _letras(String icao) => [for (final c in icao.split('')) alfabetoOaci[c] ?? c].join(' ');
+
+/// «IPSIX5L» -> «IPSIX 5 Lima».
+String sidEscrita(String sid) {
+  final m = RegExp(r'^([A-Z]+)(\d)([A-Z])$').firstMatch(sid);
+  if (m == null) return sid;
+  return '${m[1]} ${m[2]} ${alfabetoOaci[m[3]] ?? m[3]}';
+}
+
+/// «IPSIX5L» -> «IPSIX cinco Lima» / «IPSIX five Lima».
+String _sidHablada(String sid, bool ingles) {
+  final m = RegExp(r'^([A-Z]+)(\d)([A-Z])$').firstMatch(sid);
+  if (m == null) return sid;
+  return '${m[1]} ${_cifras(m[2]!, ingles)} ${alfabetoOaci[m[3]] ?? m[3]}';
+}
+
+/// Un tránsito que pide su autorización.
+class Autorizacion {
+  final String aerolinea; // código OACI (CMP)
+  final String numero; // 242
+  final String tipo;
+  final String destino; // MPTO
+  final String sid; // IPSIX5L
+  final String nivel; // 330
+  final String codigo; // 4021
+  final String frecuencia; // 124.3
+  const Autorizacion({
+    required this.aerolinea,
+    required this.numero,
+    required this.tipo,
+    required this.destino,
+    required this.sid,
+    required this.nivel,
+    required this.codigo,
+    required this.frecuencia,
+  });
+
+  String get id => '$aerolinea$numero';
+  Aerolinea get datosAerolinea => aerolineaPorCodigo(aerolinea)!;
+  String get nombreAerolinea => datosAerolinea.nombre;
+  bool get ingles => datosAerolinea.ingles;
+  String get ciudad => ciudadDestino[destino] ?? destino;
+
+  /// Indicativo como se escribe: «Copa 242».
+  String get indicativo => '$nombreAerolinea $numero';
+
+  /// La autorización completa, escrita, en el idioma de la aerolínea (o en
+  /// el que se pida).
+  String frase({bool? enIngles}) {
+    final en = enIngles ?? ingles;
+    final sidTxt = sidEscrita(sid);
+    if (en) {
+      return '$nombreAerolinea ${_cifras(numero, true)}, cleared to ${_letras(destino)} as filed, '
+          'climb via the SID $sidTxt to flight level ${_cifras(nivel, true)}, squawk ${_cifras(codigo, true)}, '
+          'departure frequency ${_cifras(frecuencia, true)}.';
+    }
+    return '$nombreAerolinea $numero, autorizado a ${_letras(destino)} ruta plan de vuelo, '
+        'ascienda vía la salida $sidTxt a nivel de vuelo ${_cifras(nivel, false)}, código ${_cifras(codigo, false)}, '
+        'frecuencia de salida ${_cifras(frecuencia, false)}.';
+  }
+
+  /// Llamada del piloto pidiendo la autorización (texto, hablado).
+  (String, String) llamada() {
+    if (ingles) {
+      final t = '$torreEn, $nombreAerolinea $numero, request IFR clearance to $ciudad.';
+      return (t, '$torreEn, $nombreAerolinea ${_cifras(numero, true)}, request I F R clearance to $ciudad.');
+    }
+    final t = '$nombreTorre, $nombreAerolinea $numero, solicito autorización IFR a $ciudad.';
+    return (t, '$nombreTorre, $nombreAerolinea ${_cifras(numero, false)}, solicito autorización I F R a $ciudad.');
+  }
+
+  /// Colación del piloto cuando la autorización salió completa (texto, hablado).
+  (String, String) colacion() {
+    if (ingles) {
+      final t = 'Cleared to $destino as filed, climb via the SID ${sidEscrita(sid)} to flight level $nivel, '
+          'squawk $codigo, departure frequency $frecuencia, $indicativo.';
+      final h = 'Cleared to ${_letras(destino)} as filed, climb via the SID ${_sidHablada(sid, true)} to flight level ${_cifras(nivel, true)}, '
+          'squawk ${_cifras(codigo, true)}, departure frequency ${_cifras(frecuencia, true)}, $nombreAerolinea ${_cifras(numero, true)}.';
+      return (t, h);
+    }
+    final t = 'Autorizado a $destino ruta plan de vuelo, ascendemos vía la salida ${sidEscrita(sid)} a nivel de vuelo $nivel, '
+        'código $codigo, frecuencia de salida $frecuencia, $indicativo.';
+    final h = 'Autorizado a ${_letras(destino)} ruta plan de vuelo, ascendemos vía la salida ${_sidHablada(sid, false)} '
+        'a nivel de vuelo ${_cifras(nivel, false)}, código ${_cifras(codigo, false)}, frecuencia de salida ${_cifras(frecuencia, false)}, '
+        '$nombreAerolinea ${_cifras(numero, false)}.';
+    return (t, h);
+  }
+
+  Map<String, String> esperadoJson() => {
+        'indicativo': indicativo,
+        'destino': '$destino (${_letras(destino)})',
+        'ruta': ingles ? 'as filed' : 'ruta plan de vuelo',
+        'sid': sidEscrita(sid),
+        'nivel': nivel,
+        'codigo': codigo,
+        'frecuencia': frecuencia,
+      };
+}
+
+/// Ejemplos fijos del cuadro de ayuda (los de wellington).
+const ejemploEspanol = Autorizacion(
+    aerolinea: 'CMP', numero: '242', tipo: 'B738', destino: 'MPTO', sid: 'IPSIX5L', nivel: '330', codigo: '4021', frecuencia: '124.3');
+const ejemploIngles = Autorizacion(
+    aerolinea: 'JBU', numero: '119', tipo: 'A320', destino: 'KMIA', sid: 'NUBIX5L', nivel: '320', codigo: '4031', frecuencia: '119.3');
+
+/// Código de transpondedor al azar: cuatro cifras octales, nunca 00xx ni de
+/// emergencia (7500, 7600, 7700).
+String codigoAlAzar(Random r) {
+  while (true) {
+    final c = [for (var i = 0; i < 4; i++) r.nextInt(8)].join();
+    if (c.startsWith('00') || c == '7500' || c == '7600' || c == '7700' || c == '1200' || c == '2000') continue;
+    return c;
+  }
+}
+
+String _nivelPara(String destino, Random r) {
+  const corto = {'TJSJ', 'TNCM', 'TNCC', 'TNCA', 'MKJP'};
+  const largo = {'LEMD', 'SPJC', 'SEQM', 'MMMX'};
+  final opciones = corto.contains(destino)
+      ? ['210', '230', '250', '270']
+      : largo.contains(destino)
+          ? ['350', '360', '370', '380', '390']
+          : ['300', '310', '320', '330', '340', '350', '360', '370'];
+  return opciones[r.nextInt(opciones.length)];
+}
+
+Autorizacion _transito(String aerolinea, Random r, Set<String> usados) {
+  final al = aerolineaPorCodigo(aerolinea)!;
+  while (true) {
+    final numero = al.carga ? '${1000 + r.nextInt(9000)}' : '${r.nextInt(3) == 0 ? 1000 + r.nextInt(9000) : 100 + r.nextInt(900)}';
+    if (usados.contains('$aerolinea$numero')) continue;
+    final destinos = destinosPorAerolinea[aerolinea] ?? const ['KMIA'];
+    final destino = destinos[r.nextInt(destinos.length)];
+    return Autorizacion(
+      aerolinea: aerolinea,
+      numero: numero,
+      tipo: tipoPorAerolinea[aerolinea] ?? 'A320',
+      destino: destino,
+      sid: sidPara(destino),
+      nivel: _nivelPara(destino, r),
+      codigo: codigoAlAzar(r),
+      frecuencia: frecuenciasSalida[r.nextInt(frecuenciasSalida.length)],
+    );
+  }
+}
+
+/// Seis tránsitos distintos: tres que hablan español y tres que hablan
+/// inglés, en orden mezclado. [evitar]: indicativos de rondas anteriores que
+/// no deben repetirse.
+List<Autorizacion> nuevaRonda({Random? azar, Set<String> evitar = const {}}) {
+  final r = azar ?? Random();
+  final usados = {...evitar};
+  final codigos = <String>{};
+  List<String> tres(List<String> lista) => ([...lista]..shuffle(r)).take(3).toList();
+  final lista = <Autorizacion>[];
+  for (final al in [...tres(aerolineasEspanol), ...tres(aerolineasIngles)]) {
+    var a = _transito(al, r, usados);
+    while (codigos.contains(a.codigo)) {
+      a = _transito(al, r, usados);
+    }
+    usados.add(a.id);
+    codigos.add(a.codigo);
+    lista.add(a);
+  }
+  lista.shuffle(r);
+  return lista;
+}
+
+// ---------------------------------------------------------------------------
+// Revisión de lo que dijo el estudiante
+// ---------------------------------------------------------------------------
+
+/// Partes de una autorización que se revisan, en orden.
+enum Parte { idioma, indicativo, limite, ruta, sid, nivel, codigo, frecuencia }
+
+String nombreParte(Parte p) => switch (p) {
+      Parte.idioma => 'Idioma de la aerolínea',
+      Parte.indicativo => 'Indicativo',
+      Parte.limite => 'Autorizado a (destino en letras OACI)',
+      Parte.ruta => 'Ruta plan de vuelo / as filed',
+      Parte.sid => 'Ascienda vía la salida (SID)',
+      Parte.nivel => 'Nivel de vuelo',
+      Parte.codigo => 'Código / squawk',
+      Parte.frecuencia => 'Frecuencia de salida',
+    };
+
+class Revision {
+  final Map<Parte, bool> partes;
+  final Map<Parte, String> motivos; // por qué falló cada parte
+  final bool porHaiku; // Haiku confirmó alguna parte que lo local no encontró
+  const Revision(this.partes, this.motivos, {this.porHaiku = false});
+  bool get completa => partes.values.every((v) => v);
+  int get buenas => partes.values.where((v) => v).length;
+  int get total => partes.length;
+  List<Parte> get faltan => [for (final e in partes.entries) if (!e.value) e.key];
+
+  /// Junta la revisión local con la de Haiku: cuenta como dicha la parte que
+  /// cualquiera de las dos encontró (el idioma lo decide solo lo local).
+  Revision conHaiku(Map<String, bool> haiku) {
+    final p = {...partes};
+    final m = {...motivos};
+    var cambio = false;
+    for (final parte in Parte.values) {
+      if (parte == Parte.idioma || p[parte] == true) continue;
+      if (haiku[parte.name] == true) {
+        p[parte] = true;
+        m.remove(parte);
+        cambio = true;
+      }
+    }
+    return Revision(p, m, porHaiku: porHaiku || cambio);
+  }
+}
+
+class _Tok {
+  final String w; // palabra como se oyó (o la cifra)
+  final String? cifra; // si es una cifra
+  final String? letra; // si es una letra del alfabeto (o una letra suelta)
+  const _Tok(this.w, {this.cifra, this.letra});
+}
+
+const Map<String, String> _letrasHabladas = {
+  'alfa': 'a', 'alpha': 'a', 'bravo': 'b', 'charlie': 'c', 'charly': 'c', 'chali': 'c', 'delta': 'd', 'echo': 'e', 'eco': 'e',
+  'foxtrot': 'f', 'golf': 'g', 'hotel': 'h', 'india': 'i', 'juliet': 'j', 'juliett': 'j', 'julieta': 'j', 'kilo': 'k',
+  'quilo': 'k', 'lima': 'l', 'mike': 'm', 'maik': 'm', 'maic': 'm', 'november': 'n', 'noviembre': 'n', 'oscar': 'o',
+  'papa': 'p', 'quebec': 'q', 'romeo': 'r', 'sierra': 's', 'tango': 't', 'uniform': 'u', 'uniforme': 'u', 'victor': 'v',
+  'whiskey': 'w', 'whisky': 'w', 'wiski': 'w', 'xray': 'x', 'yankee': 'y', 'yanki': 'y', 'zulu': 'z',
+};
+
+/// Cifras que el reconocedor escribe como suenan en inglés aeronáutico.
+const Map<String, String> _cifrasRaras = {'tree': '3', 'fife': '5', 'fower': '4', 'nainer': '9', 'naina': '9', 'too': '2', 'won': '1'};
+
+List<_Tok> _tokens(String texto) {
+  var palabras = palabrasConCifras(texto);
+  // «x ray» -> xray.
+  final unidas = <String>[];
+  for (var i = 0; i < palabras.length; i++) {
+    if (palabras[i] == 'x' && i + 1 < palabras.length && palabras[i + 1] == 'ray') {
+      unidas.add('xray');
+      i++;
+    } else {
+      unidas.add(palabras[i]);
+    }
+  }
+  palabras = unidas;
+  final out = <_Tok>[];
+  for (final p in palabras) {
+    if (RegExp(r'^\d+$').hasMatch(p)) {
+      for (final c in p.split('')) {
+        out.add(_Tok(p, cifra: c));
+      }
+    } else if (_cifrasRaras.containsKey(p)) {
+      out.add(_Tok(p, cifra: _cifrasRaras[p]));
+    } else if (_letrasHabladas.containsKey(p)) {
+      out.add(_Tok(p, letra: _letrasHabladas[p]));
+    } else if (p.length == 1) {
+      out.add(_Tok(p, letra: p));
+    } else {
+      out.add(_Tok(p));
+    }
+  }
+  return out;
+}
+
+const Set<String> _saltarEnCifras = {'decimal', 'punto', 'point', 'coma', 'dot', 'con'};
+
+/// Posición donde empiezan las cifras [digitos] seguidas (desde [desde]
+/// hasta [hasta]); -1 si no están. Con [decimal] se saltan «decimal»/«punto».
+int _buscarCifras(List<_Tok> t, String digitos, {int desde = 0, int? hasta, bool decimal = false}) {
+  final fin = min(hasta ?? t.length, t.length);
+  for (var i = max(0, desde); i < fin; i++) {
+    var j = i, k = 0;
+    while (j < t.length && k < digitos.length) {
+      if (t[j].cifra == digitos[k]) {
+        j++;
+        k++;
+      } else if (decimal && k > 0 && _saltarEnCifras.contains(t[j].w)) {
+        j++;
+      } else {
+        break;
+      }
+    }
+    if (k == digitos.length) return i;
+  }
+  return -1;
+}
+
+int _buscarLetras(List<_Tok> t, String letras, {int desde = 0}) {
+  final l = letras.toLowerCase();
+  for (var i = max(0, desde); i < t.length; i++) {
+    // La palabra entera («mpto»).
+    if (t[i].w == l) return i;
+    var k = 0;
+    while (i + k < t.length && k < l.length && t[i + k].letra == l[k]) {
+      k++;
+    }
+    if (k == l.length) return i;
+  }
+  return -1;
+}
+
+/// Primera palabra que se parece a alguna de [claves] (distancia ≤ [tope]).
+int _buscarPalabra(List<_Tok> t, Iterable<String> claves, {int tope = 1, int desde = 0}) {
+  for (var i = max(0, desde); i < t.length; i++) {
+    for (final c in claves) {
+      final w = t[i].w;
+      if (w == c || (c.length >= 5 && distanciaPalabras(w, c, tope) <= tope)) return i;
+    }
+  }
+  return -1;
+}
+
+/// Busca una frase de varias palabras seguidas.
+int _buscarFrase(List<_Tok> t, List<String> frase) {
+  for (var i = 0; i + frase.length <= t.length; i++) {
+    var ok = true;
+    for (var k = 0; k < frase.length && ok; k++) {
+      ok = t[i + k].w == frase[k];
+    }
+    if (ok) return i;
+  }
+  return -1;
+}
+
+/// Revisa lo que dijo el estudiante para el tránsito [a].
+Revision revisarAutorizacion(Autorizacion a, String oido) {
+  final t = _tokens(oido);
+  final partes = <Parte, bool>{};
+  final motivos = <Parte, String>{};
+  final en = a.ingles;
+  void marcar(Parte p, bool ok, String motivo) {
+    partes[p] = ok;
+    if (!ok) motivos[p] = motivo;
+  }
+
+  // Idioma: el de la aerolínea.
+  final idioma = idiomaDe(oido);
+  final esperado = en ? 'en' : 'es';
+  marcar(Parte.idioma, idioma == null || idioma == esperado,
+      en ? '${a.nombreAerolinea} habla inglés: la autorización va en inglés.' : '${a.nombreAerolinea} habla español: la autorización va en español.');
+
+  // Indicativo: la aerolínea y su número.
+  final texto = ' ${t.map((x) => x.w).join(' ')} ';
+  var posAerolinea = -1;
+  for (final alias in [a.nombreAerolinea.toLowerCase(), ...a.datosAerolinea.alias]) {
+    final palabras = palabrasConCifras(alias);
+    if (palabras.isEmpty || !texto.contains(' ${palabras.join(' ')} ')) continue;
+    posAerolinea = _buscarFrase(t, palabras);
+    if (posAerolinea >= 0) {
+      posAerolinea += palabras.length;
+      break;
+    }
+  }
+  final posNumero = posAerolinea < 0 ? -1 : _buscarCifras(t, a.numero, desde: posAerolinea, hasta: posAerolinea + 3);
+  marcar(Parte.indicativo, posAerolinea >= 0 && posNumero >= 0,
+      posAerolinea < 0 ? 'No se oyó «${a.nombreAerolinea}».' : 'No se oyó el número de vuelo ${a.numero}.');
+
+  // Autorizado a + destino en letras OACI.
+  final posAut = _buscarPalabra(t, en ? const ['cleared', 'clear', 'clearance', 'clean'] : const ['autorizado', 'autorizada', 'autorizo'], tope: 2);
+  final posDestino = _buscarLetras(t, a.destino);
+  marcar(Parte.limite, posAut >= 0 && posDestino >= 0,
+      posAut < 0
+          ? (en ? 'Falta «cleared to».' : 'Falta «autorizado a».')
+          : 'El destino es ${a.destino}: ${_letras(a.destino)}.');
+
+  // Ruta.
+  final bool ruta;
+  if (en) {
+    ruta = _buscarPalabra(t, const ['filed', 'file', 'filled', 'fild', 'failed', 'field', 'fired', 'filet', 'fail']) >= 0;
+  } else {
+    ruta = _buscarFrase(t, const ['plan', 'de', 'vuelo']) >= 0 || _buscarFrase(t, const ['plan', 'vuelo']) >= 0;
+  }
+  marcar(Parte.ruta, ruta, en ? 'Falta «as filed».' : 'Falta «ruta plan de vuelo».');
+
+  // SID: nombre del punto, 5 y Lima, con «ascienda vía la salida» / «climb via the SID».
+  final nombre = sidPorNombre(a.sid) == null ? a.sid : RegExp(r'^[A-Z]+').firstMatch(a.sid)![0]!.toLowerCase();
+  var posSid = -1;
+  for (var i = 0; i < t.length && posSid < 0; i++) {
+    var junto = '';
+    for (var k = 0; k < 3 && i + k < t.length; k++) {
+      junto += t[i + k].w;
+      if (junto.length > nombre.length + 2) break;
+      if (distanciaPalabras(junto, nombre, 2) <= 2 && junto.length >= nombre.length - 1) {
+        posSid = i + k + 1;
+        break;
+      }
+    }
+  }
+  final digitoSid = RegExp(r'\d').firstMatch(a.sid)![0]!;
+  final letraSid = a.sid.substring(a.sid.length - 1).toLowerCase();
+  var serie = false;
+  if (posSid >= 0) {
+    final p5 = _buscarCifras(t, digitoSid, desde: posSid, hasta: posSid + 3);
+    if (p5 >= 0) {
+      final pl = _buscarLetras(t, letraSid, desde: p5 + 1);
+      serie = pl >= 0 && pl <= p5 + 2;
+    }
+  }
+  final asciende = _buscarPalabra(t, en ? const ['climb', 'clime', 'climbing'] : const ['ascienda', 'asciende', 'ascender', 'suba'], tope: 2) >= 0;
+  marcar(Parte.sid, posSid >= 0 && serie && asciende,
+      posSid < 0
+          ? 'La salida es la ${sidEscrita(a.sid)}.'
+          : !serie
+              ? 'Diga la salida completa: ${sidEscrita(a.sid)}.'
+              : (en ? 'Falta «climb via the SID».' : 'Falta «ascienda vía la salida».'));
+
+  // Nivel de vuelo.
+  final posNivel = _buscarPalabra(t, en ? const ['level', 'fl'] : const ['nivel'], tope: 1);
+  final nivelOk = posNivel >= 0 && _buscarCifras(t, a.nivel, desde: posNivel, hasta: posNivel + 5) >= 0;
+  marcar(Parte.nivel, nivelOk,
+      posNivel < 0 ? (en ? 'Falta «flight level ${a.nivel}».' : 'Falta «a nivel de vuelo ${a.nivel}».') : 'El nivel es ${a.nivel}.');
+
+  // Código.
+  final posCodigo = _buscarPalabra(t, en ? const ['squawk', 'squak', 'squack', 'squad', 'squat', 'squark', 'skuak', 'scuac'] : const ['codigo', 'transpondedor'], tope: 2);
+  final codigoOk = posCodigo >= 0 && _buscarCifras(t, a.codigo, desde: posCodigo, hasta: posCodigo + 6) >= 0;
+  marcar(Parte.codigo, codigoOk, posCodigo < 0 ? (en ? 'Falta «squawk ${a.codigo}».' : 'Falta «código ${a.codigo}».') : 'El código es ${a.codigo}.');
+
+  // Frecuencia de salida.
+  final posFrec = _buscarPalabra(t, en ? const ['frequency', 'frecuency', 'frequence'] : const ['frecuencia'], tope: 2);
+  final digitos = a.frecuencia.replaceAll('.', '');
+  final frecOk = posFrec >= 0 && _buscarCifras(t, digitos, desde: posFrec, hasta: posFrec + 8, decimal: true) >= 0;
+  marcar(Parte.frecuencia, frecOk,
+      posFrec < 0 ? (en ? 'Falta «departure frequency ${a.frecuencia}».' : 'Falta «frecuencia de salida ${a.frecuencia}».') : 'La frecuencia es ${a.frecuencia}.');
+
+  return Revision(partes, motivos);
+}

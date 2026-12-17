@@ -29,6 +29,7 @@ import '../../services/sala/sala.dart';
 import '../../services/voz_torre.dart';
 import '../../services/whisper/whisper.dart';
 import 'estudio_screen.dart';
+import 'autorizaciones_screen.dart';
 import 'examen_ingles_screen.dart';
 
 part 'cursores.dart';
@@ -1139,6 +1140,42 @@ class _TorreScreenState extends State<TorreScreen> {
 
       final ejercicios = _tarjeta(icono: Icons.track_changes, titulo: 'Situaciones', hijos: [
         Wrap(spacing: 12, runSpacing: 12, children: [
+          // Ejercicio de autorizaciones ATC (pantalla propia, pista 36).
+          Container(
+            width: ancha ? 300 : double.infinity,
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.04), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
+            clipBehavior: Clip.antiAlias,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                height: 150,
+                width: double.infinity,
+                color: const Color(0xFF1C3138),
+                padding: const EdgeInsets.all(14),
+                child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(Icons.assignment_turned_in_outlined, color: Color(0xFF64B5F6), size: 40),
+                  SizedBox(height: 8),
+                  Text('COPA 242 AUTORIZADO A MPTO…\nJETBLUE 119 CLEARED TO KMIA…',
+                      textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 11.5, fontFamily: 'monospace')),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Autorizaciones ATC', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
+                  const SizedBox(height: 4),
+                  const Text('Pista 36: seis tránsitos piden su autorización, tres en español y tres en inglés. Dígala en el idioma de cada aerolínea.',
+                      style: TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3)),
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    key: const Key('situacion_autorizaciones'),
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AutorizacionesScreen(voz: voz, ops: ops))),
+                    icon: const Icon(Icons.play_arrow, size: 18),
+                    label: const Text('Entrenar'),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
           for (final sit in situaciones)
             Container(
               width: ancha ? 300 : double.infinity,
@@ -1403,7 +1440,7 @@ class _TorreScreenState extends State<TorreScreen> {
           final n = v.clasesPublicas.length;
           final tarjetas = [
             _modo('turno', Icons.flight_takeoff, 'Turno libre', 'Tráfico continuo'),
-            _modo('situaciones', Icons.track_changes, 'Situaciones', situaciones.length == 1 ? '1 ejercicio' : '${situaciones.length} ejercicios'),
+            _modo('situaciones', Icons.track_changes, 'Situaciones', '${situaciones.length + 1} ejercicios'),
             _modo('estudio', Icons.menu_book, 'Estudio', guia == null ? 'Guía IDAC' : '${guia!.length} preguntas'),
             _modo('clase', Icons.school, 'Clase', n == 0 ? 'Con instructor' : (n == 1 ? '1 clase pública' : '$n clases públicas')),
             _modo('vivo', Icons.podcasts, 'En vivo', !salaDisponible || v.gente.isEmpty ? 'Mirar a otros' : '${v.gente.length} en línea · ${v.practicando} practicando'),
