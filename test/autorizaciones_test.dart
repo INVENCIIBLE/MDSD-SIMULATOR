@@ -37,10 +37,10 @@ void main() {
 
   test('el ejemplo en inglés sale completo, también como lo escribe el reconocedor', () {
     final r = revisarAutorizacion(ejemploIngles,
-        'jetblue one one niner cleared to kilo mike india alfa as filed, climb via the SID nubix five lima to flight level 320, squawk 4031 departure frequency one one niner decimal three');
+        'jetblue one one niner cleared to kilo mike india alfa as filed, climb via the SID nubix five lima to one five thousand feet, squawk 4031 departure frequency one one niner decimal three');
     expect(r.faltan, isEmpty, reason: '${r.motivos}');
     final w = revisarAutorizacion(ejemploIngles,
-        'JetBlue 119, cleared to KMIA as filed. Climb via the SID NUBIX 5L to flight level 320, squawk 4031, departure frequency 119.3.');
+        'JetBlue 119, cleared to KMIA as filed. Climb via the SID NUBIX 5L to 15,000 feet, squawk 4031, departure frequency 119.3.');
     expect(w.faltan, isEmpty, reason: '${w.motivos}');
   });
 
@@ -65,12 +65,36 @@ void main() {
     expect(r.partes[Parte.indicativo], isTrue);
     expect(r.partes[Parte.limite], isTrue);
 
-    final sinRuta = revisarAutorizacion(ejemploIngles, 'JetBlue 119 cleared to kilo mike india alfa climb via the SID nubix 5 lima to flight level 320 squawk 4031 departure frequency 119.3');
+    final sinRuta = revisarAutorizacion(ejemploIngles, 'JetBlue 119 cleared to kilo mike india alfa climb via the SID nubix 5 lima to one five thousand feet squawk 4031 departure frequency 119.3');
     expect(sinRuta.faltan, [Parte.ruta]);
   });
 
+  test('con la 119.3 siempre 15000 pies, dicho uno cinco mil pies / one five thousand feet', () {
+    for (var s = 0; s < 40; s++) {
+      for (final a in nuevaRonda(azar: Random(s))) {
+        expect(a.enPies, a.frecuencia == '119.3', reason: a.id);
+        if (a.enPies) {
+          expect(a.frase(), contains(a.ingles ? 'to one five thousand feet' : 'a uno cinco mil pies'));
+          expect(a.frase(), isNot(contains(a.ingles ? 'flight level' : 'nivel de vuelo')));
+        }
+      }
+    }
+    const es = Autorizacion(aerolinea: 'AVA', numero: '909', tipo: 'A320', destino: 'SKRG', sid: 'SERTI5L', nivel: '150', codigo: '7122', frecuencia: '119.3');
+    for (final dicho in [
+      'Avianca 909 autorizado a sierra kilo romeo golf ruta plan de vuelo ascienda vía la salida serti 5 lima a uno cinco mil pies código 7122 frecuencia de salida 119.3',
+      'Avianca 909 autorizado a sierra kilo romeo golf ruta plan de vuelo ascienda vía la salida serti 5 lima a quince mil pies código 7122 frecuencia de salida 119.3',
+      'Avianca 909 autorizado a SKRG ruta plan de vuelo ascienda vía la salida serti 5 lima a 15000 pies código 7122 frecuencia de salida 119.3',
+    ]) {
+      expect(revisarAutorizacion(es, dicho).faltan, isEmpty, reason: dicho);
+    }
+    // Decir un nivel de vuelo con la 119.3 queda mal.
+    final mal = revisarAutorizacion(es,
+        'Avianca 909 autorizado a sierra kilo romeo golf ruta plan de vuelo ascienda vía la salida serti 5 lima a nivel de vuelo 350 código 7122 frecuencia de salida 119.3');
+    expect(mal.faltan, [Parte.nivel]);
+  });
+
   test('Haiku solo suma partes, nunca cambia el idioma', () {
-    final r = revisarAutorizacion(ejemploIngles, 'jet blue 119 cleared to kilo mike india alfa as filed climb via the sid noo bicks five lima flight level 320 squawk 4031 departure frequency 119.3');
+    final r = revisarAutorizacion(ejemploIngles, 'jet blue 119 cleared to kilo mike india alfa as filed climb via the sid noo bicks five lima to fifteen thousand feet squawk 4031 departure frequency 119.3');
     final h = r.conHaiku({'sid': true, 'idioma': true, 'nivel': false});
     expect(h.partes[Parte.sid], isTrue);
     expect(h.partes[Parte.nivel], r.partes[Parte.nivel]);

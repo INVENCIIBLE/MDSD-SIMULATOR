@@ -329,7 +329,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              '${e.indicativo} · ${e.destino} · ${sidEscrita(e.sid)} · FL${e.nivel} · ${e.codigo} · ${e.frecuencia}',
+              '${e.indicativo} · ${e.destino} · ${sidEscrita(e.sid)} · ${e.nivelTirilla} · ${e.codigo} · ${e.frecuencia}',
               style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
             const SizedBox(height: 6),
@@ -389,7 +389,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
           'Seis tránsitos que salen por la pista 36 le piden su autorización: tres hablan español y tres hablan inglés, '
           'y cada vez son otros. Dígale a cada uno su autorización en SU idioma, con el formato del ejemplo: '
           'indicativo, autorizado a (destino en letras OACI), ruta plan de vuelo, ascienda vía la salida, '
-          'nivel de vuelo, código y frecuencia de salida.',
+          'nivel de vuelo (con la 119.3, uno cinco mil pies), código y frecuencia de salida.',
           style: TextStyle(color: Colors.white70, height: 1.4),
         ),
         const SizedBox(height: 8),
@@ -454,7 +454,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
           _dato('Tipo', a.tipo),
           _dato('Destino', '${a.destino} · ${a.ciudad}'),
           _dato('SID (pista 36)', a.sid),
-          _dato('Nivel', 'FL${a.nivel}'),
+          _dato(a.enPies ? 'Altitud' : 'Nivel', a.nivelTirilla),
           _dato('SSR', a.codigo),
           _dato('Frec. salida', a.frecuencia),
         ]),
