@@ -6,6 +6,7 @@
 import 'dart:math';
 
 import 'aproximacion_rnav.dart';
+import 'salidas_sid.dart';
 import 'fraseologia.dart';
 import 'mdsd_datos.dart';
 
@@ -318,6 +319,9 @@ class Avion {
   double tFase = 0;
   bool transferido = false;
   bool fuera = false; // para quitarlo de la lista
+  String? sid; // salida normalizada que vuela tras despegar (solo pista 36)
+  int iSid = 0; // punto de la SID hacia el que va
+  bool sinTira = false; // su tirilla ya salió del tablero aunque siga volando
 
   Avion({
     required this.id,
@@ -539,6 +543,9 @@ class MotorTorre {
   /// entran las llegadas. Todo encendido por defecto.
   late final AproximacionRnav rnav = AproximacionRnav(cartaRnav18, grafo.nodos['T18']!);
   late final AproximacionRnav rnav36 = AproximacionRnav(cartaRnav36, grafo.nodos['T36']!);
+
+  /// Salidas normalizadas (SID 5L) de la pista 36: dibujo y vuelo.
+  late final SalidasSid sids = SalidasSid(grafo.nodos['T36']!);
 
   /// RNAV de la pista [p] (o null si no tiene).
   AproximacionRnav? rnavDe(Pista p) => switch (p.nombre) {
@@ -1288,7 +1295,7 @@ class MotorTorre {
     }
     _choques();
     for (final a in aviones) {
-      if (a.fuera) tiras.removeWhere((t) => t.id == a.id);
+      if (a.fuera || a.sinTira) tiras.removeWhere((t) => t.id == a.id);
     }
     aviones.removeWhere((a) => a.fuera);
   }
@@ -1642,6 +1649,7 @@ class MotorTorre {
         a.rumbo = p.angulo;
         if (a.vel >= velRotacion) {
           _fase(a, Fase.enVuelo);
+          if (p.nombre == '36') a.sid = sidPara(tira(a.id)?.destino ?? '');
           despegados++;
           puntos += aj.premio;
           _sistema('${_ind(a)} en el aire. +${aj.premio} puntos. Transfiéralo a salida.');
@@ -1649,6 +1657,25 @@ class MotorTorre {
         break;
 
       case Fase.enVuelo:
+        final sid = a.sid == null ? null : sidPorNombre(a.sid!);
+        if (sid != null) {
+          // Pista 36: sigue su salida normalizada hasta el último punto y ahí
+          // sale del mapa. La tirilla se quita como antes (al transferirlo).
+          if (volarSid(a, sid, sids, dt)) a.fuera = true;
+          if (a.sinTira) break;
+          if (guiado) {
+            if (a.tFase > 25) a.sinTira = true;
+          } else if (!a.transferido && a.tFase > 50) {
+            puntos -= 25;
+            ultimoError = 'No transfirió a tiempo a ${_ind(a)} (−25)';
+            tUltimoError = tiempo;
+            _sistema('No transfirió a tiempo a ${_ind(a)} (−25).', sonido: Sonido.mareo);
+            a.sinTira = true;
+          } else if (a.transferido && a.tFase > 8) {
+            a.sinTira = true;
+          }
+          break;
+        }
         a.vel = min(95, a.vel + 1.0 * dt);
         a.sPista += a.vel * dt;
         a.pos = p.punto(a.sPista);
