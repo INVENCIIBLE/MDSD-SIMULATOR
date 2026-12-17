@@ -1564,9 +1564,9 @@ class MotorTorre {
             // Sin nadie más por pasar, a los 90 s sale igual; si hay salidas
             // aún sin retroceso que pasarían por detrás, espera hasta 4 min.
             cumplido = pasados >= a.retrocesoTras || (a.tSinEstorbo > 90 && porVenir == 0 && (quietos == 0 || a.tSinEstorbo > 240));
-            // Con la condición cumplida ya no espera a quien solo «va a pasar»
-            // algún día: basta con que nadie esté en su camino ni acercándose.
-            listo = cumplido && _bloqueoRetroceso(a, ruta).isEmpty;
+            // Con la condición cumplida retrocede ya, haya lo que haya detrás:
+            // si choca, es cosa del controlador.
+            listo = cumplido;
           }
           if (listo) {
             a.retrocesoPendiente = false;
@@ -2046,37 +2046,9 @@ class MotorTorre {
   bool _seMueve(Avion b) =>
       b.giroRampa <= 0 && !b.mantener && (b.fase == Fase.rodandoLlegada || b.fase == Fase.rodandoSalida || b.fase == Fase.retrocediendo || b.fase == Fase.librando || b.fase == Fase.alineando);
 
-  /// Avión que el retroceso en marcha de [a] iría a golpear si sigue: alguien
-  /// en tierra fuera de su puesto que quedaría a menos de 50 m y más cerca que
-  /// ahora (el que se aleja no lo detiene).
-  Avion? _estorboEnRetroceso(Avion a) {
-    if (a.ruta.length < 2 || a.iRuta >= a.ruta.length - 1) return null;
-    final n0 = grafo.nodos[a.ruta[a.iRuta]]!, n1 = grafo.nodos[a.ruta[a.iRuta + 1]]!;
-    final l = n0.dist(n1);
-    final d = min(l, a.dTramo + 6);
-    final sig = l == 0 ? n1 : n0 + (n1 - n0) * (d / l);
-    for (final b in aviones) {
-      if (b == a || b.fuera || !_enTierraFuera.contains(b.fase)) continue;
-      final ahora = a.pos.dist(b.pos), luego = sig.dist(b.pos);
-      if (luego < 50 && luego < ahora - 0.5) return b;
-    }
-    return null;
-  }
-
   void _moverRetroceso(Avion a, double dt) {
+    // No se detiene por lo que tenga detrás: retrocede hasta el final.
     a.vel = a.mantener ? 0 : velRetroceso;
-    if (a.vel > 0) {
-      final b = _estorboEnRetroceso(a);
-      if (b != null) {
-        a.vel = 0;
-        if (!a.avisoBloqueo) {
-          a.avisoBloqueo = true;
-          _sistema('${_ind(a)} detiene el retroceso: tránsito ${_ind(b)} por detrás.');
-        }
-        return;
-      }
-      a.avisoBloqueo = false;
-    }
     var resto = a.vel * dt;
     while (resto > 0 && a.iRuta < a.ruta.length - 1) {
       final l = grafo.nodos[a.ruta[a.iRuta]]!.dist(grafo.nodos[a.ruta[a.iRuta + 1]]!);
@@ -2774,31 +2746,24 @@ class MotorTorre {
         }
         a.retrocesoTras = 0;
         a.esperaLargo = false;
+        // El piloto retrocede siempre que se le aprueba: si hay alguien
+        // detrás y chocan, es cosa del controlador (queda la falta).
         final rutaR = _rutaRetroceso(a);
         final estorbo = _conflictoRetroceso(a, rutaR);
         if (estorbo != null) {
-          a.retrocesoPendiente = true;
-          _colacion(a, 'Hay un tránsito por detrás, mantenemos posición hasta que pase', null, 'Negative, traffic behind us, holding position until it passes');
           if (estorbo.esLlegada && !_seMueve(estorbo) || estorbo.esLlegada && estorbo.fase != Fase.rodandoLlegada) {
             _falta('aprobó el retroceso de ${_ind(a)} con ${_ind(estorbo)} en camino a ${posicionEscrita(estorbo.puesto)} por detrás');
           } else if (_seMueve(estorbo)) {
             _falta('aprobó el retroceso de ${_ind(a)} con ${_ind(estorbo)} cruzando por detrás');
           }
-        } else {
-          final c = o.cara == null ? '' : (o.cara == 'N' ? ', cara norte' : ', cara sur');
-          final l = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', retroceso largo' : ', retroceso corto');
-          final cEn = o.cara == null ? '' : (o.cara == 'N' ? ', facing north' : ', facing south');
-          final lEn = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', long push back' : ', short push back');
-          _colacion(a, 'Retroceso y encendido aprobado$c$l', null, 'Push back and start up approved$cEn$lEn');
-          if (aviones.any((b) => b != a && _largoQueSeAleja(a, b, rutaR) && _chocanRetrocesos(a, rutaR, b)) && _bloqueoRetroceso(a, rutaR).isNotEmpty) {
-            // El vecino va en retroceso largo: el corto sale detrás, cuando
-            // el largo haya dejado libre el carril.
-            a.esperaLargo = true;
-            a.retrocesoPendiente = true;
-          } else {
-            _iniciarRetroceso(a);
-          }
         }
+        final c = o.cara == null ? '' : (o.cara == 'N' ? ', cara norte' : ', cara sur');
+        final l = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', retroceso largo' : ', retroceso corto');
+        final cEn = o.cara == null ? '' : (o.cara == 'N' ? ', facing north' : ', facing south');
+        final lEn = o.retroceso == null ? '' : (o.retroceso == 'L' ? ', long push back' : ', short push back');
+        _colacion(a, 'Retroceso y encendido aprobado$c$l', null, 'Push back and start up approved$cEn$lEn');
+        a.retrocesoPendiente = false;
+        _iniciarRetroceso(a);
         break;
 
       case Accion.giro180:

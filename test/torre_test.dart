@@ -293,7 +293,7 @@ void main() {
       expect(hasta(m, () => s.fase == Fase.alineado, 120), isTrue);
       expect(m.terminado, isFalse);
     });
-    test('retroceso con el carril ocupado: espera y sale solo', () {
+    test('retroceso con el carril ocupado: retrocede igual y choca', () {
       final m = motor();
       final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
       final b = m.crearSalida(aerolinea: jbu, puesto: 'P16', id: 'JBU1164')!;
@@ -301,10 +301,10 @@ void main() {
       hasta(m, () => a.fase == Fase.listoRodar);
       textos(m);
       m.ejecutar('jetblue 1164 retroceso aprobado');
-      expect(textos(m).last, startsWith('Hay un tránsito por detrás, mantenemos posición hasta que pase'));
-      expect(b.fase, Fase.enPuesto);
-      m.ejecutar('arajet 537 ruede a punto de espera pista 18');
-      expect(hasta(m, () => b.fase == Fase.listoRodar, 300), isTrue);
+      expect(textos(m).last, startsWith('Retroceso y encendido aprobado'));
+      expect(b.fase, Fase.retrocediendo);
+      expect(hasta(m, () => m.terminado, 120), isTrue);
+      expect(m.motivoFin, contains('Choque'));
     });
   });
 
@@ -576,7 +576,7 @@ void main() {
       expect(b.nodoActual, 'A_H');
     });
 
-    test('retroceso con otro cruzando por detrás: falta y espera', () {
+    test('retroceso con otro cruzando por detrás: falta y retrocede igual', () {
       final m = motor();
       final l = m.crearLlegada(aerolinea: jbu, puesto: 'P18', id: 'JBU1164', distancia: 3000)!;
       m.ejecutar('jetblue 1164 autorizado a aterrizar');
@@ -587,9 +587,7 @@ void main() {
       final faltas = m.faltas;
       m.ejecutar('arajet 121 retroceso aprobado');
       expect(m.faltas, faltas + 1);
-      expect(s.fase, Fase.enPuesto);
-      expect(hasta(m, () => s.fase == Fase.listoRodar, 400), isTrue);
-      expect(m.terminado, isFalse);
+      expect(s.fase, Fase.retrocediendo);
     });
 
     test('solo el número basta y a la segunda aprende el nombre', () {
@@ -715,9 +713,7 @@ void main() {
       m.ejecutar('dominican 121 retroceso aprobado');
       expect(m.faltas, faltas + 1);
       expect(m.ultimoError, contains('en camino a P-16'));
-      expect(s.fase, Fase.enPuesto);
-      expect(hasta(m, () => l.fase == Fase.estacionado), isTrue);
-      expect(hasta(m, () => s.fase == Fase.listoRodar, 200), isTrue);
+      expect(s.fase, Fase.retrocediendo);
     });
 
     test('el que llega se queda en el puesto y luego pide salida', () {
@@ -868,17 +864,18 @@ void main() {
       expect(s.fase, Fase.retrocediendo);
     });
 
-    test('retroceso trabado: el piloto avisa quién lo tiene detrás', () {
+    test('retroceso sin condición: nunca se queda esperando ni se detiene a medio camino', () {
       final m = motor();
       final a = m.crearSalida(aerolinea: dwi, puesto: 'P15', id: 'DWI537')!;
       final b = m.crearSalida(aerolinea: jbu, puesto: 'P16', id: 'JBU1164')!;
       m.ejecutar('arajet 537 retroceso aprobado');
-      hasta(m, () => a.fase == Fase.listoRodar);
       m.ejecutar('jetblue 1164 retroceso aprobado');
-      textos(m);
-      avanzar(m, 60);
-      expect(b.fase, Fase.enPuesto);
-      expect(textos(m), contains(contains('seguimos en posición, tenemos al tránsito Dominican 537 detrás')));
+      expect(a.fase, Fase.retrocediendo);
+      expect(b.fase, Fase.retrocediendo);
+      final antes = b.pos;
+      avanzar(m, 2);
+      expect(b.pos.dist(antes), greaterThan(0.3), reason: 'sigue moviéndose aunque tenga a otro detrás');
+      expect(textos(m).where((t) => t.contains('seguimos en posición') || t.contains('mantenemos posición')), isEmpty);
     });
 
     test('retroceso luego del segundo tránsito', () {

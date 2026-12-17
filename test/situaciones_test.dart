@@ -44,17 +44,16 @@ void main() {
     expect(e.resultado!.puntaje, 100, reason: e.resultado!.motivo);
   });
 
-  test('pista 18: orden correcto y el corto sin condición también vale', () {
+  test('pista 18: el corto sin condición justo después del largo retrocede ya y choca', () {
     final e = jugar('18', [
       'jetblue 254 push back and start up approved runway 18 long push back',
       'copa 242 retroceso y encendido aprobado pista 18 efectúe retroceso corto',
     ]);
-    expect(e.resultado?.aprobado, isTrue);
-    expect(e.resultado!.puntaje, 100, reason: e.resultado!.desglose.join(' / '));
+    expect(e.resultado?.aprobado, isFalse);
   });
 
   for (final pista in ['18', '36']) {
-    test('pista $pista: corto a la vez que el largo del vecino, sin falta ni choque', () {
+    test('pista $pista: corto a la vez que el largo del vecino: retroceden los dos y chocan', () {
       final s = situaciones.first;
       final m = MotorTorre(s.config(pista));
       s.preparar(m);
@@ -69,13 +68,12 @@ void main() {
       m.ejecutar(orden['$largo L']!);
       m.tick(1);
       m.ejecutar(orden['$corto C']!);
-      expect(m.faltas, 0, reason: m.ultimoError);
-      for (var i = 0; i < 400; i++) {
+      expect(m.avion('JBU254')!.fase, Fase.retrocediendo);
+      expect(m.avion('CMP242')!.fase, Fase.retrocediendo);
+      for (var i = 0; i < 400 && !m.terminado; i++) {
         m.tick(0.5);
       }
-      expect(m.terminado, isFalse, reason: m.motivoFin);
-      expect(m.avion('JBU254')!.fase, Fase.listoRodar);
-      expect(m.avion('CMP242')!.fase, Fase.listoRodar);
+      expect(m.motivoFin, contains('Choque'));
     });
   }
 
