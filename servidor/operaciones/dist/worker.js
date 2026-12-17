@@ -100,7 +100,7 @@ Recibes lo <esperado> y decides, parte por parte, si el estudiante la dijo bien.
 - limite: \xABautorizado a\xBB / \xABcleared to\xBB y el destino en letras OACI (deletreadas o como palabra).
 - ruta: \xABruta plan de vuelo\xBB / \xABas filed\xBB.
 - sid: \xABascienda v\xEDa la salida\xBB / \xABclimb via the SID\xBB y el nombre completo de la salida (punto, n\xFAmero y letra, como IPSIX 5 Lima).
-- nivel: \xABnivel de vuelo\xBB / \xABflight level\xBB y el nivel.
+- nivel: \xABnivel de vuelo\xBB / \xABflight level\xBB y el nivel; o, si lo esperado es en pies, la altitud en pies (15000: \xABuno cinco mil pies\xBB / \xABone five thousand feet\xBB, tambi\xE9n \xABquince mil pies\xBB o \xABfifteen thousand feet\xBB).
 - codigo: \xABc\xF3digo\xBB / \xABsquawk\xBB y el c\xF3digo de cuatro cifras.
 - frecuencia: \xABfrecuencia de salida\xBB / \xABdeparture frequency\xBB y la frecuencia.
 

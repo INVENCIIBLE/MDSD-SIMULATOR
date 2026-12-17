@@ -115,7 +115,7 @@ Recibes lo <esperado> y decides, parte por parte, si el estudiante la dijo bien.
 - limite: «autorizado a» / «cleared to» y el destino en letras OACI (deletreadas o como palabra).
 - ruta: «ruta plan de vuelo» / «as filed».
 - sid: «ascienda vía la salida» / «climb via the SID» y el nombre completo de la salida (punto, número y letra, como IPSIX 5 Lima).
-- nivel: «nivel de vuelo» / «flight level» y el nivel.
+- nivel: «nivel de vuelo» / «flight level» y el nivel; o, si lo esperado es en pies, la altitud en pies (15000: «uno cinco mil pies» / «one five thousand feet», también «quince mil pies» o «fifteen thousand feet»).
 - codigo: «código» / «squawk» y el código de cuatro cifras.
 - frecuencia: «frecuencia de salida» / «departure frequency» y la frecuencia.
 

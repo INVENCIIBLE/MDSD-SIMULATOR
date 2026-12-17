@@ -93,6 +93,19 @@ class Autorizacion {
   });
 
   String get id => '$aerolinea$numero';
+
+  /// Con la frecuencia 119.3 se autoriza siempre a 15 000 pies (nivel 150),
+  /// que se dice «uno cinco mil pies» / «one five thousand feet» (pedido de
+  /// wellington, 2026-12-17).
+  bool get enPies => nivel == '150';
+
+  /// Lo que se ve en la tirilla: «FL330» o «15000 ft».
+  String get nivelTirilla => enPies ? '15000 ft' : 'FL$nivel';
+
+  /// «a nivel de vuelo tres tres cero» / «a uno cinco mil pies» (o en inglés).
+  String _nivelDicho(bool en) => enPies
+      ? (en ? 'one five thousand feet' : 'uno cinco mil pies')
+      : (en ? 'flight level ${_cifras(nivel, true)}' : 'nivel de vuelo ${_cifras(nivel, false)}');
   Aerolinea get datosAerolinea => aerolineaPorCodigo(aerolinea)!;
   String get nombreAerolinea => datosAerolinea.nombre;
   bool get ingles => datosAerolinea.ingles;
@@ -108,11 +121,11 @@ class Autorizacion {
     final sidTxt = sidEscrita(sid);
     if (en) {
       return '$nombreAerolinea ${_cifras(numero, true)}, cleared to ${_letras(destino)} as filed, '
-          'climb via the SID $sidTxt to flight level ${_cifras(nivel, true)}, squawk ${_cifras(codigo, true)}, '
+          'climb via the SID $sidTxt to ${_nivelDicho(true)}, squawk ${_cifras(codigo, true)}, '
           'departure frequency ${_cifras(frecuencia, true)}.';
     }
     return '$nombreAerolinea $numero, autorizado a ${_letras(destino)} ruta plan de vuelo, '
-        'ascienda vía la salida $sidTxt a nivel de vuelo ${_cifras(nivel, false)}, código ${_cifras(codigo, false)}, '
+        'ascienda vía la salida $sidTxt a ${_nivelDicho(false)}, código ${_cifras(codigo, false)}, '
         'frecuencia de salida ${_cifras(frecuencia, false)}.';
   }
 
@@ -129,16 +142,16 @@ class Autorizacion {
   /// Colación del piloto cuando la autorización salió completa (texto, hablado).
   (String, String) colacion() {
     if (ingles) {
-      final t = 'Cleared to $destino as filed, climb via the SID ${sidEscrita(sid)} to flight level $nivel, '
+      final t = 'Cleared to $destino as filed, climb via the SID ${sidEscrita(sid)} to ${enPies ? '15000 feet' : 'flight level $nivel'}, '
           'squawk $codigo, departure frequency $frecuencia, $indicativo.';
-      final h = 'Cleared to ${_letras(destino)} as filed, climb via the SID ${_sidHablada(sid, true)} to flight level ${_cifras(nivel, true)}, '
+      final h = 'Cleared to ${_letras(destino)} as filed, climb via the SID ${_sidHablada(sid, true)} to ${_nivelDicho(true)}, '
           'squawk ${_cifras(codigo, true)}, departure frequency ${_cifras(frecuencia, true)}, $nombreAerolinea ${_cifras(numero, true)}.';
       return (t, h);
     }
-    final t = 'Autorizado a $destino ruta plan de vuelo, ascendemos vía la salida ${sidEscrita(sid)} a nivel de vuelo $nivel, '
+    final t = 'Autorizado a $destino ruta plan de vuelo, ascendemos vía la salida ${sidEscrita(sid)} a ${enPies ? '15000 pies' : 'nivel de vuelo $nivel'}, '
         'código $codigo, frecuencia de salida $frecuencia, $indicativo.';
     final h = 'Autorizado a ${_letras(destino)} ruta plan de vuelo, ascendemos vía la salida ${_sidHablada(sid, false)} '
-        'a nivel de vuelo ${_cifras(nivel, false)}, código ${_cifras(codigo, false)}, frecuencia de salida ${_cifras(frecuencia, false)}, '
+        'a ${_nivelDicho(false)}, código ${_cifras(codigo, false)}, frecuencia de salida ${_cifras(frecuencia, false)}, '
         '$nombreAerolinea ${_cifras(numero, false)}.';
     return (t, h);
   }
@@ -148,7 +161,7 @@ class Autorizacion {
         'destino': '$destino (${_letras(destino)})',
         'ruta': ingles ? 'as filed' : 'ruta plan de vuelo',
         'sid': sidEscrita(sid),
-        'nivel': nivel,
+        'nivel': enPies ? (ingles ? '15000 feet (one five thousand feet)' : '15000 pies (uno cinco mil pies)') : 'nivel de vuelo $nivel',
         'codigo': codigo,
         'frecuencia': frecuencia,
       };
@@ -158,7 +171,7 @@ class Autorizacion {
 const ejemploEspanol = Autorizacion(
     aerolinea: 'CMP', numero: '242', tipo: 'B738', destino: 'MPTO', sid: 'IPSIX5L', nivel: '330', codigo: '4021', frecuencia: '124.3');
 const ejemploIngles = Autorizacion(
-    aerolinea: 'JBU', numero: '119', tipo: 'A320', destino: 'KMIA', sid: 'NUBIX5L', nivel: '320', codigo: '4031', frecuencia: '119.3');
+    aerolinea: 'JBU', numero: '119', tipo: 'A320', destino: 'KMIA', sid: 'NUBIX5L', nivel: '150', codigo: '4031', frecuencia: '119.3');
 
 /// Código de transpondedor al azar: cuatro cifras octales, nunca 00xx ni de
 /// emergencia (7500, 7600, 7700).
@@ -188,15 +201,16 @@ Autorizacion _transito(String aerolinea, Random r, Set<String> usados) {
     if (usados.contains('$aerolinea$numero')) continue;
     final destinos = destinosPorAerolinea[aerolinea] ?? const ['KMIA'];
     final destino = destinos[r.nextInt(destinos.length)];
+    final frecuencia = frecuenciasSalida[r.nextInt(frecuenciasSalida.length)];
     return Autorizacion(
       aerolinea: aerolinea,
       numero: numero,
       tipo: tipoPorAerolinea[aerolinea] ?? 'A320',
       destino: destino,
       sid: sidPara(destino),
-      nivel: _nivelPara(destino, r),
+      nivel: frecuencia == '119.3' ? '150' : _nivelPara(destino, r),
       codigo: codigoAlAzar(r),
-      frecuencia: frecuenciasSalida[r.nextInt(frecuenciasSalida.length)],
+      frecuencia: frecuencia,
     );
   }
 }
@@ -236,7 +250,7 @@ String nombreParte(Parte p) => switch (p) {
       Parte.limite => 'Autorizado a (destino en letras OACI)',
       Parte.ruta => 'Ruta plan de vuelo / as filed',
       Parte.sid => 'Ascienda vía la salida (SID)',
-      Parte.nivel => 'Nivel de vuelo',
+      Parte.nivel => 'Nivel de vuelo / altitud',
       Parte.codigo => 'Código / squawk',
       Parte.frecuencia => 'Frecuencia de salida',
     };
@@ -285,7 +299,7 @@ const Map<String, String> _letrasHabladas = {
 };
 
 /// Cifras que el reconocedor escribe como suenan en inglés aeronáutico.
-const Map<String, String> _cifrasRaras = {'tree': '3', 'fife': '5', 'fower': '4', 'nainer': '9', 'naina': '9', 'too': '2', 'won': '1'};
+const Map<String, String> _cifrasRaras = {'tree': '3', 'fife': '5', 'fower': '4', 'nainer': '9', 'naina': '9', 'too': '2', 'won': '1', 'fifteen': '15', 'quince': '15'};
 
 List<_Tok> _tokens(String texto) {
   var palabras = palabrasConCifras(texto);
@@ -307,7 +321,9 @@ List<_Tok> _tokens(String texto) {
         out.add(_Tok(p, cifra: c));
       }
     } else if (_cifrasRaras.containsKey(p)) {
-      out.add(_Tok(p, cifra: _cifrasRaras[p]));
+      for (final c in _cifrasRaras[p]!.split('')) {
+        out.add(_Tok(p, cifra: c));
+      }
     } else if (_letrasHabladas.containsKey(p)) {
       out.add(_Tok(p, letra: _letrasHabladas[p]));
     } else if (p.length == 1) {
@@ -461,11 +477,23 @@ Revision revisarAutorizacion(Autorizacion a, String oido) {
               ? 'Diga la salida completa: ${sidEscrita(a.sid)}.'
               : (en ? 'Falta «climb via the SID».' : 'Falta «ascienda vía la salida».'));
 
-  // Nivel de vuelo.
-  final posNivel = _buscarPalabra(t, en ? const ['level', 'fl'] : const ['nivel'], tope: 1);
-  final nivelOk = posNivel >= 0 && _buscarCifras(t, a.nivel, desde: posNivel, hasta: posNivel + 5) >= 0;
-  marcar(Parte.nivel, nivelOk,
-      posNivel < 0 ? (en ? 'Falta «flight level ${a.nivel}».' : 'Falta «a nivel de vuelo ${a.nivel}».') : 'El nivel es ${a.nivel}.');
+  // Nivel de vuelo (o 15 000 pies con la 119.3).
+  if (a.enPies) {
+    // «uno cinco mil pies», «quince mil pies», «15000 feet», «one five thousand feet».
+    final p15 = _buscarCifras(t, '15');
+    var miles = _buscarCifras(t, '15000') >= 0 || _buscarCifras(t, '151000') >= 0; // «quince mil» sale 15 1000
+    if (!miles && p15 >= 0) {
+      final pm = _buscarPalabra(t, const ['thousand', 'tousand', 'thousands', 'mil'], tope: 2, desde: p15 + 2);
+      miles = pm >= 0 && pm <= p15 + 3;
+    }
+    final pies = _buscarPalabra(t, en ? const ['feet', 'fit', 'feat', 'fee'] : const ['pies', 'pie'], tope: 1) >= 0;
+    marcar(Parte.nivel, miles && pies, en ? 'Diga «to one five thousand feet».' : 'Diga «a uno cinco mil pies».');
+  } else {
+    final posNivel = _buscarPalabra(t, en ? const ['level', 'fl'] : const ['nivel'], tope: 1);
+    final nivelOk = posNivel >= 0 && _buscarCifras(t, a.nivel, desde: posNivel, hasta: posNivel + 5) >= 0;
+    marcar(Parte.nivel, nivelOk,
+        posNivel < 0 ? (en ? 'Falta «flight level ${a.nivel}».' : 'Falta «a nivel de vuelo ${a.nivel}».') : 'El nivel es ${a.nivel}.');
+  }
 
   // Código.
   final posCodigo = _buscarPalabra(t, en ? const ['squawk', 'squak', 'squack', 'squad', 'squat', 'squark', 'skuak', 'scuac'] : const ['codigo', 'transpondedor'], tope: 2);
