@@ -109,7 +109,24 @@ class _Etiquetas {
   final Map<String, Offset> movidas = {}; // id -> desplazamiento (px) desde el avión
   final Map<String, Rect> cajas = {};
   final Map<String, Offset> avion = {};
+  final Map<String, Offset> todos = {}; // todos los aviones pintados, también los estacionados
   final Map<String, Offset> vfr = {}; // dónde quedó pintado cada tránsito VFR
+
+  /// Avión (o su distintivo) bajo el punto, el más cercano a menos de 24 px.
+  String? avionEn(Offset o) {
+    final r = enPunto(o);
+    if (r != null) return r;
+    String? mejor;
+    var dMin = 24.0;
+    todos.forEach((id, p) {
+      final d = (p - o).distance;
+      if (d < dMin) {
+        dMin = d;
+        mejor = id;
+      }
+    });
+    return mejor;
+  }
 
   String? enPunto(Offset o) {
     String? r;
@@ -274,6 +291,9 @@ class _TorreScreenState extends State<TorreScreen> {
   bool _tirasSinGuardar = false; // cambios del menú de tiras aún no guardados
   final Set<String> tirasSacadas = {}; // sacada del tablero: algo pendiente
   final Map<String, String> horaRodaje = {}, horaDespegue = {};
+  // Doble clic en el mapa: último toque (hora y lugar).
+  DateTime _ultimoToqueMapa = DateTime(0);
+  Offset _lugarToqueMapa = Offset.zero;
   final Map<String, String> horaToque = {}, horaCalzos = {}; // llegadas: aterrizaje y llegada a la posición
   bool verTiras = false; // en el teléfono: tiras en lugar del registro
   // Registro de radio flotante sobre el radar (pantalla ancha).
@@ -2228,7 +2248,7 @@ class _TorreScreenState extends State<TorreScreen> {
           border: Border.all(color: sacada ? const Color(0xFFFF7043) : (sel ? Colors.white : Colors.black26), width: sacada || sel ? 2 : 1),
         ),
         child: Row(children: [
-          celda(t.id, '${t.tipo}/${t.categoria}', flex: 5, fuerte: true),
+          celda(indicativoSeparado(t.id), '${t.tipo}/${t.categoria}', flex: 5, fuerte: true),
           celda(t.origen, t.destino, flex: 3),
           celda(t.puestoVisible ? posicionEscrita(t.puesto) : '—', 'gate', flex: 3),
           celda(t.hora.isEmpty ? '----' : t.hora, pendiente ? 'sin imprimir' : (a == null ? 'en plan' : (t.esLlegada ? 'ETA' : 'hora')), flex: pendiente ? 4 : 3),
@@ -2274,6 +2294,35 @@ class _TorreScreenState extends State<TorreScreen> {
             ),
         ]),
       ),
+    );
+  }
+
+  /// Tira de un avión del mapa. Un estacionado que aún no pidió nada tiene la
+  /// tira de su salida con otro indicativo: se busca por su posición.
+  String? _tiraDelAvion(MotorTorre m, String id) {
+    if (m.tira(id) != null) return id;
+    final a = m.avion(id);
+    if (a == null || !a.residente || a.puesto.isEmpty) return null;
+    for (final t in m.tiras) {
+      if (!t.esLlegada && t.puesto == a.puesto) return t.id;
+    }
+    return null;
+  }
+
+  /// Indicativo de la tirilla con la compañía un poco separada del número
+  /// (FDX 1387): el espacio va más angosto que una letra.
+  Widget _indicativo(String id, TextStyle estilo) {
+    final p = RegExp(r'^([A-Z]{3})(\d.*)$').firstMatch(id);
+    if (p == null) return Text(id, maxLines: 1, softWrap: false, style: estilo);
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(text: p.group(1)),
+        TextSpan(text: ' ', style: estilo.copyWith(fontSize: (estilo.fontSize ?? 14) * 0.45)),
+        TextSpan(text: p.group(2)),
+      ]),
+      maxLines: 1,
+      softWrap: false,
+      style: estilo,
     );
   }
 
@@ -2379,8 +2428,6 @@ class _TorreScreenState extends State<TorreScreen> {
                 style: TextStyle(color: pendiente ? Colors.white : const Color(0xFF0D47A1), fontSize: 17, fontWeight: FontWeight.w700, fontStyle: FontStyle.italic)),
           ),
         ),
-      if (!t.esLlegada && posicion.isNotEmpty)
-        Align(alignment: Alignment.centerRight, child: Text(posicion, style: TextStyle(color: pendiente ? Colors.white : const Color(0xFF0D47A1), fontSize: 12, fontWeight: FontWeight.w700, fontStyle: FontStyle.italic))),
     ]);
     final marcas = pendiente
         ? null
@@ -2412,9 +2459,24 @@ class _TorreScreenState extends State<TorreScreen> {
         col(
           15,
           Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            etiqueta,
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              etiqueta,
+              // Salidas: la posición, pequeña, encima del indicativo y un poco a la derecha.
+              if (!t.esLlegada && posicion.isNotEmpty)
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: Text(posicion,
+                        key: ValueKey('posTira_${t.id}'),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.clip,
+                        style: TextStyle(color: pendiente ? Colors.white : const Color(0xFF0D47A1), fontSize: 9.5, fontWeight: FontWeight.w700, fontStyle: FontStyle.italic, height: 1.2)),
+                  ),
+                ),
+            ]),
             const SizedBox(height: 6),
-            Text(t.id, maxLines: 1, softWrap: false, style: st(15, fuerte: true)),
+            _indicativo(t.id, st(15, fuerte: true)),
           ]),
           linea: false,
         ),
@@ -3577,6 +3639,18 @@ class _TorreScreenState extends State<TorreScreen> {
               _foco.unfocus();
               if (e.kind == PointerDeviceKind.mouse && (e.buttons & kMiddleMouseButton) != 0) {
                 setState(() => medidor.empezar(m, e.localPosition, aPantalla, aMundo));
+                return;
+              }
+              // Doble clic sobre un avión: abre su Planning Window.
+              if (e.kind == PointerDeviceKind.mouse && (e.buttons & kPrimaryMouseButton) == 0) return;
+              final ahora = DateTime.now();
+              final doble = ahora.difference(_ultimoToqueMapa) < const Duration(milliseconds: 350) && (e.localPosition - _lugarToqueMapa).distance < 18;
+              _ultimoToqueMapa = doble ? DateTime(0) : ahora;
+              _lugarToqueMapa = e.localPosition;
+              if (doble && !lapiz.activo) {
+                final id = etiquetas.avionEn(e.localPosition);
+                final tira = id == null ? null : _tiraDelAvion(m, id);
+                if (tira != null) _abrirPlanning(tira);
               }
             },
             onPointerMove: (e) {
@@ -4077,6 +4151,7 @@ class _MapaPainter extends CustomPainter {
     final pendientes = <(Avion, Offset, double, String)>[];
     etiquetas.cajas.clear();
     etiquetas.avion.clear();
+    etiquetas.todos.clear();
     etiquetas.movidas.removeWhere((id, _) => m.avion(id) == null);
     for (final a in m.aviones) {
       var o = pt(a.pos);
@@ -4091,6 +4166,7 @@ class _MapaPainter extends CustomPainter {
         o = cen + v * min(sx, sy);
         fuera = true;
       }
+      etiquetas.todos[a.id] = o;
       final sel = a.id == seleccionado;
       // Los estacionados que aún no piden nada van en gris y sin distintivo.
       final color = a.residente ? const Color(0xFF90A4AE) : (a.esLlegada ? const Color(0xFF4DD0E1) : const Color(0xFFFFCA28));

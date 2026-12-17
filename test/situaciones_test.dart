@@ -232,7 +232,7 @@ void main() {
     await t.pump();
     await t.tap(find.byKey(const Key('situacion_retroceso_p14_p15')));
     await t.pump(const Duration(milliseconds: 100));
-    final tira = find.text('JBU254').first;
+    final tira = find.text('JBU 254').first;
     final antes = t.getTopLeft(tira).dy;
     await t.tap(find.byKey(const Key('bajarSalidas')));
     await t.pump();

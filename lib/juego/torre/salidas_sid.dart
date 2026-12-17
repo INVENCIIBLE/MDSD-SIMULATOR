@@ -336,3 +336,10 @@ bool volarSid(Avion a, Sid s, SalidasSid g, double dt) {
   if (d < anticipo || atras) a.iSid++;
   return a.iSid >= s.puntos.length;
 }
+
+/// Indicativo como se escribe en la tirilla: compañía y número separados
+/// (FDX1387 → FDX 1387).
+String indicativoSeparado(String id) {
+  final p = RegExp(r'^([A-Z]{3})(\d.*)$').firstMatch(id);
+  return p == null ? id : '${p.group(1)} ${p.group(2)}';
+}

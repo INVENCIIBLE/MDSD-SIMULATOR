@@ -381,6 +381,10 @@ class Tira {
   /// Estado en tierra de la salida en la ventana Departure FPL (GND-DEP):
   /// PENDING, RQ-ATC, PUSH-BACK, TAXYING, RELEASED o TAKE OFF.
   String gndDep;
+  /// Nivel autorizado (CFL) de Departure FPL; vacío = el de la tirilla.
+  String cfl;
+  /// Texto libre de la columna OP TEXT.
+  String opText;
   Tira({
     required this.id,
     required this.esLlegada,
@@ -393,6 +397,8 @@ class Tira {
     required this.hora,
     this.puestoVisible = true,
     this.gndDep = 'PENDING',
+    this.cfl = '',
+    this.opText = '',
   });
   String get categoria => pesada ? 'H' : 'M';
 }
@@ -641,17 +647,20 @@ class MotorTorre {
 
   /// «Imprime» la tira de una salida. La hora (HHMM) debe ser al menos 30
   /// minutos después de la hora actual. Devuelve null si quedó impresa, o el
-  /// motivo si no.
-  String? imprimirTira(String id, String hhmm) {
+  /// motivo si no. [desde]: minuto del día desde el que se cuentan los 30
+  /// (por defecto, la hora actual; la Planning Window pasa la de cuando se
+  /// empezó a escribir, para que no falle si el reloj avanzó mientras tanto).
+  String? imprimirTira(String id, String hhmm, {int? desde}) {
     final t = tira(id);
     if (t == null) return 'Esa tira ya no existe.';
     final limpio = hhmm.replaceAll(RegExp(r'[^0-9]'), '');
     if (limpio.length != 4) return 'Escriba la hora con cuatro cifras, por ejemplo ${_hhmm(minutosReloj + 30)}.';
     final h = int.parse(limpio.substring(0, 2)), m = int.parse(limpio.substring(2));
     if (h > 23 || m > 59) return 'Hora no válida.';
-    var dif = h * 60 + m - minutosReloj;
+    final base = desde ?? minutosReloj;
+    var dif = h * 60 + m - base;
     if (dif < -720) dif += 1440; // pasa la medianoche
-    if (dif < 30) return 'La hora debe ser al menos 30 minutos después de la actual (${_hhmm(minutosReloj + 30)} o más).';
+    if (dif < 30) return 'La hora debe ser al menos 30 minutos después de la actual (${_hhmm(base + 30)} o más).';
     t.impresa = true;
     t.hora = limpio;
     return null;

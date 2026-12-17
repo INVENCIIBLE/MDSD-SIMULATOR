@@ -260,7 +260,7 @@ class FotoClase {
         'guiado': guiado,
         'ver': version,
         'ti': [
-          for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora, t.gndDep],
+          for (final t in tiras) [t.id, t.esLlegada ? 1 : 0, t.tipo, t.pesada ? 1 : 0, t.origen, t.destino, t.puesto, t.impresa ? 1 : 0, t.puestoVisible ? 1 : 0, t.hora, t.gndDep, t.cfl, t.opText],
         ],
       };
 
@@ -303,6 +303,8 @@ class FotoClase {
             puestoVisible: t[8] == 1,
             hora: '${t[9]}',
             gndDep: t.length > 10 ? '${t[10]}' : 'PENDING',
+            cfl: t.length > 11 ? '${t[11]}' : '',
+            opText: t.length > 12 ? '${t[12]}' : '',
           ),
       ],
     );

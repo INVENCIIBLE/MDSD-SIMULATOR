@@ -2,6 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/screens/juego/torre_screen.dart';
 
+/// Hora del aviso de la Planning Window («… actual + 30 min: HHMM)…»).
+String propuesta(WidgetTester t) {
+  final aviso = t.widget<Text>(find.byKey(const Key('avisoPlanning'))).data!;
+  return RegExp(r'min: (\d{4})').firstMatch(aviso)!.group(1)!;
+}
+
 void main() {
   TorreScreen.servidorOps = '';
   for (final tam in [const Size(390, 844), const Size(1280, 800)]) {
@@ -28,11 +34,26 @@ void main() {
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('planningWindow')), findsOneWidget);
       expect(find.text('INACTIVE'), findsOneWidget);
+      expect(find.text('STAND'), findsNothing, reason: 'la posición va en la tirilla');
+      expect((t.widget<Text>(find.descendant(of: find.byKey(const Key('ssrPlanning')), matching: find.byType(Text)))).data, matches(RegExp(r'^[0-7]{4}$')));
+      expect((t.widget<Text>(find.byKey(const Key('rutaPlanning')))).data, isNotEmpty);
       await t.ensureVisible(find.byKey(const Key('etdPlanning')));
       await t.tap(find.byKey(const Key('etdPlanning')));
       await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('INACTIVE'), findsOneWidget, reason: 'tocar ETD solo deja escribir la hora');
+      expect(find.byKey(const Key('etdEntrada')), findsOneWidget);
+      final hora = propuesta(t);
+      // Una hora incompleta no vale.
+      await t.enterText(find.byKey(const Key('etdEntrada')), '12');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pump(const Duration(milliseconds: 200));
+      expect(find.text('INACTIVE'), findsOneWidget);
+      expect(find.textContaining('cuatro cifras'), findsOneWidget);
+      await t.enterText(find.byKey(const Key('etdEntrada')), hora);
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pump(const Duration(milliseconds: 400));
       expect(find.text('ACTIVE'), findsOneWidget);
-      expect(find.textContaining('pasado a Departure FPL'), findsOneWidget);
+      expect(find.textContaining('tira impresa'), findsOneWidget);
       await t.tap(find.byKey(const Key('cerrarPlanning')));
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byKey(ValueKey('fpl_$id')), findsNothing);
@@ -44,6 +65,14 @@ void main() {
       await t.tap(find.byKey(const ValueKey('gndOpcion_TAKE OFF')));
       await t.pump(const Duration(milliseconds: 400));
       expect(find.descendant(of: find.byKey(ValueKey('dep_$id')), matching: find.text('TAKE OFF')), findsOneWidget);
+      // CFL y OP TEXT se escriben en la misma ventana.
+      await t.enterText(find.byKey(ValueKey('cfl_$id')), '390');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pump(const Duration(milliseconds: 100));
+      await t.enterText(find.byKey(ValueKey('op_$id')), 'pide 370');
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.descendant(of: find.byKey(ValueKey('dep_$id')), matching: find.text('390')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(ValueKey('dep_$id')), matching: find.text('pide 370')), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.tap(find.byKey(const Key('pausa')));
       await t.pump(const Duration(milliseconds: 100));
