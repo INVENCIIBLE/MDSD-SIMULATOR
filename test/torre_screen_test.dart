@@ -77,6 +77,37 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
       expect(find.text('BARRA D ON'), findsOneWidget);
       expect(t.takeException(), isNull);
+      if (tam.width >= 1000) {
+        // Marca de idioma en una tira de aire: al tocar EN se va ES y vuelve al tocarla otra vez.
+        Finder marca(String op) => find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('marca_idioma_${op}_') && !(w.key! as ValueKey<String>).value.contains('muestra'));
+        final antesEs = marca('ES').evaluate().length;
+        expect(antesEs, greaterThan(0));
+        expect(find.text('LAND'), findsWidgets);
+        await t.tap(marca('EN').first);
+        await t.pump();
+        expect(marca('ES').evaluate().length, antesEs - 1);
+        await t.tap(marca('EN').first);
+        await t.pump();
+        expect(marca('ES').evaluate().length, antesEs);
+        // Registro de radio flotante sobre el radar: crece, se mueve y se minimiza.
+        final chat = find.byKey(const Key('chatFlotante'));
+        final antes = t.getSize(chat);
+        await t.drag(find.byKey(const Key('alzarChat')), const Offset(0, -60));
+        await t.drag(find.byKey(const Key('ensancharChat')), const Offset(40, 0));
+        await t.pump();
+        expect(t.getSize(chat).width, greaterThan(antes.width + 10));
+        expect(t.getSize(chat).height, greaterThan(antes.height + 30));
+        final x = t.getTopLeft(chat).dx;
+        await t.drag(find.byKey(const Key('moverChat')), const Offset(30, 0));
+        await t.pump();
+        expect(t.getTopLeft(chat).dx, greaterThan(x));
+        await t.tap(find.byKey(const Key('minimizarChat')));
+        await t.pump();
+        expect(chat, findsNothing);
+        await t.tap(find.byKey(const Key('abrirChat')));
+        await t.pump();
+        expect(chat, findsOneWidget);
+      }
       await t.tap(find.byKey(const Key('pausa')));
       await t.pump(const Duration(milliseconds: 100));
       expect(find.byTooltip('Reanudar'), findsOneWidget);

@@ -132,6 +132,8 @@ Un tipo de ejercicio dentro de la clase con instructor (instructor, estudiante y
 
 Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. Las de llegada aparecen solas. Las de salida están en la lista de abajo: se «imprimen» con doble clic (o el botón de la impresora) poniendo una hora 30 minutos o más después de la actual. Cada tira trae indicativo, tipo y categoría (M o H), origen, destino, gate y hora.
 
+En computadora, las tiras tienen una sección a la derecha con marcas. Se configuran en la tarjeta «Tiras» del menú principal, por separado para las de aire y las de tierra: cada marca tiene un interruptor y un cuadrito para elegir dónde va. Hay idioma del avión (EN/ES), «C+APP» (condiciones + approach, solo aire) y las marcas propias que se quieran, de hasta 5 letras. En las de aire el centro es del check con «LAND» y las marcas van en las 4 esquinas; en las de tierra hay 6 lugares. Dos marcas nunca comparten lugar. En el turno, al tocar una opción queda solo esa, en negrita; al tocarla otra vez vuelven todas. El botón «Guardar en este navegador» la deja guardada para la próxima vez.
+
 ## Situaciones
 
 Ejercicios cortos y prehechos en el menú principal (tarjeta «Situaciones»), para entrenar el orden de prioridad. Cada uno arma una escena fija sin tráfico automático, deja un tiempo de análisis con el reloj quieto y compara las órdenes del controlador con las esperadas, en orden. Si se sale del orden, no aprueba. Al final muestra lo esperado y lo que dio, con un puntaje.

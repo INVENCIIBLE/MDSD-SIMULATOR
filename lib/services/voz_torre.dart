@@ -354,6 +354,8 @@ class VozTorre {
     hablando = true;
     alCambiar?.call();
     try {
+      // Nada nuestro está sonando: si Chrome dice que sí, está trabado.
+      await _tts.stop();
       if (_oyendo) {
         // Pausa el micrófono y espera: si no, el teléfono corta el inicio.
         await _cancelarEscucha();
@@ -366,7 +368,12 @@ class VozTorre {
         final t = _cola.removeAt(0);
         if (_respuestas > 0) _respuestas--;
         await _prepararVoz(t.quien, ingles: t.ingles);
-        await _tts.speak(t.hablado).timeout(const Duration(seconds: 14), onTimeout: () => null);
+        // Chrome a veces deja la voz trabada («hablando» sin sonar) y todo lo
+        // que sigue queda en cola detrás: al pasarse del tiempo se cancela
+        // para que la próxima transmisión sí suene.
+        var trabada = false;
+        await _tts.speak(t.hablado).timeout(const Duration(seconds: 14), onTimeout: () => trabada = true);
+        if (trabada) await _tts.stop();
       }
     } catch (_) {}
     hablando = false;

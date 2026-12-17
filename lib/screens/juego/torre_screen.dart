@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -14,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../juego/estudio/banco_preguntas.dart';
 import '../../juego/torre/aproximacion_rnav.dart';
 import '../../juego/torre/clase.dart';
+import '../../juego/torre/config_tiras.dart';
 import '../../juego/torre/fraseologia.dart';
 import '../../juego/torre/mdsd_datos.dart';
 import '../../juego/torre/medidor.dart';
@@ -158,6 +160,16 @@ class _Linea {
   final String quien, texto;
   final bool sistema, controlador;
   const _Linea(this.quien, this.texto, {this.sistema = false, this.controlador = false});
+
+  /// Color de la línea: torre blanca, aviones azul, Operaciones gris y avisos
+  /// del simulador amarillos.
+  Color get color => sistema
+      ? const Color(0xFFFFD54F)
+      : controlador
+          ? Colors.white
+          : quien == 'OPERACIONES'
+              ? const Color(0xFFB0BEC5)
+              : const Color(0xFF64B5F6);
 }
 
 class _TorreScreenState extends State<TorreScreen> {
@@ -255,9 +267,18 @@ class _TorreScreenState extends State<TorreScreen> {
   final Map<String, (int, int)> _tirasBajando = {};
   int _vecesBajadas = 0;
   final Set<String> tirasMarcadas = {}; // check: ya lo autoricé a aterrizar
+  // Marcas de las tiras (idioma, C+APP, propia): dónde van y lo marcado en cada tira.
+  final ConfigTiras configTiras = ConfigTiras();
+  final Map<String, Map<String, String>> marcasTira = {}; // tira → marca → opción elegida
+  bool _tirasSinGuardar = false; // cambios del menú de tiras aún no guardados
   final Set<String> tirasSacadas = {}; // sacada del tablero: algo pendiente
   final Map<String, String> horaRodaje = {}, horaDespegue = {};
   bool verTiras = false; // en el teléfono: tiras en lugar del registro
+  // Registro de radio flotante sobre el radar (pantalla ancha).
+  bool chatAbierto = true;
+  double _chatAncho = 560, _chatAlto = 200;
+  Offset _chatPos = const Offset(58, 8); // izquierda y abajo
+  int _chatVistas = 0; // líneas que ya había al minimizarlo
   bool verFpl = false; // ventanas Non Active FPL y Departure FPL
 
   /// Redibuja la pantalla (para las partes en otros archivos).
@@ -345,7 +366,9 @@ class _TorreScreenState extends State<TorreScreen> {
       final vista = p.getString('vistaMenu');
       vistaAncha = vista == null ? null : vista == 'pc';
       final modo = p.getString('modoMenu');
-      if (const ['turno', 'situaciones', 'estudio', 'clase', 'vivo'].contains(modo)) modoMenu = modo!;
+      if (const ['turno', 'situaciones', 'estudio', 'clase', 'vivo', 'tiras'].contains(modo)) modoMenu = modo!;
+      final tiras = p.getString('configTiras');
+      if (tiras != null) configTiras.deJson(jsonDecode(tiras) as Map<String, dynamic>);
       final guardado = p.getString('nombre') ?? '';
       _textoNombre.text = guardado.isNotEmpty ? guardado : nombreAlAzar();
       if (guardado.isEmpty) await p.setString('nombre', _textoNombre.text);
@@ -682,6 +705,7 @@ class _TorreScreenState extends State<TorreScreen> {
         ..clear()
         ..addAll(List.filled(casillasMin, null));
       tirasMarcadas.clear();
+      marcasTira.clear();
       medidor
         ..medidas.clear()
         ..cancelar();
@@ -789,6 +813,8 @@ class _TorreScreenState extends State<TorreScreen> {
       ),
     ]);
   }
+
+  void _guardarTiras() => _guardarPreferencia('configTiras', jsonEncode(configTiras.aJson()));
 
   Future<void> _guardarPreferencia(String clave, Object v) async {
     try {
@@ -1300,7 +1326,45 @@ class _TorreScreenState extends State<TorreScreen> {
         ),
       ]);
 
+      final tiras = _tarjeta(icono: Icons.view_agenda_outlined, titulo: 'Tiras', hijos: [
+        const Text(
+          'Encienda las marcas que quiere en sus tiras y elija dónde van en el cuadrito de la derecha de cada una. '
+          'En el turno, al tocar una opción queda solo esa, en negrita; al tocarla otra vez vuelven todas.',
+          style: TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.35),
+        ),
+        const SizedBox(height: 14),
+        _ajustesMarcas(deAire: true),
+        const Divider(color: Colors.white10, height: 28),
+        _ajustesMarcas(deAire: false),
+        const SizedBox(height: 14),
+        Wrap(spacing: 10, runSpacing: 6, alignment: WrapAlignment.spaceBetween, children: [
+          FilledButton.icon(
+            key: const Key('guardarTiras'),
+            onPressed: _tirasSinGuardar
+                ? () {
+                    setState(() => _tirasSinGuardar = false);
+                    _guardarTiras();
+                  }
+                : null,
+            icon: const Icon(Icons.save_outlined, size: 18),
+            label: const Text('Guardar en este navegador'),
+          ),
+          TextButton.icon(
+            key: const Key('restablecerTiras'),
+            onPressed: () => _cambiarTiras(configTiras.restablecer),
+            icon: const Icon(Icons.restart_alt, size: 18),
+            label: const Text('Restablecer'),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Text(
+          _tirasSinGuardar ? 'Hay cambios sin guardar' : 'Guardado en este navegador: se recupera al volver a abrir',
+          style: TextStyle(color: _tirasSinGuardar ? const Color(0xFFFFD54F) : Colors.white38, fontSize: 12),
+        ),
+      ]);
+
       final panel = switch (modoMenu) {
+        'tiras' => tiras,
         'situaciones' => ejercicios,
         'estudio' => estudio,
         'clase' => clase,
@@ -1319,6 +1383,7 @@ class _TorreScreenState extends State<TorreScreen> {
             _modo('estudio', Icons.menu_book, 'Estudio', guia == null ? 'Guía IDAC' : '${guia!.length} preguntas'),
             _modo('clase', Icons.school, 'Clase', n == 0 ? 'Con instructor' : (n == 1 ? '1 clase pública' : '$n clases públicas')),
             _modo('vivo', Icons.podcasts, 'En vivo', !salaDisponible || v.gente.isEmpty ? 'Mirar a otros' : '${v.gente.length} en línea · ${v.practicando} practicando'),
+            _modo('tiras', Icons.view_agenda_outlined, 'Tiras', 'Personalizar marcas'),
           ];
           if (ancha) {
             return Row(children: [
@@ -1357,7 +1422,7 @@ class _TorreScreenState extends State<TorreScreen> {
               SizedBox(height: ancha ? 22 : 18),
               modos,
               const SizedBox(height: 14),
-              ancha && modoMenu == 'turno' ? Center(child: SizedBox(width: 560, child: panel)) : panel,
+              ancha && (modoMenu == 'turno' || modoMenu == 'tiras') ? Center(child: SizedBox(width: 560, child: panel)) : panel,
               const SizedBox(height: 20),
               pie,
             ]),
@@ -1935,6 +2000,7 @@ class _TorreScreenState extends State<TorreScreen> {
       final mapa = Stack(children: [
         Positioned.fill(child: _mapa(m)),
         Positioned(left: 6, top: 6, width: min(250, c.maxWidth * 0.62), child: _lista(m)),
+        if (ancho) Positioned.fill(child: _chatFlotante()),
         if (situacion != null) Positioned(top: 8, left: 0, right: 0, child: Center(child: _avisoSituacion())),
         // En pantalla ancha las ventanas de plan de vuelo van sobre el mapa.
         if (ancho && verFpl) ...[
@@ -1948,15 +2014,9 @@ class _TorreScreenState extends State<TorreScreen> {
           _banner(m),
           Expanded(
             child: Row(children: [
-              Expanded(child: mapa),
-              SizedBox(width: 340, child: _tiras(m, enColumna: true)),
-              SizedBox(
-                width: 310,
-                child: Column(children: [
-                  Expanded(child: _registro()),
-                  _entrada(),
-                ]),
-              ),
+              Expanded(child: Column(children: [Expanded(child: mapa), _entrada()])),
+              // Sin el registro al lado, el tablero de tiras toma todo ese ancho.
+              SizedBox(width: (c.maxWidth * 0.38).clamp(440.0, 640.0), child: _tiras(m, enColumna: true)),
             ]),
           ),
         ]);
@@ -2105,8 +2165,10 @@ class _TorreScreenState extends State<TorreScreen> {
     if (mounted) setState(() {});
   }
 
-  Widget _tira(MotorTorre m, Tira t, {bool pendiente = false}) {
+  Widget _tira(MotorTorre m, Tira t, {bool pendiente = false, bool grande = false}) {
     final a = m.avion(t.id);
+    // En pantalla ancha las tiras van más grandes: tienen todo el panel derecho.
+    final g = grande ? 1.15 : 1.0;
     final sel = t.id == seleccionado;
     final papel = pendiente ? const Color(0xFF546E7A) : (t.esLlegada ? const Color(0xFFB3E5FC) : const Color(0xFFFFF59D));
     final tinta = pendiente ? Colors.white : const Color(0xFF102027);
@@ -2114,8 +2176,8 @@ class _TorreScreenState extends State<TorreScreen> {
     Widget celda(String arriba, String abajo, {int flex = 2, bool fuerte = false}) => Expanded(
           flex: flex,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(arriba, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tinta, fontSize: fuerte ? 13.5 : 12, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace')),
-            Text(abajo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tenue, fontSize: 10.5, fontFamily: 'monospace')),
+            Text(arriba, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tinta, fontSize: (fuerte ? 13.5 : 12) * g, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace')),
+            Text(abajo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tenue, fontSize: 10.5 * g, fontFamily: 'monospace')),
           ]),
         );
     final sacada = tirasSacadas.contains(t.id);
@@ -2123,26 +2185,26 @@ class _TorreScreenState extends State<TorreScreen> {
           flex: 3,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             SizedBox(
-              height: 17,
+              height: 17 * g,
               child: TextFormField(
                 key: ValueKey('${clave}_${t.id}'),
                 initialValue: donde[t.id] ?? '',
                 onChanged: (v) => donde[t.id] = v,
                 maxLength: 4,
                 keyboardType: TextInputType.number,
-                style: TextStyle(color: tinta, fontSize: 12, fontWeight: FontWeight.w700, fontFamily: 'monospace'),
-                decoration: const InputDecoration(
+                style: TextStyle(color: tinta, fontSize: 12 * g, fontWeight: FontWeight.w700, fontFamily: 'monospace'),
+                decoration: InputDecoration(
                   isCollapsed: true,
                   counterText: '',
                   hintText: '____',
-                  hintStyle: TextStyle(color: Color(0xFF90A4AE), fontSize: 12),
+                  hintStyle: TextStyle(color: const Color(0xFF90A4AE), fontSize: 12 * g),
                   border: InputBorder.none,
                   filled: true,
                   fillColor: Color(0x22FFFFFF),
                 ),
               ),
             ),
-            Text(pista, maxLines: 1, style: TextStyle(color: tenue, fontSize: 10.5, fontFamily: 'monospace')),
+            Text(pista, maxLines: 1, style: TextStyle(color: tenue, fontSize: 10.5 * g, fontFamily: 'monospace')),
           ]),
         );
     return GestureDetector(
@@ -2154,7 +2216,7 @@ class _TorreScreenState extends State<TorreScreen> {
       child: Container(
         transform: sacada ? Matrix4.translationValues(-14, 0, 0) : null,
         margin: const EdgeInsets.fromLTRB(2, 2, 2, 2),
-        padding: const EdgeInsets.fromLTRB(6, 3, 4, 3),
+        padding: grande ? const EdgeInsets.fromLTRB(8, 4, 5, 4) : const EdgeInsets.fromLTRB(6, 3, 4, 3),
         decoration: BoxDecoration(
           color: papel,
           borderRadius: BorderRadius.circular(3),
@@ -2168,8 +2230,21 @@ class _TorreScreenState extends State<TorreScreen> {
           if (!pendiente && !t.esLlegada) ...[
             hueco('rodaje', horaRodaje, 'rodaje'),
             hueco('salida', horaDespegue, 'despegue'),
+            if (grande) _seccionMarcas(llegada: false, g: g, tinta: tinta, tenue: tenue, id: t.id, valores: marcasTira[t.id] ?? const {}, tocar: (mk, o) => _tocarMarca(t.id, mk, o)),
           ],
-          if (!pendiente && t.esLlegada)
+          if (!pendiente && t.esLlegada && grande)
+            _seccionMarcas(
+              llegada: true,
+              g: g,
+              tinta: tinta,
+              tenue: tenue,
+              id: t.id,
+              valores: marcasTira[t.id] ?? const {},
+              tocar: (mk, o) => _tocarMarca(t.id, mk, o),
+              marcada: tirasMarcadas.contains(t.id),
+              alCheck: () => setState(() => tirasMarcadas.contains(t.id) ? tirasMarcadas.remove(t.id) : tirasMarcadas.add(t.id)),
+            ),
+          if (!pendiente && t.esLlegada && !grande)
             InkWell(
               key: ValueKey('check_${t.id}'),
               onTap: () => setState(() => tirasMarcadas.contains(t.id) ? tirasMarcadas.remove(t.id) : tirasMarcadas.add(t.id)),
@@ -2177,7 +2252,7 @@ class _TorreScreenState extends State<TorreScreen> {
                 padding: const EdgeInsets.all(3),
                 child: Icon(
                   tirasMarcadas.contains(t.id) ? Icons.check_box : Icons.check_box_outline_blank,
-                  size: 20,
+                  size: 20 * g,
                   color: tirasMarcadas.contains(t.id) ? const Color(0xFF2E7D32) : const Color(0xFF607D8B),
                 ),
               ),
@@ -2190,10 +2265,244 @@ class _TorreScreenState extends State<TorreScreen> {
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
               tooltip: 'Imprimir tira',
               onPressed: () => _imprimir(t),
-              icon: const Icon(Icons.print, size: 17, color: Colors.white),
+              icon: Icon(Icons.print, size: 17 * g, color: Colors.white),
             ),
         ]),
       ),
+    );
+  }
+
+  /// Tocar una opción de una marca: queda solo esa; tocarla otra vez la quita.
+  void _tocarMarca(String id, String marca, String op) => setState(() {
+        final v = marcasTira.putIfAbsent(id, () => {});
+        v[marca] == op ? v.remove(marca) : v[marca] = op;
+      });
+
+  /// Sección derecha de la tira grande. En las de aire, el check con «LAND» al
+  /// centro y las marcas encendidas en las esquinas; en las de tierra, las
+  /// marcas donde se eligió.
+  Widget _seccionMarcas({
+    required bool llegada,
+    required double g,
+    required Color tinta,
+    required Color tenue,
+    String? id,
+    Map<String, String> valores = const {},
+    void Function(String marca, String op)? tocar,
+    bool marcada = false,
+    VoidCallback? alCheck,
+  }) {
+    Widget marca(MarcaTira mk) {
+      final elegida = valores[mk.id];
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final o in elegida == null ? mk.opciones : [elegida])
+          InkWell(
+            key: ValueKey('marca_${mk.id}_${o}_${id ?? (llegada ? 'muestraLlegada' : 'muestraSalida')}'),
+            onTap: tocar == null ? null : () => tocar(mk.id, o),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 1.5 * g),
+              child: Text(o,
+                  style: TextStyle(
+                    color: elegida == null ? tenue.withValues(alpha: 0.8) : tinta,
+                    fontSize: (elegida == null ? 9.5 : 10.5) * g,
+                    fontWeight: elegida == null ? FontWeight.w500 : FontWeight.w900,
+                    fontFamily: 'monospace',
+                    height: 1.15,
+                  )),
+            ),
+          ),
+      ]);
+    }
+
+    return Container(
+      width: 100 * g,
+      height: 36 * g,
+      margin: const EdgeInsets.only(left: 4),
+      padding: const EdgeInsets.only(left: 3),
+      decoration: BoxDecoration(border: Border(left: BorderSide(color: tenue.withValues(alpha: 0.3)))),
+      child: Stack(children: [
+        if (llegada)
+          Center(
+            child: InkWell(
+              key: id == null ? null : ValueKey('check_$id'),
+              onTap: alCheck,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(marcada ? Icons.check_box : Icons.check_box_outline_blank, size: 18 * g, color: marcada ? const Color(0xFF2E7D32) : const Color(0xFF607D8B)),
+                Text('LAND', style: TextStyle(color: tenue, fontSize: 7.5 * g, fontWeight: FontWeight.w800, letterSpacing: 0.5, height: 1)),
+              ]),
+            ),
+          ),
+        for (final mk in configTiras.de(llegada))
+          if (mk.activa) Align(alignment: _alineacion(mk.lugar), child: marca(mk)),
+      ]),
+    );
+  }
+
+  static Alignment _alineacion(Lugar l) => switch (l) {
+        Lugar.arribaIzq => Alignment.topLeft,
+        Lugar.arribaDer => Alignment.topRight,
+        Lugar.medioIzq => Alignment.centerLeft,
+        Lugar.medioDer => Alignment.centerRight,
+        Lugar.abajoIzq => Alignment.bottomLeft,
+        Lugar.abajoDer => Alignment.bottomRight,
+      };
+
+  /// Cambio en el menú de tiras: se ve al instante y queda pendiente de guardar.
+  void _cambiarTiras(VoidCallback f) => setState(() {
+        f();
+        _tirasSinGuardar = true;
+      });
+
+  /// Ajustes de las marcas de un tipo de tira: muestra, un interruptor por
+  /// marca, dónde va cada una y el botón para agregar marcas propias.
+  Widget _ajustesMarcas({required bool deAire}) {
+    final marcas = configTiras.de(deAire);
+    Widget fila(MarcaTira m) {
+      final nombre = switch (m.id) {
+        ConfigTiras.idioma => const Text('Idioma del avión (EN / ES)', style: TextStyle(color: Colors.white, fontSize: 14)),
+        ConfigTiras.condiciones => const Text('Condiciones + approach (${ConfigTiras.textoCondiciones})', style: TextStyle(color: Colors.white, fontSize: 14)),
+        _ => TextFormField(
+            key: ValueKey('texto_${deAire ? 'aire' : 'tierra'}_${m.id}'),
+            initialValue: m.texto,
+            maxLength: ConfigTiras.maxTexto,
+            textCapitalization: TextCapitalization.characters,
+            inputFormatters: [TextInputFormatter.withFunction((_, n) => n.copyWith(text: n.text.toUpperCase()))],
+            style: const TextStyle(color: Colors.white, fontFamily: 'monospace', fontSize: 14),
+            decoration: const InputDecoration(isDense: true, counterText: '', hintText: 'Texto (5)', hintStyle: TextStyle(color: Colors.white38, fontSize: 13)),
+            onChanged: (v) => _cambiarTiras(() => m.texto = ConfigTiras.limpiar(v)),
+          ),
+      };
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Switch(
+            key: ValueKey('activar_${deAire ? 'aire' : 'tierra'}_${m.id}'),
+            value: m.activa,
+            onChanged: (v) {
+              var ok = true;
+              _cambiarTiras(() => ok = configTiras.activar(deAire, m, v));
+              if (!ok) _avisarMenu('No queda lugar libre en la tira: apague otra marca primero.');
+            },
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: m.propia ? Align(alignment: Alignment.centerLeft, child: SizedBox(width: 120, child: nombre)) : nombre),
+          _selectorLugar(deAire, m),
+          SizedBox(
+            width: 36,
+            child: m.propia
+                ? IconButton(
+                    key: ValueKey('quitar_${deAire ? 'aire' : 'tierra'}_${m.id}'),
+                    tooltip: 'Quitar esta marca',
+                    onPressed: () => _cambiarTiras(() => configTiras.quitar(deAire, m)),
+                    icon: const Icon(Icons.delete_outline, size: 19, color: Colors.white54),
+                  )
+                : null,
+          ),
+        ]),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(deAire ? 'Tiras de aire (llegadas)' : 'Tiras de tierra (salidas)', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+      _muestraTira(llegada: deAire),
+      for (final m in marcas) fila(m),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: Key('agregarMarca_${deAire ? 'aire' : 'tierra'}'),
+          onPressed: () {
+            var hay = true;
+            _cambiarTiras(() => hay = configTiras.agregarPropia(deAire).activa);
+            if (!hay) _avisarMenu('La marca nueva quedó apagada: no queda lugar libre en la tira.');
+          },
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Agregar marca propia'),
+        ),
+      ),
+    ]);
+  }
+
+  /// Cuadrito con los lugares de la sección derecha: azul = aquí va esta
+  /// marca, gris = otra marca (tocarlo las cambia de lugar), vacío = libre.
+  /// En las de aire el centro es del check con LAND y no se puede usar.
+  Widget _selectorLugar(bool deAire, MarcaTira m) {
+    Widget celda(Lugar l) {
+      final otra = configTiras.enLugar(deAire, l);
+      final mia = m.activa && m.lugar == l;
+      return Tooltip(
+        message: mia ? 'Aquí va' : (otra != null ? 'Ahí va ${otra.opciones.join(' ')}: se cambian de lugar' : 'Libre'),
+        child: InkWell(
+          key: ValueKey('lugar_${deAire ? 'aire' : 'tierra'}_${m.id}_${l.name}'),
+          onTap: m.activa ? () => _cambiarTiras(() => configTiras.mover(deAire, m, l)) : null,
+          child: Container(
+            width: 22,
+            height: 13,
+            margin: const EdgeInsets.all(1.5),
+            decoration: BoxDecoration(
+              color: mia ? const Color(0xFF42A5F5) : (otra != null ? Colors.white24 : null),
+              border: Border.all(color: mia ? const Color(0xFF90CAF9) : Colors.white30),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final cuadro = deAire
+        ? Row(mainAxisSize: MainAxisSize.min, children: [
+            Column(mainAxisSize: MainAxisSize.min, children: [celda(Lugar.arribaIzq), celda(Lugar.abajoIzq)]),
+            const SizedBox(width: 20, child: Icon(Icons.check_box_outline_blank, size: 13, color: Colors.white24)),
+            Column(mainAxisSize: MainAxisSize.min, children: [celda(Lugar.arribaDer), celda(Lugar.abajoDer)]),
+          ])
+        : Row(mainAxisSize: MainAxisSize.min, children: [
+            Column(mainAxisSize: MainAxisSize.min, children: [celda(Lugar.arribaIzq), celda(Lugar.medioIzq), celda(Lugar.abajoIzq)]),
+            const SizedBox(width: 20),
+            Column(mainAxisSize: MainAxisSize.min, children: [celda(Lugar.arribaDer), celda(Lugar.medioDer), celda(Lugar.abajoDer)]),
+          ]);
+    return Opacity(
+      opacity: m.activa ? 1 : 0.35,
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.04), borderRadius: BorderRadius.circular(4)),
+        child: cuadro,
+      ),
+    );
+  }
+
+  /// Tira de muestra del menú de tiras, a tamaño de turno: se puede tocar
+  /// para ver cómo se marca.
+  Widget _muestraTira({required bool llegada}) {
+    const g = 1.15, tinta = Color(0xFF102027), tenue = Color(0xFF455A64);
+    final clave = llegada ? 'muestraLlegada' : 'muestraSalida';
+    Widget celda(String a, String b, int flex, {bool fuerte = false}) => Expanded(
+          flex: flex,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(a, maxLines: 1, overflow: TextOverflow.clip, style: TextStyle(color: tinta, fontSize: (fuerte ? 13.5 : 12) * g, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace')),
+            Text(b, maxLines: 1, overflow: TextOverflow.clip, style: const TextStyle(color: tenue, fontSize: 10.5 * g, fontFamily: 'monospace')),
+          ]),
+        );
+    return Container(
+      key: Key(clave),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.fromLTRB(8, 4, 5, 4),
+      decoration: BoxDecoration(color: llegada ? const Color(0xFFB3E5FC) : const Color(0xFFFFF59D), borderRadius: BorderRadius.circular(3), border: Border.all(color: Colors.black26)),
+      child: Row(children: [
+        celda(llegada ? 'JBU724' : 'FFT479', llegada ? 'A320/M' : 'A20N/M', 5, fuerte: true),
+        celda(llegada ? 'KFLL' : 'MDSD', llegada ? 'MDSD' : 'KMCO', 3),
+        celda(llegada ? 'L-3' : 'L-4', 'gate', 3),
+        celda(llegada ? '1056' : '1130', llegada ? 'ETA' : 'hora', 3),
+        if (!llegada) ...[celda('1157', 'rodaje', 3), celda('____', 'salida', 3)],
+        _seccionMarcas(
+          llegada: llegada,
+          g: g,
+          tinta: tinta,
+          tenue: tenue,
+          valores: marcasTira[clave] ?? const {},
+          tocar: (mk, o) => _tocarMarca(clave, mk, o),
+          marcada: tirasMarcadas.contains(clave),
+          alCheck: () => setState(() => tirasMarcadas.contains(clave) ? tirasMarcadas.remove(clave) : tirasMarcadas.add(clave)),
+        ),
+      ]),
     );
   }
 
@@ -2217,7 +2526,8 @@ class _TorreScreenState extends State<TorreScreen> {
   /// Tira rosa de un tránsito VFR: sale vacía y se llena a mano. El tipo va
   /// abajo a la derecha del indicativo. Al llegar a 10 NM del otro lado se
   /// anota la hora de transferencia.
-  Widget _tiraVfr(MotorTorre m, TiraVfr t) {
+  Widget _tiraVfr(MotorTorre m, TiraVfr t, {bool grande = false}) {
+    final g = grande ? 1.2 : 1.0;
     const tinta = Color(0xFF3E0A23), tenue = Color(0xFF8E3B5F);
     Widget campo(String clave, String pista, String valor, void Function(String) cambiar, {double tam = 12, bool fuerte = false, TextAlign alinear = TextAlign.start, int max = 12, VoidCallback? sello}) => Row(children: [
           Expanded(
@@ -2229,12 +2539,12 @@ class _TorreScreenState extends State<TorreScreen> {
               textAlign: alinear,
               textCapitalization: TextCapitalization.characters,
               inputFormatters: [TextInputFormatter.withFunction((_, n) => n.copyWith(text: n.text.toUpperCase()))],
-              style: TextStyle(color: tinta, fontSize: tam, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace'),
+              style: TextStyle(color: tinta, fontSize: tam * g, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, fontFamily: 'monospace'),
               decoration: InputDecoration(
                 isCollapsed: true,
                 counterText: '',
                 hintText: pista,
-                hintStyle: const TextStyle(color: tenue, fontSize: 10.5),
+                hintStyle: TextStyle(color: tenue, fontSize: 10.5 * g),
                 border: InputBorder.none,
                 filled: true,
                 fillColor: const Color(0x22FFFFFF),
@@ -2291,7 +2601,7 @@ class _TorreScreenState extends State<TorreScreen> {
           color: const Color(0xFF1B2F38),
           padding: EdgeInsets.fromLTRB(8, bajar == null ? 4 : 0, bajar == null ? 8 : 2, bajar == null ? 4 : 0),
           child: Row(children: [
-            Expanded(child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1))),
+            Expanded(child: Text(t, style: TextStyle(color: Colors.white70, fontSize: enColumna ? 12.5 : 11, fontWeight: FontWeight.w700, letterSpacing: 1))),
             if (bajar != null)
               IconButton(
                 key: Key(clave!),
@@ -2300,7 +2610,7 @@ class _TorreScreenState extends State<TorreScreen> {
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 22),
                 tooltip: 'Bajar todas las tiras',
                 onPressed: () => _bajarTiras(bajar),
-                icon: const Icon(Icons.vertical_align_bottom, size: 16, color: Colors.white70),
+                icon: Icon(Icons.vertical_align_bottom, size: enColumna ? 19 : 16, color: Colors.white70),
               ),
           ]),
         );
@@ -2310,7 +2620,7 @@ class _TorreScreenState extends State<TorreScreen> {
       final t = id == null ? null : m.tira(id);
       Widget? tira;
       if (t != null) {
-        var w = _tira(m, t);
+        var w = _tira(m, t, grande: enColumna);
         final bajando = _tirasBajando[id];
         if (bajando != null && bajando.$1 > i) {
           // Viene de más arriba: arranca allá y baja suave hasta su casilla.
@@ -2326,7 +2636,7 @@ class _TorreScreenState extends State<TorreScreen> {
             child: tira0,
           );
         }
-        Widget sombra(BuildContext c) => Material(color: Colors.transparent, child: SizedBox(width: 270, child: Opacity(opacity: 0.85, child: _tira(m, t))));
+        Widget sombra(BuildContext c) => Material(color: Colors.transparent, child: SizedBox(width: enColumna ? 440 : 270, child: Opacity(opacity: 0.85, child: _tira(m, t, grande: enColumna))));
         tira = tactil
             ? LongPressDraggable<String>(data: id, delay: const Duration(milliseconds: 250), feedback: sombra(context), childWhenDragging: Opacity(opacity: 0.3, child: w), child: w)
             : Draggable<String>(data: id, feedback: sombra(context), childWhenDragging: Opacity(opacity: 0.3, child: w), child: w);
@@ -2336,14 +2646,14 @@ class _TorreScreenState extends State<TorreScreen> {
         onWillAcceptWithDetails: (d) => casillas.contains(d.data),
         onAcceptWithDetails: (d) => _moverTira(casillas, d.data, i),
         builder: (context, entrando, _) => Container(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: BoxConstraints(minHeight: enColumna ? 50 : 42),
           decoration: BoxDecoration(
             color: entrando.isNotEmpty ? const Color(0x3329B6F6) : null,
             border: const Border(top: BorderSide(color: Colors.white10)),
           ),
           child: Row(children: [
-            SizedBox(width: 16, child: Text('${i + 1}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white24, fontSize: 10, fontFamily: 'monospace'))),
-            Expanded(child: tira ?? const SizedBox(height: 42)),
+            SizedBox(width: enColumna ? 22 : 16, child: Text('${i + 1}', textAlign: TextAlign.center, style: TextStyle(color: Colors.white24, fontSize: enColumna ? 12 : 10, fontFamily: 'monospace'))),
+            Expanded(child: tira ?? SizedBox(height: enColumna ? 50 : 42)),
           ]),
         ),
       );
@@ -2369,14 +2679,14 @@ class _TorreScreenState extends State<TorreScreen> {
       cab('SALIDAS (${ordenSalidas.whereType<String>().length})', bajar: ordenSalidas, clave: 'bajarSalidas'),
       Expanded(flex: 3, child: panel(ordenSalidas, _scrollSalidas)),
       cab('LISTA DE SALIDAS · doble clic para imprimir'),
-      Expanded(flex: 2, child: ListView(padding: EdgeInsets.zero, children: [for (final t in pendientes) _tira(m, t, pendiente: true)])),
+      Expanded(flex: 2, child: ListView(padding: EdgeInsets.zero, children: [for (final t in pendientes) _tira(m, t, pendiente: true, grande: enColumna)])),
     ]);
     // Tiras rosas de los tránsitos VFR: a todo el ancho, debajo de los tableros.
     final vfr = Column(mainAxisSize: MainAxisSize.min, children: [
       _cabeceraVfr(m),
       ConstrainedBox(
         constraints: BoxConstraints(maxHeight: enColumna ? 190 : 96),
-        child: ListView(key: const ValueKey('listaVfr'), shrinkWrap: true, padding: EdgeInsets.zero, children: [for (final t in m.tirasVfr.reversed) _tiraVfr(m, t)]),
+        child: ListView(key: const ValueKey('listaVfr'), shrinkWrap: true, padding: EdgeInsets.zero, children: [for (final t in m.tirasVfr.reversed) _tiraVfr(m, t, grande: enColumna)]),
       ),
     ]);
     return Container(
@@ -2717,16 +3027,16 @@ class _TorreScreenState extends State<TorreScreen> {
     );
   }
 
-  Widget _registro() {
+  Widget _registro({bool flotante = false}) {
     return Container(
-      color: const Color(0xFF0A1418),
+      color: flotante ? null : const Color(0xFF0A1418),
       child: ListView.builder(
         controller: _scroll,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         itemCount: registro.length,
         itemBuilder: (_, i) {
           final l = registro[i];
-          final color = l.sistema ? const Color(0xFFFFB74D) : (l.controlador ? Colors.white : const Color(0xFF9CCC65));
+          final color = l.color;
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 1.5),
             child: Text.rich(
@@ -2734,13 +3044,145 @@ class _TorreScreenState extends State<TorreScreen> {
                 TextSpan(text: '${l.sistema ? '•' : l.quien}  ', style: TextStyle(color: color.withValues(alpha: 0.7), fontWeight: FontWeight.w700)),
                 TextSpan(text: l.texto, style: TextStyle(color: color)),
               ]),
-              style: const TextStyle(fontSize: 12.5, height: 1.25),
+              style: TextStyle(fontSize: flotante ? 13.5 : 12.5, height: 1.25, shadows: flotante ? const [Shadow(color: Colors.black, blurRadius: 3)] : null),
             ),
           );
         },
       ),
     );
   }
+
+  /// Registro de radio que flota sobre el radar, medio transparente. Se mueve
+  /// arrastrando su barra, se ajusta por el borde de arriba, el derecho o la
+  /// esquina, y se minimiza a un botón.
+  Widget _chatFlotante() => LayoutBuilder(builder: (context, c) {
+        final ancho = _chatAncho.clamp(240.0, max(240.0, c.maxWidth - 8)).toDouble();
+        final alto = _chatAlto.clamp(90.0, max(90.0, c.maxHeight - 8)).toDouble();
+        final izq = _chatPos.dx.clamp(0.0, max(0.0, c.maxWidth - (chatAbierto ? ancho : 110))).toDouble();
+        final abajo = _chatPos.dy.clamp(0.0, max(0.0, c.maxHeight - (chatAbierto ? alto : 36))).toDouble();
+        if (!chatAbierto) {
+          final nuevas = registro.length - _chatVistas;
+          return Stack(children: [
+            Positioned(
+              left: izq,
+              bottom: abajo,
+              child: Material(
+                color: const Color(0xCC14242B),
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  key: const Key('abrirChat'),
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () {
+                    setState(() => chatAbierto = true);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                    });
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.forum_outlined, size: 17, color: Colors.white),
+                      const SizedBox(width: 6),
+                      const Text('RADIO', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                      if (nuevas > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(color: const Color(0xFF1E88E5), borderRadius: BorderRadius.circular(10)),
+                          child: Text('$nuevas', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ]);
+        }
+        void mover(DragUpdateDetails d) => setState(() => _chatPos = Offset(izq + d.delta.dx, abajo - d.delta.dy));
+        void alzar(DragUpdateDetails d) => setState(() => _chatAlto = alto - d.delta.dy);
+        void ensanchar(DragUpdateDetails d) => setState(() => _chatAncho = ancho + d.delta.dx);
+        Widget borde({required MouseCursor cursor, required void Function(DragUpdateDetails) arrastre, required Key key}) => MouseRegion(
+              cursor: cursor,
+              child: GestureDetector(key: key, behavior: HitTestBehavior.opaque, dragStartBehavior: DragStartBehavior.down, onPanUpdate: arrastre),
+            );
+        return Stack(children: [
+          Positioned(
+            key: const Key('chatFlotante'),
+            left: izq,
+            bottom: abajo,
+            width: ancho,
+            height: alto,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0x8C0A1418),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: Stack(children: [
+                    Column(children: [
+                      // Barra: se arrastra para mover el registro.
+                      MouseRegion(
+                        cursor: SystemMouseCursors.move,
+                        child: GestureDetector(
+                          key: const Key('moverChat'),
+                          behavior: HitTestBehavior.opaque,
+                          dragStartBehavior: DragStartBehavior.down,
+                          onPanUpdate: mover,
+                          child: Container(
+                            color: const Color(0x5514242B),
+                            padding: const EdgeInsets.fromLTRB(8, 2, 16, 2),
+                            child: Row(children: [
+                              const Icon(Icons.drag_indicator, size: 15, color: Colors.white38),
+                              const SizedBox(width: 4),
+                              const Text('RADIO', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                              const Spacer(),
+                              IconButton(
+                                key: const Key('minimizarChat'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 26, minHeight: 24),
+                                tooltip: 'Minimizar',
+                                onPressed: () => setState(() {
+                                  chatAbierto = false;
+                                  _chatVistas = registro.length;
+                                }),
+                                icon: const Icon(Icons.minimize, size: 16, color: Colors.white70),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      Expanded(child: _registro(flotante: true)),
+                    ]),
+                    // Bordes para ajustar el tamaño con el ratón.
+                    Positioned(left: 0, right: 14, top: 0, height: 5, child: borde(key: const Key('alzarChat'), cursor: SystemMouseCursors.resizeUpDown, arrastre: alzar)),
+                    Positioned(right: 0, top: 14, bottom: 0, width: 6, child: borde(key: const Key('ensancharChat'), cursor: SystemMouseCursors.resizeLeftRight, arrastre: ensanchar)),
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      width: 14,
+                      height: 14,
+                      child: borde(
+                        key: const Key('esquinaChat'),
+                        cursor: SystemMouseCursors.resizeUpRightDownLeft,
+                        arrastre: (d) {
+                          alzar(d);
+                          ensanchar(d);
+                        },
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ]);
+      });
 
   Widget _entrada() {
     void mandar() {

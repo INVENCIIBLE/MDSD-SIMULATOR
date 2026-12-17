@@ -857,7 +857,7 @@ class _InstructorScreenState extends State<InstructorScreen> {
           itemCount: registro.length,
           itemBuilder: (_, i) {
             final l = registro[i];
-            final color = l.sistema ? const Color(0xFFFFB74D) : (l.controlador ? Colors.white : const Color(0xFF9CCC65));
+            final color = l.color;
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 1.5),
               child: Text.rich(
