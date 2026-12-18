@@ -210,7 +210,7 @@ class FotoClase {
                 altitud: v.altitud,
                 fase: v.fase.name,
                 ingles: v.ingles,
-                espera: v.espera || (!v.manual && (v.fase == FaseVfr.esperaFuera || v.fase == FaseVfr.enReporte || v.fase == FaseVfr.esperaTransito)),
+                espera: v.espera || (!v.manual && v.fase == FaseVfr.esperaTransito),
                 vector: v.manual && !v.espera && v.vector != null ? [v.vector!.x, v.vector!.y] : const [],
               ),
         ],

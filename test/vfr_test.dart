@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/juego/torre/fraseologia.dart';
 import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
@@ -48,7 +50,8 @@ void main() {
       expect(v.cruce, 'cabecera');
 
       esperar(m, 'nos encontramos a tres millas al oeste de la estación');
-      expect(v.fase, FaseVfr.enReporte);
+      // Ya no se queda orbitando: sigue por donde se le dijo que previera.
+      expect(v.fase, FaseVfr.cruzando);
 
       expect(m.ejecutar('November 130 Charlie Romeo, recibido, cruce vertical cabecera 18 y notifique 10 millas al este de la estación'), isTrue);
       expect(ultimaDe(m, 'N130CR'), contains('Cruzamos vertical cabecera 18'));
@@ -164,17 +167,63 @@ void main() {
       expect(ultimaDe(m, a.id), contains('buscando el tránsito'));
     });
 
-    test('sin respuesta, espera a 4 millas', () {
+    test('sin respuesta, cruza callado por la cabecera o la torre', () {
       final m = motor();
       final v = m.crearVfr(id: 'N130CR', desdeOeste: false)!;
       esperar(m, 'en transición');
-      esperar(m, 'en espera visual');
-      expect(v.fase, FaseVfr.esperaFuera);
-      final antes = v.pos.largo;
-      for (var i = 0; i < 120; i++) {
+      final dichas = <String>[];
+      var minimo = double.infinity;
+      for (var i = 0; i < 1500 && !v.fuera; i++) {
+        m.tick(1);
+        minimo = min(minimo, v.pos.largo);
+        dichas.addAll(m.tomarTransmisiones().where((t) => t.quien == 'N130CR').map((t) => t.texto));
+      }
+      expect(dichas, isEmpty, reason: 'sin respuesta no vuelve a hablar');
+      expect(v.cruce, anyOf('cabecera', 'torre'));
+      expect(minimo, lessThan(0.5 * nm), reason: 'pasa por la vertical');
+      expect(v.pos.x, lessThan(-10 * nm), reason: 'llegó al otro lado');
+      expect(v.fuera, isTrue);
+    });
+
+    test('sin respuesta cruza al azar: a veces cabecera, a veces torre', () {
+      final cruces = <String>{};
+      for (var s = 1; s <= 12; s++) {
+        final m = MotorTorre(ConfigTorre(semilla: s, traficoAutomatico: false, posicionesOcultas: false));
+        final v = m.crearVfr(id: 'N130CR', desdeOeste: s.isEven)!;
+        for (var i = 0; i < 900 && v.fase != FaseVfr.cruzando; i++) {
+          m.tick(1);
+        }
+        expect(v.fase, FaseVfr.cruzando);
+        cruces.add(v.cruce!);
+      }
+      expect(cruces, {'cabecera', 'torre'});
+    });
+
+    test('respondido pero sin instrucción de cruce: a 3 millas sigue y notifica 10 millas', () {
+      final m = motor();
+      final v = m.crearVfr(id: 'N130CR', desdeOeste: true)!;
+      esperar(m, 'en transición');
+      m.ejecutar('November 130 Charlie Romeo, QNH ${m.qnhTexto}, notifique 3 millas al oeste de la estación');
+      esperar(m, 'tres millas al oeste');
+      expect(v.fase, FaseVfr.cruzando);
+      expect(v.cruce, isNotNull);
+      esperar(m, '10 millas al este de la estación');
+      expect(m.faltas, 0);
+    });
+
+    test('la torre contesta tarde mientras cruza callado: no se devuelve', () {
+      final m = motor();
+      final v = m.crearVfr(id: 'N130CR', desdeOeste: true)!;
+      esperar(m, 'en transición');
+      for (var i = 0; i < 900 && v.fase != FaseVfr.cruzando; i++) {
         m.tick(1);
       }
-      expect(v.pos.largo, closeTo(antes, 0.6 * nm));
+      expect(v.sinContacto, isTrue);
+      m.tomarTransmisiones();
+      expect(m.ejecutar('November 130 Charlie Romeo, QNH ${m.qnhTexto}, notifique 3 millas al oeste de la estación'), isTrue);
+      expect(ultimaDe(m, 'N130CR'), contains('notificaremos 10 millas al este'));
+      expect(v.fase, FaseVfr.cruzando);
+      esperar(m, '10 millas al este de la estación');
     });
 
     test('con el tráfico automático aparecen solos y llaman', () {
