@@ -59,8 +59,9 @@ void main() {
           m.tick(1);
         }
         final primeros = m.vfr.length;
-        // Sin terminar el ciclo no sale ninguno más.
-        for (var i = 0; i < 1200; i++) {
+        // Sin terminar el ciclo no sale ninguno más (sin respuesta ya no se
+        // quedan esperando: cruzan solos, así que se mira solo un minuto).
+        for (var i = 0; i < 60; i++) {
           m.tick(1);
         }
         expect(m.vfr.length, primeros);
