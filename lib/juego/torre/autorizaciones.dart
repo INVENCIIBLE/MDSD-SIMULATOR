@@ -81,6 +81,9 @@ class Autorizacion {
   final String nivel; // 330
   final String codigo; // 4021
   final String frecuencia; // 124.3
+  /// Idioma en que se da (null: el de la aerolínea). En el turno libre manda
+  /// el idioma del ejercicio (mixto, solo inglés o solo español).
+  final bool? idiomaIngles;
   const Autorizacion({
     required this.aerolinea,
     required this.numero,
@@ -90,7 +93,23 @@ class Autorizacion {
     required this.nivel,
     required this.codigo,
     required this.frecuencia,
+    this.idiomaIngles,
   });
+
+  /// Con la pista 18 no hay SID: «ascienda a nivel de vuelo…».
+  bool get conSid => sid.isNotEmpty;
+
+  /// La misma autorización con otro nivel (o en otro idioma).
+  Autorizacion copiaCon({String? nivel, bool? idiomaIngles}) => Autorizacion(
+      aerolinea: aerolinea,
+      numero: numero,
+      tipo: tipo,
+      destino: destino,
+      sid: sid,
+      nivel: nivel ?? this.nivel,
+      codigo: codigo,
+      frecuencia: frecuencia,
+      idiomaIngles: idiomaIngles ?? this.idiomaIngles);
 
   String get id => '$aerolinea$numero';
 
@@ -108,7 +127,7 @@ class Autorizacion {
       : (en ? 'flight level ${_cifras(nivel, true)}' : 'nivel de vuelo ${_cifras(nivel, false)}');
   Aerolinea get datosAerolinea => aerolineaPorCodigo(aerolinea)!;
   String get nombreAerolinea => datosAerolinea.nombre;
-  bool get ingles => datosAerolinea.ingles;
+  bool get ingles => idiomaIngles ?? datosAerolinea.ingles;
   String get ciudad => ciudadDestino[destino] ?? destino;
 
   /// Indicativo como se escribe: «Copa 242».
@@ -121,11 +140,11 @@ class Autorizacion {
     final sidTxt = sidEscrita(sid);
     if (en) {
       return '$nombreAerolinea ${_cifras(numero, true)}, cleared to ${_letras(destino)} as filed, '
-          'climb via the SID $sidTxt to ${_nivelDicho(true)}, squawk ${_cifras(codigo, true)}, '
+          'climb ${conSid ? 'via the SID $sidTxt ' : ''}to ${_nivelDicho(true)}, squawk ${_cifras(codigo, true)}, '
           'departure frequency ${_cifras(frecuencia, true)}.';
     }
     return '$nombreAerolinea $numero, autorizado a ${_letras(destino)} ruta plan de vuelo, '
-        'ascienda vía la salida $sidTxt a ${_nivelDicho(false)}, código ${_cifras(codigo, false)}, '
+        'ascienda ${conSid ? 'vía la salida $sidTxt ' : ''}a ${_nivelDicho(false)}, código ${_cifras(codigo, false)}, '
         'frecuencia de salida ${_cifras(frecuencia, false)}.';
   }
 
@@ -142,15 +161,15 @@ class Autorizacion {
   /// Colación del piloto cuando la autorización salió completa (texto, hablado).
   (String, String) colacion() {
     if (ingles) {
-      final t = 'Cleared to $destino as filed, climb via the SID ${sidEscrita(sid)} to ${enPies ? '15000 feet' : 'flight level $nivel'}, '
+      final t = 'Cleared to $destino as filed, climb ${conSid ? 'via the SID ${sidEscrita(sid)} ' : ''}to ${enPies ? '15000 feet' : 'flight level $nivel'}, '
           'squawk $codigo, departure frequency $frecuencia, $indicativo.';
-      final h = 'Cleared to ${_letras(destino)} as filed, climb via the SID ${_sidHablada(sid, true)} to ${_nivelDicho(true)}, '
+      final h = 'Cleared to ${_letras(destino)} as filed, climb ${conSid ? 'via the SID ${_sidHablada(sid, true)} ' : ''}to ${_nivelDicho(true)}, '
           'squawk ${_cifras(codigo, true)}, departure frequency ${_cifras(frecuencia, true)}, $nombreAerolinea ${_cifras(numero, true)}.';
       return (t, h);
     }
-    final t = 'Autorizado a $destino ruta plan de vuelo, ascendemos vía la salida ${sidEscrita(sid)} a ${enPies ? '15000 pies' : 'nivel de vuelo $nivel'}, '
+    final t = 'Autorizado a $destino ruta plan de vuelo, ascendemos ${conSid ? 'vía la salida ${sidEscrita(sid)} ' : ''}a ${enPies ? '15000 pies' : 'nivel de vuelo $nivel'}, '
         'código $codigo, frecuencia de salida $frecuencia, $indicativo.';
-    final h = 'Autorizado a ${_letras(destino)} ruta plan de vuelo, ascendemos vía la salida ${_sidHablada(sid, false)} '
+    final h = 'Autorizado a ${_letras(destino)} ruta plan de vuelo, ascendemos ${conSid ? 'vía la salida ${_sidHablada(sid, false)} ' : ''}'
         'a ${_nivelDicho(false)}, código ${_cifras(codigo, false)}, frecuencia de salida ${_cifras(frecuencia, false)}, '
         '$nombreAerolinea ${_cifras(numero, false)}.';
     return (t, h);
@@ -160,7 +179,7 @@ class Autorizacion {
         'indicativo': indicativo,
         'destino': '$destino (${_letras(destino)})',
         'ruta': ingles ? 'as filed' : 'ruta plan de vuelo',
-        'sid': sidEscrita(sid),
+        if (conSid) 'sid': sidEscrita(sid),
         'nivel': enPies ? (ingles ? '15000 feet (one five thousand feet)' : '15000 pies (uno cinco mil pies)') : 'nivel de vuelo $nivel',
         'codigo': codigo,
         'frecuencia': frecuencia,
@@ -446,6 +465,14 @@ Revision revisarAutorizacion(Autorizacion a, String oido) {
   marcar(Parte.ruta, ruta, en ? 'Falta «as filed».' : 'Falta «ruta plan de vuelo».');
 
   // SID: nombre del punto, 5 y Lima, con «ascienda vía la salida» / «climb via the SID».
+  // Con la pista 18 no hay SID y no se revisa.
+  if (a.conSid) _revisarSid(a, t, en, marcar);
+
+  _revisarNivelCodigoFrecuencia(a, t, en, marcar);
+  return Revision(partes, motivos);
+}
+
+void _revisarSid(Autorizacion a, List<_Tok> t, bool en, void Function(Parte, bool, String) marcar) {
   final nombre = sidPorNombre(a.sid) == null ? a.sid : RegExp(r'^[A-Z]+').firstMatch(a.sid)![0]!.toLowerCase();
   var posSid = -1;
   for (var i = 0; i < t.length && posSid < 0; i++) {
@@ -476,7 +503,9 @@ Revision revisarAutorizacion(Autorizacion a, String oido) {
           : !serie
               ? 'Diga la salida completa: ${sidEscrita(a.sid)}.'
               : (en ? 'Falta «climb via the SID».' : 'Falta «ascienda vía la salida».'));
+}
 
+void _revisarNivelCodigoFrecuencia(Autorizacion a, List<_Tok> t, bool en, void Function(Parte, bool, String) marcar) {
   // Nivel de vuelo (o 15 000 pies con la 119.3).
   if (a.enPies) {
     // «uno cinco mil pies», «quince mil pies», «15000 feet», «one five thousand feet».
@@ -506,6 +535,70 @@ Revision revisarAutorizacion(Autorizacion a, String oido) {
   final frecOk = posFrec >= 0 && _buscarCifras(t, digitos, desde: posFrec, hasta: posFrec + 8, decimal: true) >= 0;
   marcar(Parte.frecuencia, frecOk,
       posFrec < 0 ? (en ? 'Falta «departure frequency ${a.frecuencia}».' : 'Falta «frecuencia de salida ${a.frecuencia}».') : 'La frecuencia es ${a.frecuencia}.');
+}
 
-  return Revision(partes, motivos);
+// ---------------------------------------------------------------------------
+// Autorización ATC en el turno libre (pedido de wellington, 2026-12-18)
+// ---------------------------------------------------------------------------
+
+/// Elementos que cuentan en el turno libre: autorizado a, ruta, SID (solo con
+/// la 36), nivel, código y frecuencia. El indicativo ya sirvió para saber a
+/// quién se le habla y el idioma lo juzga el motor.
+const List<Parte> partesTurno = [Parte.limite, Parte.ruta, Parte.sid, Parte.nivel, Parte.codigo, Parte.frecuencia];
+
+/// Elementos buenos que bastan para dar por buena la autorización, aunque
+/// alguno se haya dicho mal.
+const int minimoAtcTurno = 3;
+
+/// Resultado de revisar una autorización del turno libre.
+class RevisionTurno {
+  final List<Parte> bien;
+  final List<Parte> mal;
+  final Map<Parte, String> motivos;
+  /// Se autorizó a 15 000 pies (regla de la 119.3) en vez del nivel de la tirilla.
+  final bool enPies;
+  const RevisionTurno(this.bien, this.mal, this.motivos, {this.enPies = false});
+  int get buenas => bien.length;
+  int get total => bien.length + mal.length;
+  bool get aceptada => buenas >= minimoAtcTurno;
+}
+
+/// Revisa la autorización dicha en el turno libre. El nivel vale si es el de
+/// la tirilla (CFL) o 15 000 pies (lo que se pide con la frecuencia 119.3).
+RevisionTurno revisarAtcTurno(Autorizacion a, String oido) {
+  final r = revisarAutorizacion(a, oido);
+  var enPies = false;
+  final partes = {...r.partes};
+  final motivos = {...r.motivos};
+  if (partes[Parte.nivel] == false && !a.enPies) {
+    final r150 = revisarAutorizacion(a.copiaCon(nivel: '150'), oido);
+    if (r150.partes[Parte.nivel] == true) {
+      partes[Parte.nivel] = true;
+      motivos.remove(Parte.nivel);
+      enPies = true;
+    }
+  }
+  final bien = <Parte>[], mal = <Parte>[];
+  for (final p in partesTurno) {
+    final v = partes[p];
+    if (v == null) continue;
+    (v ? bien : mal).add(p);
+  }
+  return RevisionTurno(bien, mal, {for (final p in mal) p: motivos[p] ?? nombreParte(p)}, enPies: enPies);
+}
+
+/// ¿Parece una autorización ATC? (autorizado a / cleared to, plan de vuelo /
+/// as filed, código / squawk, frecuencia de salida / departure frequency).
+bool pareceAutorizacionAtc(String texto) {
+  final w = palabrasConCifras(texto).toSet();
+  bool hay(Iterable<String> claves) => claves.any(w.contains);
+  final aut = hay(const ['autorizado', 'autorizada', 'cleared', 'clearance']);
+  final resto = [
+    hay(const ['filed', 'file', 'filled']) || texto.toLowerCase().contains('plan de vuelo'),
+    hay(const ['squawk', 'squak', 'codigo', 'código']),
+    hay(const ['salida', 'departure']) && hay(const ['frecuencia', 'frequency']),
+    hay(const ['nivel', 'level', 'pies', 'feet']),
+    hay(const ['ascienda', 'climb']),
+  ].where((x) => x).length;
+  return (aut && resto >= 1) || resto >= 2;
 }
