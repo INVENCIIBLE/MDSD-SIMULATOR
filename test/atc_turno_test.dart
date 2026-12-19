@@ -66,7 +66,7 @@ void main() {
     expect(textos(m).last, contains('listos para retroceso y encendido'));
   });
 
-  test('sin autorización no hace el retroceso; con la 18 no hay SID', () {
+  test('sin autorización no hace el retroceso; con la 18 lleva SID 5J', () {
     final m = motor(pista: '18');
     final a = m.crearSalida(aerolinea: jbu, puesto: 'P15', id: 'JBU119', conAtc: true)!;
     expect(textos(m).last, contains('request IFR clearance'));
@@ -74,8 +74,8 @@ void main() {
     expect(textos(m).any((x) => x.contains('ATC clearance')), isTrue);
     expect(a.fase, Fase.enPuesto);
     final atc = m.autorizacionAtc(a)!;
-    expect(atc.sid, isEmpty);
-    expect(atc.frase(), isNot(contains('SID')));
+    expect(atc.sid, endsWith('5J'));
+    expect(atc.frase(), contains('via the SID'));
     m.ejecutar(atc.frase());
     expect(a.pideAtc, isFalse);
     expect(textos(m).any((x) => x.startsWith('Cleared to')), isTrue);

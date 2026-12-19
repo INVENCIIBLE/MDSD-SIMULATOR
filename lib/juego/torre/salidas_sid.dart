@@ -1,15 +1,16 @@
-// Salidas normalizadas (SID) RNAV (GNSS) de MDSD, pistas 35/36, serie 5L,
-// y los datos que van impresos en las tirillas de llegada y de salida.
+// Salidas normalizadas (SID) RNAV (GNSS) de MDSD: serie 5L de la pista 36 y
+// serie 5J de la pista 18, y los datos que van impresos en las tirillas de
+// llegada y de salida.
 //
-// Fuente: AIP República Dominicana, AMDT AIRAC 9-26 (efectiva 29 OCT 26),
-//   MDSD AD 2-27-4 a 2-27-7, «SID RNAV (GNSS) RWY 35 / RWY 36».
-// Las coordenadas de los puntos son las de la tabla AD 2-27-7. Se pasan a
-// metros (x al este, y al norte) tomando como referencia RW36, que es el
-// umbral de la 36 (nodo T36 del simulador).
+// Fuentes: AIP República Dominicana, AMDT AIRAC 9-26 (efectiva 29 OCT 26),
+//   MDSD AD 2-27-4 a 2-27-7, «SID RNAV (GNSS) RWY 35 / RWY 36», y
+//   MDSD AD 2-27-1 a 2-27-3, «SID RNAV (GNSS) RWY 17 / RWY 18».
+// Las coordenadas de los puntos son las de las tablas de cada carta. Se pasan
+// a metros (x al este, y al norte) tomando como referencia el umbral de la
+// pista (RW36 = nodo T36, RW18 = nodo T18 del simulador).
 //
-// El simulador solo usa estas salidas con la pista 36 (pedido de wellington,
-// 2026-12-17): con la 18 las tirillas no llevan SID y el que despega se va
-// como antes.
+// La serie 5L se agregó el 2026-12-17 y la 5J el 2026-12-19, las dos a pedido
+// de wellington; cada pista usa la suya.
 
 import 'dart:math';
 
@@ -33,6 +34,15 @@ final Map<String, List<double>> coordenadasSid = {
   'NUBIX': [_g(18, 33, 58.75), _g(69, 21, 26.32)],
   'SD215': [_g(18, 20, 5.16), _g(69, 16, 33.67)],
   'TIBEK': [_g(18, 16, 2.19), _g(69, 13, 27.35)],
+  // Serie 5J, pista 18 (AD 2-27-3).
+  'RW18': [_g(18, 26, 29.03), _g(69, 40, 30.76)],
+  'REXOL': [_g(18, 22, 4.78), _g(69, 38, 46.60)],
+  'SD201': [_g(18, 20, 22.94), _g(69, 57, 37.05)],
+  'BRURY': [_g(18, 25, 46.10), _g(70, 3, 10.09)],
+  'SD202': [_g(18, 31, 27.64), _g(69, 25, 6.87)],
+  'SD203': [_g(18, 58, 13.66), _g(69, 31, 34.67)],
+  'SD204': [_g(18, 20, 58.35), _g(69, 26, 12.80)],
+  'SD205': [_g(18, 20, 30.46), _g(69, 20, 58.76)],
 };
 
 /// Un punto de la SID con su restricción de altitud (pies; 0 = ninguna).
@@ -45,13 +55,25 @@ class PuntoSid {
   const PuntoSid(this.nombre, this.rotulo, {this.maxima = 0, this.minima = 0, this.sobrevuelo = false});
 }
 
-/// Una SID: nombre (NUBIX5L), punto de salida de la carta y sus puntos
-/// desde la pista 36.
+/// Hacia dónde vira una SID al dejar el primer tramo recto (columna «Turn
+/// direction» de la carta, primer viraje que no es «S»).
+enum GiroSid { izquierda, derecha }
+
+/// Una SID: nombre (NUBIX5L), sus puntos desde la pista, la pista de la que
+/// sale y su primer viraje.
 class Sid {
   final String nombre;
   final List<PuntoSid> puntos;
-  const Sid(this.nombre, this.puntos);
+  final String pista;
+  final GiroSid giro;
+  const Sid(this.nombre, this.puntos, {this.pista = '36', required this.giro});
   String get fin => puntos.last.nombre;
+
+  /// Nombre como se lee en la carta: «NUBIX 5J».
+  String get escrito => nombre.replaceFirstMapped(RegExp(r'(\d\w)$'), (m) => ' ${m[1]}');
+
+  /// Recorrido de la carta (para los menús).
+  String get recorrido => puntos.map((p) => p.sobrevuelo ? '${p.nombre} (sobrevuelo)' : p.nombre).join(' – ');
 }
 
 const _knaps = PuntoSid('KNAPS', '353° 11.7', maxima: 5000);
@@ -60,10 +82,12 @@ const _cosco = PuntoSid('COSCO', '354° 6.7', maxima: 6000, sobrevuelo: true);
 const _sd214 = PuntoSid('SD214', '096° 16.0', maxima: 6000);
 
 /// Las seis SID de la serie 5L desde la pista 36, como en la tabla AD 2-27-5/6.
+/// Primer viraje: las cuatro que pasan por KNAPS viran a la izquierda; las
+/// dos de COSCO, a la derecha.
 const List<Sid> sids36 = [
-  Sid('IPSIX5L', [_knaps, _sd216, PuntoSid('IPSIX', '337° 10.0', minima: 9000)]),
-  Sid('OVUNA5L', [_knaps, _sd216, PuntoSid('OVUNA', '280° 10.0', minima: 9000)]),
-  Sid('SERTI5L', [
+  Sid('IPSIX5L', [_knaps, _sd216, PuntoSid('IPSIX', '337° 10.0', minima: 9000)], giro: GiroSid.izquierda),
+  Sid('OVUNA5L', [_knaps, _sd216, PuntoSid('OVUNA', '280° 10.0', minima: 9000)], giro: GiroSid.izquierda),
+  Sid('SERTI5L', giro: GiroSid.izquierda, [
     _knaps,
     _sd216,
     PuntoSid('OVUNA', '280° 10.0', minima: 9000),
@@ -71,12 +95,53 @@ const List<Sid> sids36 = [
     PuntoSid('SD218', '181° 12.0', minima: 15000),
     PuntoSid('SERTI', '181° 14.0'),
   ]),
-  Sid('BACES5L', [_knaps, PuntoSid('BACES', '352° 27.0')]),
-  Sid('NUBIX5L', [_cosco, _sd214, PuntoSid('NUBIX', '090° 3.9')]),
-  Sid('TIBEK5L', [_cosco, _sd214, PuntoSid('SD215', '159° 15.5', maxima: 6000), PuntoSid('TIBEK', '156° 5.0')]),
+  Sid('BACES5L', [_knaps, PuntoSid('BACES', '352° 27.0')], giro: GiroSid.izquierda),
+  Sid('NUBIX5L', [_cosco, _sd214, PuntoSid('NUBIX', '090° 3.9')], giro: GiroSid.derecha),
+  Sid('TIBEK5L', [_cosco, _sd214, PuntoSid('SD215', '159° 15.5', maxima: 6000), PuntoSid('TIBEK', '156° 5.0')],
+      giro: GiroSid.derecha),
 ];
 
-Sid? sidPorNombre(String n) => sids36.where((s) => s.nombre == n).firstOrNull;
+const _rexol = PuntoSid('REXOL', '171° 4.7', maxima: 6000, sobrevuelo: true);
+const _sd202 = PuntoSid('SD202', '066° 16.0', maxima: 6000);
+
+/// Las cinco SID de la serie 5J desde la pista 18, como en la tabla AD 2-27-2.
+/// Todas siguen recto hasta REXOL (sobrevuelo); BACES, NUBIX y TIBEK viran a
+/// la izquierda; SERTI y BRURY, a la derecha.
+const List<Sid> sids18 = [
+  Sid('BACES5J', pista: '18', giro: GiroSid.izquierda, [
+    _rexol,
+    _sd202,
+    PuntoSid('NUBIX', '066° 4.3', minima: 7000),
+    PuntoSid('SD203', '350° 26.0', minima: 17000),
+    PuntoSid('BACES', '291° 21.0'),
+  ]),
+  Sid('BRURY5J', pista: '18', giro: GiroSid.derecha, [
+    _rexol,
+    PuntoSid('SD201', '277° 18.0', maxima: 6000),
+    PuntoSid('BRURY', '328° 7.5'),
+  ]),
+  Sid('NUBIX5J', pista: '18', giro: GiroSid.izquierda, [_rexol, _sd202, PuntoSid('NUBIX', '066° 4.3')]),
+  Sid('TIBEK5J', pista: '18', giro: GiroSid.izquierda, [
+    _rexol,
+    PuntoSid('SD204', '107° 12.0', maxima: 6000),
+    PuntoSid('SD205', '107° 5.0'),
+    PuntoSid('SD215', '108° 4.2'),
+    PuntoSid('TIBEK', '156° 5.0'),
+  ]),
+  Sid('SERTI5J', pista: '18', giro: GiroSid.derecha, [_rexol, PuntoSid('SERTI', '234° 33.6')]),
+];
+
+/// SID de una pista (vacío si no tiene).
+List<Sid> sidsDe(String pista) => switch (pista) {
+      '36' => sids36,
+      '18' => sids18,
+      _ => const [],
+    };
+
+/// Todas las SID de MDSD (las de la 18 y las de la 36).
+const List<Sid> todasLasSid = [...sids18, ...sids36];
+
+Sid? sidPorNombre(String n) => todasLasSid.where((s) => s.nombre == n).firstOrNull;
 
 // ---------------------------------------------------------------------------
 // Rutas por destino (supuestos nuestros, a partir del recuadro de referencia
@@ -120,8 +185,28 @@ const Map<String, String> _entradaPorOrigen = {
 /// Punto de salida (fijo) de un destino.
 String fijoSalida(String destino) => _salidaPorDestino[destino]?.$1 ?? 'CHUMA';
 
-/// SID de la pista 36 para ese destino.
-String sidPara(String destino) => _salidaPorDestino[destino]?.$2 ?? 'NUBIX5L';
+/// SID de la pista 18 que corresponde a cada SID de la 36. La 18 no tiene
+/// IPSIX ni OVUNA: los que van al oeste (Florida, Jamaica, Centroamérica)
+/// salen por BRURY 5J (supuesto nuestro).
+const Map<String, String> _sid18Por36 = {
+  'IPSIX5L': 'BRURY5J',
+  'OVUNA5L': 'BRURY5J',
+  'SERTI5L': 'SERTI5J',
+  'BACES5L': 'BACES5J',
+  'NUBIX5L': 'NUBIX5J',
+  'TIBEK5L': 'TIBEK5J',
+};
+
+/// SID para ese destino desde la pista [pista] (36 por defecto). Vacío si la
+/// pista no tiene SID.
+String sidPara(String destino, {String pista = '36'}) {
+  final s36 = _salidaPorDestino[destino]?.$2 ?? 'NUBIX5L';
+  return switch (pista) {
+    '36' => s36,
+    '18' => _sid18Por36[s36]!,
+    _ => '',
+  };
+}
 
 /// Punto de entrada de una llegada desde ese origen.
 String fijoEntrada(String origen) => _entradaPorOrigen[origen] ?? 'BETIR';
@@ -236,7 +321,7 @@ DatosTirilla datosTirilla(Tira t, {required String pista, String? fecha}) {
     );
   }
   final fijo = fijoSalida(t.destino);
-  final sid = pista == '36' ? sidPara(t.destino) : '';
+  final sid = sidPara(t.destino, pista: pista);
   final resto = _restoRuta[t.destino] ?? 'DCT';
   final String ruta;
   if (sid.isEmpty) {
@@ -264,36 +349,58 @@ DatosTirilla datosTirilla(Tira t, {required String pista, String? fecha}) {
 // ---------------------------------------------------------------------------
 
 class SalidasSid {
-  /// Umbral 36 del simulador (nodo T36), que corresponde a RW36.
+  /// Pista de estas salidas ('36' o '18').
+  final String pista;
+
+  /// Umbral de la pista en el simulador (T36 para la 36, T18 para la 18).
   final P umbral;
 
-  /// Final de la pista 36 (extremo norte, nodo T18). Las SID empiezan aquí:
-  /// el que despega sigue recto por la pista hasta pasarlo y luego vira.
+  /// Final de la pista (el umbral opuesto). Las SID empiezan aquí: el que
+  /// despega sigue recto por la pista hasta pasarlo y luego vira.
   final P finPista;
   late final Map<String, P> puntos;
 
-  /// SID que se dibujan en el mapa (todas encendidas al empezar).
-  final Set<String> visibles = {for (final s in sids36) s.nombre};
+  /// Las SID de esta pista.
+  List<Sid> get lista => sidsDe(pista);
 
-  SalidasSid(this.umbral, this.finPista) {
-    final ref = coordenadasSid['RW36']!;
+  /// SID que se dibujan en el mapa (todas encendidas al empezar).
+  late final Set<String> visibles = {for (final s in lista) s.nombre};
+
+  SalidasSid(this.umbral, this.finPista, {this.pista = '36'}) {
+    final ref = coordenadasSid['RW$pista']!;
     final cosLat = cos(ref[0] * pi / 180);
     puntos = {
       for (final e in coordenadasSid.entries)
         e.key: umbral + P(-(e.value[1] - ref[1]) * 60 * 1852 * cosLat, (e.value[0] - ref[0]) * 60 * 1852),
-      'FIN36': finPista,
+      'FIN': finPista,
     };
   }
 
-  bool get todas => visibles.length == sids36.length;
+  bool get todas => visibles.length == lista.length;
   bool get ninguna => visibles.isEmpty;
   void cambiar(String sid, bool on) => on ? visibles.add(sid) : visibles.remove(sid);
   void cambiarTodas(bool on) {
     visibles.clear();
-    if (on) visibles.addAll(sids36.map((s) => s.nombre));
+    if (on) visibles.addAll(lista.map((s) => s.nombre));
   }
 
-  /// Puntos (en metros) de una SID, desde el final de la pista 36.
+  /// Máscara de las SID encendidas (para la clase), en el orden de [lista].
+  int get mascara {
+    var m = 0;
+    for (var i = 0; i < lista.length; i++) {
+      if (visibles.contains(lista[i].nombre)) m |= 1 << i;
+    }
+    return m;
+  }
+
+  set mascara(int m) {
+    visibles.clear();
+    for (var i = 0; i < lista.length; i++) {
+      if (m & (1 << i) != 0) visibles.add(lista[i].nombre);
+    }
+  }
+
+  /// Puntos (en metros) de una SID, desde el final de la pista.
   List<P> traza(Sid s) => [finPista, for (final p in s.puntos) puntos[p.nombre]!];
 }
 

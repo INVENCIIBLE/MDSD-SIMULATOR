@@ -134,9 +134,14 @@ Hay dos paneles, llegadas y salidas, y las tiras se arrastran para ordenarlas. L
 
 En computadora, las tiras tienen una sección a la derecha con marcas. Se configuran en la tarjeta «Tiras» del menú principal, por separado para las de aire y las de tierra: cada marca tiene un interruptor y un cuadrito para elegir dónde va. Hay idioma del avión (EN/ES), «C+APP» (condiciones + approach, solo aire) y las marcas propias que se quieran, de hasta 5 letras. En las de aire el centro es del check con «LAND» y las marcas van en las 4 esquinas; en las de tierra hay 6 lugares. Dos marcas nunca comparten lugar. En el turno, al tocar una opción queda solo esa, en negrita; al tocarla otra vez vuelven todas. El botón «Guardar en este navegador» la deja guardada para la próxima vez.
 
-## Situaciones
+## Ejercicios
 
-Ejercicios cortos y prehechos en el menú principal (tarjeta «Situaciones»), para entrenar el orden de prioridad. Cada uno arma una escena fija sin tráfico automático, deja un tiempo de análisis con el reloj quieto y compara las órdenes del controlador con las esperadas, en orden. Si se sale del orden, no aprueba. Al final muestra lo esperado y lo que dio, con un puntaje.
+En el menú principal (tarjeta «Ejercicios», antes «Situaciones»):
+
+- **¿Izquierda o derecha?** (`lib/screens/juego/ejercicios_salidas_screen.dart`): sale una pista y una SID (5J de la 18 o 5L de la 36) y se dice hacia dónde vira; un avión la vuela en vista de despegue. Recorre las 11 SID y da el porcentaje.
+- **Secuencia de despegues pista 18**: fila de aviones (pesado/mediano/ligero, rápidos y lentos, IFR con SID 5J y VFR a MDJB o MDLR). Para cada uno se elige giro (izquierda, derecha o rumbo de pista) y demora por estela (sin demora, 2, 3 o 4 min). Reglas en `lib/juego/torre/ejercicios_salidas.dart`.
+
+Las situaciones son ejercicios cortos y prehechos, para entrenar el orden de prioridad. Cada uno arma una escena fija sin tráfico automático, deja un tiempo de análisis con el reloj quieto y compara las órdenes del controlador con las esperadas, en orden. Si se sale del orden, no aprueba. Al final muestra lo esperado y lo que dio, con un puntaje.
 
 - **Retrocesos en P-14 y P-15:** pista 18, primero P-14 retroceso largo y luego P-15 retroceso corto; pista 36, al revés. La pista sale al azar.
 - **Retroceso tras el segundo tránsito:** pista 18. UPS 2448 estacionado en C-13 pide retroceso mientras Copa 820 y Avianca 629 ya ruedan hacia alfa por detrás. Hay que aprobarle el retroceso con la condición «después del segundo tránsito» («after the second traffic»), con indicativos o con tipos de avión. Si Copa ya pasó cuando se da la orden, lo correcto es «después del tránsito». Hay tiempo hasta que pase el segundo; sin condición no aprueba.

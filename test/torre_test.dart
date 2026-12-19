@@ -213,7 +213,9 @@ void main() {
       m.ejecutar('arajet 537 contacte salida 119 decimal 3');
       expect(textos(m).last, '119 decimal 3, Dominican 537, hasta luego.');
       avanzar(m, 12);
-      expect(m.aviones, isEmpty);
+      // Con la 18 sigue volando su SID 5J; la tirilla ya salió del tablero.
+      expect(m.tira('DWI537'), isNull);
+      expect(a.sid, endsWith('5J'));
       expect(m.puntos, 100 + 5);
     });
     test('despegue anticipado: no se detiene en el punto de espera', () {
