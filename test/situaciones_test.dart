@@ -230,6 +230,7 @@ void main() {
     await t.pumpWidget(const MaterialApp(home: TorreScreen()));
     await t.tap(find.byKey(const Key('modo_situaciones')));
     await t.pump();
+    await t.ensureVisible(find.byKey(const Key('situacion_retroceso_p14_p15')));
     await t.tap(find.byKey(const Key('situacion_retroceso_p14_p15')));
     await t.pump(const Duration(milliseconds: 100));
     final tira = find.text('JBU 254').first;
@@ -256,6 +257,7 @@ void main() {
     await t.pumpWidget(const MaterialApp(home: TorreScreen()));
     await t.tap(find.byKey(const Key('modo_situaciones')));
     await t.pump();
+    await t.ensureVisible(find.byKey(const Key('situacion_retroceso_p14_p15')));
     await t.tap(find.byKey(const Key('situacion_retroceso_p14_p15')));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('analisisSituacion')), findsOneWidget);
