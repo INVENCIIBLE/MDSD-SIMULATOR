@@ -3987,34 +3987,41 @@ class _MapaPainter extends CustomPainter {
     final pts = sd.puntos;
     final hechos = <String>{};
     final nombres = <String>{};
+    final largoPista = sd.umbral.dist(sd.finPista);
     for (final sid in sd.lista) {
       if (!sd.visibles.contains(sid.nombre)) continue;
-      var de = 'FIN'; // la SID empieza al final de la pista
+      // El recorrido que vuela el avión, con los virajes en arco como en la
+      // carta, discontinuo para no confundirlo con la aproximación RNAV.
+      final vuelo = sd.vuelo(sid).where((q) => q.dist(sd.umbral) >= largoPista || q == sd.vuelo(sid).last).map(pt).toList();
+      var lleno = true;
+      var resto = 9.0;
+      for (var i = 1; i < vuelo.length; i++) {
+        var a = vuelo[i - 1];
+        final b = vuelo[i];
+        var largo = (b - a).distance;
+        while (largo > 0) {
+          final t = min(resto, largo);
+          final u = a + (b - a) * (t / largo);
+          if (lleno) c.drawLine(a, u, tramo);
+          a = u;
+          largo -= t;
+          resto -= t;
+          if (resto <= 0) {
+            lleno = !lleno;
+            resto = lleno ? 9 : 5;
+          }
+        }
+      }
+      var de = 'FIN'; // rótulos y flechas por tramo de la carta
       for (final p in sid.puntos) {
         final clave = '$de-${p.nombre}';
         if (hechos.add(clave)) {
           final a = pt(pts[de]!), b = pt(pts[p.nombre]!);
-          // Discontinua: así no se confunde con la aproximación RNAV.
           final v = b - a;
           final largo = v.distance;
           if (largo > 1) {
             final u = v / largo;
-            for (var x = 0.0; x < largo; x += 14) {
-              c.drawLine(a + u * x, a + u * min(largo, x + 9), tramo);
-            }
-            // Flecha a 2/3 y rótulo de derrota y distancia.
-            if (largo > 40) {
-              final o = a + v * 0.66;
-              final nor = Offset(-u.dy, u.dx);
-              c.drawPath(
-                  Path()
-                    ..moveTo(o.dx + u.dx * 7, o.dy + u.dy * 7)
-                    ..lineTo(o.dx - u.dx * 5 + nor.dx * 5, o.dy - u.dy * 5 + nor.dy * 5)
-                    ..lineTo(o.dx - u.dx * 5 - nor.dx * 5, o.dy - u.dy * 5 - nor.dy * 5)
-                    ..close(),
-                  Paint()..color = col);
-            }
-            if (largo > 110) _texto(c, p.rotulo, Offset.lerp(a, b, 0.4)! + Offset(-u.dy, u.dx) * 12, color: col, tam: 10, peso: FontWeight.w600);
+            if (largo > 110) _texto(c, p.rotulo, Offset.lerp(a, b, 0.55)! + Offset(-u.dy, u.dx) * 12, color: col, tam: 10, peso: FontWeight.w600);
           }
         }
         nombres.add(p.nombre);

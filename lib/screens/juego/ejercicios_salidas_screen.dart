@@ -36,8 +36,8 @@ class GirosSidScreen extends StatefulWidget {
 class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProviderStateMixin {
   late List<Sid> ronda;
   int actual = 0;
-  final Map<int, GiroSid> respuestas = {};
-  late final AnimationController anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
+  final Map<int, GiroSalida> respuestas = {};
+  late final AnimationController anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 4500));
   final FocusNode _foco = FocusNode();
 
   @override
@@ -62,9 +62,9 @@ class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProvid
 
   bool get terminado => actual >= ronda.length;
   Sid get sid => ronda[actual];
-  GiroSid? get respuesta => respuestas[actual];
+  GiroSalida? get respuesta => respuestas[actual];
 
-  void _responder(GiroSid g) {
+  void _responder(GiroSalida g) {
     if (terminado || respuesta != null) return;
     setState(() => respuestas[actual] = g);
     anim.forward(from: 0);
@@ -103,8 +103,9 @@ class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProvid
         autofocus: true,
         onKeyEvent: (e) {
           if (e is! KeyDownEvent) return;
-          if (e.logicalKey == LogicalKeyboardKey.arrowLeft) _responder(GiroSid.izquierda);
-          if (e.logicalKey == LogicalKeyboardKey.arrowRight) _responder(GiroSid.derecha);
+          if (e.logicalKey == LogicalKeyboardKey.arrowLeft) _responder(GiroSalida.izquierda);
+          if (e.logicalKey == LogicalKeyboardKey.arrowRight) _responder(GiroSalida.derecha);
+          if (e.logicalKey == LogicalKeyboardKey.arrowUp) _responder(GiroSalida.rumboPista);
           if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.space) _siguiente();
         },
         child: SafeArea(child: terminado ? _resumen() : _pregunta()),
@@ -131,13 +132,15 @@ class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProvid
       const SizedBox(height: 4),
       Text(sid.escrito, key: const Key('girosSid'), style: const TextStyle(color: _acento, fontSize: 34, fontWeight: FontWeight.w900)),
       const SizedBox(height: 6),
-      const Text('Al dejar el tramo recto, ¿esta salida vira a la izquierda o a la derecha?', style: TextStyle(color: Colors.white70, fontSize: 15, height: 1.3)),
+      const Text('Para la torre, ¿esta salida vira a la izquierda, a la derecha o sale con rumbo de pista?', style: TextStyle(color: Colors.white70, fontSize: 15, height: 1.3)),
       const SizedBox(height: 18),
       Row(children: [
-        Expanded(child: _boton('Izquierda', Icons.turn_left, GiroSid.izquierda, const Key('girosIzquierda'))),
+        Expanded(child: _boton('Izquierda', Icons.turn_left, GiroSalida.izquierda, const Key('girosIzquierda'))),
         const SizedBox(width: 12),
-        Expanded(child: _boton('Derecha', Icons.turn_right, GiroSid.derecha, const Key('girosDerecha'))),
+        Expanded(child: _boton('Derecha', Icons.turn_right, GiroSalida.derecha, const Key('girosDerecha'))),
       ]),
+      const SizedBox(height: 10),
+      _boton('Rumbo de pista', Icons.straight, GiroSalida.rumboPista, const Key('girosRumbo')),
       const SizedBox(height: 18),
       if (r != null) ...[
         Container(
@@ -149,8 +152,7 @@ class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProvid
             border: Border.all(color: bien ? _bien : _mal),
           ),
           child: Text(
-            '${bien ? '✓ Correcto' : '✗ Incorrecto'}. La ${sid.escrito} sigue recto hasta ${sid.puntos.first.nombre} y vira a la '
-            '${sid.giro == GiroSid.izquierda ? 'izquierda' : 'derecha'}. Recorrido: ${sid.recorrido}.',
+            '${bien ? '✓ Correcto' : '✗ Incorrecto'}. ${_explica(sid)} Recorrido: ${sid.recorrido}.',
             style: TextStyle(color: bien ? _bien : _mal, fontSize: 14, height: 1.3),
           ),
         ),
@@ -162,7 +164,7 @@ class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProvid
           label: Text(actual + 1 == ronda.length ? 'Ver resultado' : 'Siguiente'),
         ),
       ] else
-        const Text('Teclado: flecha izquierda o derecha.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+        const Text('Teclado: flecha izquierda, derecha o arriba (rumbo de pista).', style: TextStyle(color: Colors.white38, fontSize: 12)),
     ]);
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth > 760) {
@@ -183,7 +185,7 @@ class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProvid
     });
   }
 
-  Widget _boton(String texto, IconData icono, GiroSid g, Key key) {
+  Widget _boton(String texto, IconData icono, GiroSalida g, Key key) {
     final r = respuesta;
     Color? fondo;
     if (r != null) {
@@ -222,9 +224,9 @@ class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProvid
         for (final s in fallos)
           ListTile(
             dense: true,
-            leading: Icon(s.giro == GiroSid.izquierda ? Icons.turn_left : Icons.turn_right, color: _acento),
+            leading: Icon(_icono(s.giro), color: _acento),
             title: Text('Pista ${s.pista} · ${s.escrito}', style: const TextStyle(color: Colors.white)),
-            subtitle: Text('Vira a la ${s.giro == GiroSid.izquierda ? 'izquierda' : 'derecha'} en ${s.puntos.first.nombre}', style: const TextStyle(color: Colors.white60)),
+            subtitle: Text(_explica(s), style: const TextStyle(color: Colors.white60)),
           ),
         const SizedBox(height: 12),
       ],
@@ -240,21 +242,16 @@ class _GirosSidScreenState extends State<GirosSidScreen> with SingleTickerProvid
   }
 }
 
-/// Recorta una polilínea a [largo] metros.
-List<P> _recortar(List<P> l, double largo) {
-  final out = [l.first];
-  var resto = largo;
-  for (var i = 1; i < l.length; i++) {
-    final d = l[i].dist(l[i - 1]);
-    if (d >= resto) {
-      out.add(l[i - 1] + (l[i] - l[i - 1]) * (resto / d));
-      return out;
-    }
-    out.add(l[i]);
-    resto -= d;
-  }
-  return out;
-}
+IconData _icono(GiroSalida g) => switch (g) {
+      GiroSalida.izquierda => Icons.turn_left,
+      GiroSalida.derecha => Icons.turn_right,
+      GiroSalida.rumboPista => Icons.straight,
+    };
+
+String _explica(Sid s) => switch (s.giro) {
+      GiroSalida.rumboPista => 'Para la torre, la ${s.escrito} sale con rumbo de pista.',
+      final g => 'La ${s.escrito} sigue recto hasta ${s.puntos.first.nombre} y vira a la ${g == GiroSalida.izquierda ? 'izquierda' : 'derecha'}.',
+    };
 
 /// Punto a la fracción [t] del largo de la polilínea, y su dirección.
 (Offset, double) _sobre(List<Offset> l, double t) {
@@ -314,8 +311,17 @@ void _texto(Canvas c, String t, Offset centro, {Color color = Colors.white, doub
   tp.paint(c, centro - Offset(tp.width / 2, tp.height / 2));
 }
 
-/// Dibuja una SID en vista de despegue. [t] null = todavía no se respondió:
-/// solo la pista y el avión en el umbral.
+final Map<String, (SalidasSid, List<P>)> _vuelos = {};
+
+/// Geometría de la SID con el umbral en (0,0) y lo que vuela el avión.
+(SalidasSid, List<P>) _vueloDe(Sid s) => _vuelos[s.nombre] ??= () {
+      final g = SalidasSid(const P(0, 0), trazaSid(s)[1], pista: s.pista);
+      return (g, g.vuelo(s));
+    }();
+
+/// Dibuja una SID en vista de despegue: el avión la vuela completa, con los
+/// virajes en arco. [t] null = todavía no se respondió: solo la pista y el
+/// avión en el umbral.
 class _PintorSid extends CustomPainter {
   final Sid sid;
   final double? t;
@@ -325,59 +331,64 @@ class _PintorSid extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     c.drawRect(Offset.zero & size, Paint()..color = _pasto);
-    final traza = trazaSid(sid);
-    final pista = traza[1];
+    final (g, vuelo) = _vueloDe(sid);
+    final pista = g.finPista;
     // Gira todo para que la pista apunte hacia arriba.
     final rot = pi / 2 - atan2(pista.y, pista.x);
     P girar(P p) => P(p.x * cos(rot) - p.y * sin(rot), p.x * sin(rot) + p.y * cos(rot));
-    final vista = _recortar(traza, 18 * 1852).map(girar).toList();
-    // Encaje: el cuadro de la parte visible, con margen.
+    final vista = vuelo.map(girar).toList();
+    final puntos = {for (final p in sid.puntos) p.nombre: girar(g.puntos[p.nombre]!)};
     var x0 = 0.0, x1 = 0.0, y0 = 0.0, y1 = 0.0;
-    for (final p in vista) {
+    for (final p in [...vista, ...puntos.values]) {
       x0 = min(x0, p.x);
       x1 = max(x1, p.x);
       y0 = min(y0, p.y);
       y1 = max(y1, p.y);
     }
-    // Siempre centrado en la pista para no adelantar hacia dónde vira.
-    final ancho = max(x1.abs(), x0.abs()) * 2 + 4000;
-    final alto = (y1 - y0) + 6000;
-    final esc = min(size.width / ancho, size.height / alto);
-    Offset aPantalla(P p) => Offset(size.width / 2 + p.x * esc, size.height - 30 - (p.y - y0 + 1500) * esc);
+    // Centrado en la pista para no adelantar hacia dónde vira.
+    final ancho = max(x1.abs(), x0.abs()) * 2 * 1.15 + 4000;
+    final alto = (y1 - y0) * 1.05 + 3000;
+    final esc = min(size.width / ancho, (size.height - 110) / alto);
+    // Centrado también en vertical.
+    final base = (size.height + (y1 - y0) * esc) / 2 + 4;
+    Offset aPantalla(P p) => Offset(size.width / 2 + p.x * esc, base - (p.y - y0) * esc);
 
-    final umbral = aPantalla(vista[0]), fin = aPantalla(vista[1]);
-    // Pista (ancho exagerado para que se vea).
-    final anchoPista = max(10.0, 60 * esc);
+    final umbral = aPantalla(const P(0, 0));
+    var fin = aPantalla(girar(pista));
+    // La pista se ve al menos de 26 px.
+    if ((fin - umbral).distance < 26) fin = umbral + const Offset(0, -26);
     c.drawLine(umbral, fin, Paint()
-      ..color = const Color(0xFF424242)
-      ..strokeWidth = anchoPista);
-    for (var k = 0.05; k < 0.95; k += 0.1) {
-      c.drawLine(Offset.lerp(umbral, fin, k)!, Offset.lerp(umbral, fin, k + 0.04)!, Paint()
-        ..color = Colors.white70
-        ..strokeWidth = 1.5);
-    }
+      ..color = const Color(0xFF616161)
+      ..strokeWidth = 9);
     _texto(c, sid.pista, umbral + const Offset(0, 14), tam: 14);
-    _texto(c, 'Pista ${sid.pista} · ${rumboPista(sid.pista)}', Offset(size.width / 2, 16), color: Colors.white54, tam: 12);
+    _texto(c, 'Pista ${sid.pista} · ${rumboPista(sid.pista)} · vista de despegue', Offset(size.width / 2, 16), color: Colors.white54, tam: 12);
 
     if (t == null) {
-      _avion(c, umbral + const Offset(0, -8), -pi / 2, Colors.white, tam: 16);
-      _texto(c, '?', Offset(size.width / 2, size.height * 0.35), color: _acento, tam: 64, peso: FontWeight.w900);
+      _avion(c, umbral + const Offset(0, -6), -pi / 2, Colors.white, tam: 16);
+      _texto(c, '?', Offset(size.width / 2, size.height * 0.4), color: _acento, tam: 64, peso: FontWeight.w900);
       return;
     }
     final pantalla = vista.map(aPantalla).toList();
     final col = bien ? _bien : _mal;
-    // Trazo hasta donde va el avión.
     final (pos, ang) = _sobre(pantalla, t!);
-    final hecho = Path()..moveTo(pantalla[0].dx, pantalla[0].dy);
+    // Recorrido completo tenue, y lo ya volado en color.
+    final todo = Path()..moveTo(pantalla[0].dx, pantalla[0].dy);
+    for (final p in pantalla.skip(1)) {
+      todo.lineTo(p.dx, p.dy);
+    }
+    c.drawPath(todo, Paint()
+      ..color = Colors.white12
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2);
     var total = 0.0;
     for (var i = 1; i < pantalla.length; i++) {
       total += (pantalla[i] - pantalla[i - 1]).distance;
     }
+    final hecho = Path()..moveTo(pantalla[0].dx, pantalla[0].dy);
     var falta = total * t!;
     for (var i = 1; i < pantalla.length && falta > 0; i++) {
       final d = (pantalla[i] - pantalla[i - 1]).distance;
-      final k = min(1.0, falta / d);
-      final p = Offset.lerp(pantalla[i - 1], pantalla[i], k)!;
+      final p = d == 0 ? pantalla[i] : Offset.lerp(pantalla[i - 1], pantalla[i], min(1.0, falta / d))!;
       hecho.lineTo(p.dx, p.dy);
       falta -= d;
     }
@@ -385,19 +396,34 @@ class _PintorSid extends CustomPainter {
       ..color = col
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round);
-    // Puntos de la carta ya pasados.
-    for (var i = 2; i < pantalla.length && i - 2 < sid.puntos.length; i++) {
-      if ((pantalla[i] - pantalla[0]).distance > (pos - pantalla[0]).distance + 1 && t! < 1) continue;
-      c.drawCircle(pantalla[i], 4, Paint()..color = _acento);
-      _texto(c, sid.puntos[i - 2].nombre, pantalla[i] + const Offset(0, -14), color: _acento, tam: 11);
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round);
+    // Puntos de la carta.
+    for (final p in sid.puntos) {
+      final o = aPantalla(puntos[p.nombre]!);
+      final tri = Path()
+        ..moveTo(o.dx, o.dy - 6)
+        ..lineTo(o.dx + 5.5, o.dy + 4)
+        ..lineTo(o.dx - 5.5, o.dy + 4)
+        ..close();
+      c.drawPath(tri, Paint()..color = _acento);
+      if (p.sobrevuelo) {
+        c.drawCircle(o, 8, Paint()
+          ..color = _acento
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2);
+      }
+      _texto(c, p.nombre, o + const Offset(0, -16), color: _acento, tam: 11);
     }
     _avion(c, pos, ang, Colors.white, tam: 16);
     if (t! >= 1) {
-      final izq = sid.giro == GiroSid.izquierda;
-      // Abajo, al lado de la pista, para no tapar el recorrido.
-      _texto(c, izq ? '⟲ IZQUIERDA' : 'DERECHA ⟳', Offset(size.width / 2 + (izq ? -1 : 1) * size.width * 0.25, size.height - 40),
-          color: col, tam: 22, peso: FontWeight.w900);
+      final lado = switch (sid.giro) { GiroSalida.izquierda => -1.0, GiroSalida.derecha => 1.0, GiroSalida.rumboPista => 0.0 };
+      final rotulo = switch (sid.giro) {
+        GiroSalida.izquierda => '⟲ IZQUIERDA',
+        GiroSalida.derecha => 'DERECHA ⟳',
+        GiroSalida.rumboPista => '↑ RUMBO DE PISTA',
+      };
+      _texto(c, rotulo, Offset(size.width / 2 + lado * size.width * 0.25, size.height - 16), color: col, tam: 20, peso: FontWeight.w900);
     }
   }
 
@@ -506,7 +532,7 @@ class _SecuenciaDespeguesScreenState extends State<SecuenciaDespeguesScreen> wit
         animation: anim,
         builder: (_, _) => CustomPaint(
           key: const Key('dibujoFila'),
-          painter: _PintorFila(fila, actual, r == null ? null : anim.value, r),
+          painter: _PintorFila(fila, actual, r == null ? null : anim.value, r, anterior: actual == 0 ? null : respuestas[actual - 1]),
           size: Size.infinite,
         ),
       ),
@@ -695,7 +721,53 @@ class _PintorFila extends CustomPainter {
   final int actual;
   final double? t;
   final RespuestaFila? r;
-  _PintorFila(this.fila, this.actual, this.t, this.r);
+
+  /// Respuesta del que despegó antes: queda dibujado en amarillo.
+  final RespuestaFila? anterior;
+  _PintorFila(this.fila, this.actual, this.t, this.r, {this.anterior});
+
+  static const _amarillo = Color(0xFFFFEB3B);
+
+  /// Recorrido en pantalla desde el punto de espera: entra a la pista, rueda,
+  /// despega y vira (o sigue con rumbo de pista).
+  List<Offset> _ruta(SalidaFila a, GiroSalida giro, Size size, Offset hold, double cx, double arriba) {
+    final entrada = Offset(cx, hold.dy);
+    final finPista = Offset(cx, arriba);
+    final giroY = arriba - (a.vfr ? 18 : size.height * 0.12);
+    final pts = <Offset>[hold, entrada, finPista, Offset(cx, giroY)];
+    final lado = switch (giro) { GiroSalida.izquierda => -1.0, GiroSalida.derecha => 1.0, GiroSalida.rumboPista => 0.0 };
+    if (lado == 0) {
+      pts.add(Offset(cx, giroY - size.height * 0.2));
+    } else {
+      final radio = size.width * 0.12;
+      final centro = Offset(cx + lado * radio, giroY);
+      for (var k = 1; k <= 12; k++) {
+        final ang = pi * 0.5 * k / 12; // 90° de viraje
+        pts.add(centro + Offset(-lado * radio * cos(ang), -radio * sin(ang)));
+      }
+      pts.add(pts.last + Offset(lado * size.width * 0.22, 0));
+    }
+    return pts;
+  }
+
+  void _trazo(Canvas c, List<Offset> pts, double t, Color col) {
+    var total = 0.0;
+    for (var i = 1; i < pts.length; i++) {
+      total += (pts[i] - pts[i - 1]).distance;
+    }
+    final camino = Path()..moveTo(pts[0].dx, pts[0].dy);
+    var falta = total * t;
+    for (var i = 1; i < pts.length && falta > 0; i++) {
+      final d = (pts[i] - pts[i - 1]).distance;
+      final p = d == 0 ? pts[i] : Offset.lerp(pts[i - 1], pts[i], min(1.0, falta / d))!;
+      camino.lineTo(p.dx, p.dy);
+      falta -= d;
+    }
+    c.drawPath(camino, Paint()
+      ..color = col
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5);
+  }
 
   @override
   void paint(Canvas c, Size size) {
@@ -742,6 +814,16 @@ class _PintorFila extends CustomPainter {
       _avion(c, o, pi, Colors.white38, tam: 10);
     }
 
+    // El que despegó antes queda dibujado en amarillo donde terminó.
+    if (actual > 0 && anterior != null) {
+      final p = fila[actual - 1];
+      final pts = _ruta(p, anterior!.giro, size, p.punto == 'C' ? holdC : holdA, cx, arriba);
+      _trazo(c, pts, 1, _amarillo.withValues(alpha: 0.55));
+      final (pos, ang) = _sobre(pts, 1);
+      _avion(c, pos, ang, _amarillo, tam: 14);
+      _texto(c, p.indicativo, pos + const Offset(0, 22), tam: 11, color: _amarillo);
+    }
+
     final a = fila[actual];
     final hold = a.punto == 'C' ? holdC : holdA;
     if (t == null) {
@@ -749,42 +831,10 @@ class _PintorFila extends CustomPainter {
       _texto(c, a.indicativo, hold + const Offset(18, -20), tam: 12);
       return;
     }
-    // Recorrido: entra a la pista, rueda, despega y vira.
-    final entrada = Offset(cx, hold.dy);
-    final finPista = Offset(cx, arriba);
-    final giroY = arriba - (a.vfr ? 18 : size.height * 0.12);
-    final pts = <Offset>[hold, entrada, finPista, Offset(cx, giroY)];
-    final lado = switch (r!.giro) { GiroSalida.izquierda => -1.0, GiroSalida.derecha => 1.0, GiroSalida.rumboPista => 0.0 };
-    if (lado == 0) {
-      pts.add(Offset(cx, giroY - size.height * 0.2));
-    } else {
-      final radio = size.width * 0.12;
-      final centro = Offset(cx + lado * radio, giroY);
-      for (var k = 1; k <= 12; k++) {
-        final ang = pi * 0.5 * k / 12; // 90° de viraje
-        pts.add(centro + Offset(-lado * radio * cos(ang), -radio * sin(ang)));
-      }
-      pts.add(pts.last + Offset(lado * size.width * 0.22, 0));
-    }
-    final bienTodo = r!.giroBien;
-    final col = bienTodo ? _bien : _mal;
+    final pts = _ruta(a, r!.giro, size, hold, cx, arriba);
+    final col = r!.giroBien ? _bien : _mal;
+    _trazo(c, pts, t!, col.withValues(alpha: 0.8));
     final (pos, ang) = _sobre(pts, t!);
-    final camino = Path()..moveTo(pts[0].dx, pts[0].dy);
-    var total = 0.0;
-    for (var i = 1; i < pts.length; i++) {
-      total += (pts[i] - pts[i - 1]).distance;
-    }
-    var falta = total * t!;
-    for (var i = 1; i < pts.length && falta > 0; i++) {
-      final d = (pts[i] - pts[i - 1]).distance;
-      final p = Offset.lerp(pts[i - 1], pts[i], min(1.0, falta / d))!;
-      camino.lineTo(p.dx, p.dy);
-      falta -= d;
-    }
-    c.drawPath(camino, Paint()
-      ..color = col.withValues(alpha: 0.8)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5);
     _avion(c, pos, ang, Colors.white, tam: 14);
     _texto(c, a.indicativo, pos + const Offset(0, 22), tam: 11);
     if (t! >= 1) {

@@ -55,9 +55,18 @@ class PuntoSid {
   const PuntoSid(this.nombre, this.rotulo, {this.maxima = 0, this.minima = 0, this.sobrevuelo = false});
 }
 
-/// Hacia dónde vira una SID al dejar el primer tramo recto (columna «Turn
-/// direction» de la carta, primer viraje que no es «S»).
-enum GiroSid { izquierda, derecha }
+/// Giro de una salida vista desde la torre: hacia dónde vira al dejar el
+/// primer tramo recto (columna «Turn direction» de la carta), o rumbo de
+/// pista. También es la respuesta del estudiante en los ejercicios.
+enum GiroSalida { izquierda, derecha, rumboPista }
+
+extension GiroSalidaTexto on GiroSalida {
+  String get nombre => switch (this) {
+        GiroSalida.izquierda => 'Izquierda',
+        GiroSalida.derecha => 'Derecha',
+        GiroSalida.rumboPista => 'Rumbo de pista',
+      };
+}
 
 /// Una SID: nombre (NUBIX5L), sus puntos desde la pista, la pista de la que
 /// sale y su primer viraje.
@@ -65,7 +74,7 @@ class Sid {
   final String nombre;
   final List<PuntoSid> puntos;
   final String pista;
-  final GiroSid giro;
+  final GiroSalida giro;
   const Sid(this.nombre, this.puntos, {this.pista = '36', required this.giro});
   String get fin => puntos.last.nombre;
 
@@ -85,9 +94,9 @@ const _sd214 = PuntoSid('SD214', '096° 16.0', maxima: 6000);
 /// Primer viraje: las cuatro que pasan por KNAPS viran a la izquierda; las
 /// dos de COSCO, a la derecha.
 const List<Sid> sids36 = [
-  Sid('IPSIX5L', [_knaps, _sd216, PuntoSid('IPSIX', '337° 10.0', minima: 9000)], giro: GiroSid.izquierda),
-  Sid('OVUNA5L', [_knaps, _sd216, PuntoSid('OVUNA', '280° 10.0', minima: 9000)], giro: GiroSid.izquierda),
-  Sid('SERTI5L', giro: GiroSid.izquierda, [
+  Sid('IPSIX5L', [_knaps, _sd216, PuntoSid('IPSIX', '337° 10.0', minima: 9000)], giro: GiroSalida.izquierda),
+  Sid('OVUNA5L', [_knaps, _sd216, PuntoSid('OVUNA', '280° 10.0', minima: 9000)], giro: GiroSalida.izquierda),
+  Sid('SERTI5L', giro: GiroSalida.izquierda, [
     _knaps,
     _sd216,
     PuntoSid('OVUNA', '280° 10.0', minima: 9000),
@@ -95,40 +104,42 @@ const List<Sid> sids36 = [
     PuntoSid('SD218', '181° 12.0', minima: 15000),
     PuntoSid('SERTI', '181° 14.0'),
   ]),
-  Sid('BACES5L', [_knaps, PuntoSid('BACES', '352° 27.0')], giro: GiroSid.izquierda),
-  Sid('NUBIX5L', [_cosco, _sd214, PuntoSid('NUBIX', '090° 3.9')], giro: GiroSid.derecha),
+  Sid('BACES5L', [_knaps, PuntoSid('BACES', '352° 27.0')], giro: GiroSalida.izquierda),
+  Sid('NUBIX5L', [_cosco, _sd214, PuntoSid('NUBIX', '090° 3.9')], giro: GiroSalida.derecha),
   Sid('TIBEK5L', [_cosco, _sd214, PuntoSid('SD215', '159° 15.5', maxima: 6000), PuntoSid('TIBEK', '156° 5.0')],
-      giro: GiroSid.derecha),
+      giro: GiroSalida.derecha),
 ];
 
 const _rexol = PuntoSid('REXOL', '171° 4.7', maxima: 6000, sobrevuelo: true);
 const _sd202 = PuntoSid('SD202', '066° 16.0', maxima: 6000);
 
 /// Las cinco SID de la serie 5J desde la pista 18, como en la tabla AD 2-27-2.
-/// Todas siguen recto hasta REXOL (sobrevuelo); BACES, NUBIX y TIBEK viran a
-/// la izquierda; SERTI y BRURY, a la derecha.
+/// Todas siguen recto hasta REXOL (sobrevuelo); NUBIX y TIBEK viran a la
+/// izquierda; SERTI y BRURY, a la derecha. La BACES 5J, para la torre, sale
+/// con rumbo de pista (wellington, 2026-12-19), aunque después de REXOL la
+/// carta la lleve a la izquierda.
 const List<Sid> sids18 = [
-  Sid('BACES5J', pista: '18', giro: GiroSid.izquierda, [
+  Sid('BACES5J', pista: '18', giro: GiroSalida.rumboPista, [
     _rexol,
     _sd202,
     PuntoSid('NUBIX', '066° 4.3', minima: 7000),
     PuntoSid('SD203', '350° 26.0', minima: 17000),
     PuntoSid('BACES', '291° 21.0'),
   ]),
-  Sid('BRURY5J', pista: '18', giro: GiroSid.derecha, [
+  Sid('BRURY5J', pista: '18', giro: GiroSalida.derecha, [
     _rexol,
     PuntoSid('SD201', '277° 18.0', maxima: 6000),
     PuntoSid('BRURY', '328° 7.5'),
   ]),
-  Sid('NUBIX5J', pista: '18', giro: GiroSid.izquierda, [_rexol, _sd202, PuntoSid('NUBIX', '066° 4.3')]),
-  Sid('TIBEK5J', pista: '18', giro: GiroSid.izquierda, [
+  Sid('NUBIX5J', pista: '18', giro: GiroSalida.izquierda, [_rexol, _sd202, PuntoSid('NUBIX', '066° 4.3')]),
+  Sid('TIBEK5J', pista: '18', giro: GiroSalida.izquierda, [
     _rexol,
     PuntoSid('SD204', '107° 12.0', maxima: 6000),
     PuntoSid('SD205', '107° 5.0'),
     PuntoSid('SD215', '108° 4.2'),
     PuntoSid('TIBEK', '156° 5.0'),
   ]),
-  Sid('SERTI5J', pista: '18', giro: GiroSid.derecha, [_rexol, PuntoSid('SERTI', '234° 33.6')]),
+  Sid('SERTI5J', pista: '18', giro: GiroSalida.derecha, [_rexol, PuntoSid('SERTI', '234° 33.6')]),
 ];
 
 /// SID de una pista (vacío si no tiene).
@@ -402,6 +413,11 @@ class SalidasSid {
 
   /// Puntos (en metros) de una SID, desde el final de la pista.
   List<P> traza(Sid s) => [finPista, for (final p in s.puntos) puntos[p.nombre]!];
+
+  final Map<String, List<P>> _vuelo = {};
+
+  /// Lo que vuela un avión por la SID, con los virajes en arco (guardado).
+  List<P> vuelo(Sid s) => _vuelo[s.nombre] ??= trayectoriaSid(s, this);
 }
 
 /// Velocidad de crucero de la salida por la SID (m/s, unos 250 kt).
@@ -410,23 +426,35 @@ const double velSid = 128;
 /// Régimen de viraje (rad/s): viraje estándar de 3°/s.
 const double virajeSid = 3 * pi / 180;
 
-/// Mueve un avión que va por su SID. Devuelve true cuando pasó el último punto.
-bool volarSid(Avion a, Sid s, SalidasSid g, double dt) {
+/// Estado de vuelo por una SID (lo que [volarSid] mueve).
+class EstadoSid {
+  P pos;
+  double rumbo; // radianes, x al este, y al norte
+  double vel; // m/s
+  double altitud; // pies
+  int iSid = 0;
+  bool enRecta = true;
+  EstadoSid(this.pos, this.rumbo, {this.vel = 80, this.altitud = 0});
+}
+
+/// Un paso de vuelo por la SID. Devuelve true cuando pasó el último punto.
+bool pasoSid(EstadoSid a, Sid s, SalidasSid g, double dt) {
   if (a.iSid >= s.puntos.length) return true;
   a.vel = min(velSid, a.vel + 1.5 * dt);
-  if (a.sidEnRecta) {
+  if (a.enRecta) {
     // Recto por el rumbo de la pista hasta pasar su final; ahí empieza la SID.
     a.pos = a.pos + P(cos(a.rumbo), sin(a.rumbo)) * (a.vel * dt);
     a.altitud = a.altitud + 35 * dt;
     final falta = g.finPista - a.pos;
-    if (falta.x * cos(a.rumbo) + falta.y * sin(a.rumbo) <= 0) a.sidEnRecta = false;
+    if (falta.x * cos(a.rumbo) + falta.y * sin(a.rumbo) <= 0) a.enRecta = false;
     return false;
   }
   final wp = s.puntos[a.iSid];
   final destino = g.puntos[wp.nombre]!;
   final v = destino - a.pos;
   final d = v.largo;
-  // Rumbo deseado hacia el punto; gira como mucho 3°/s.
+  // Rumbo deseado hacia el punto; gira como mucho 3°/s (así los virajes
+  // salen en arco, como en la carta).
   final deseado = atan2(v.y, v.x);
   var dif = (deseado - a.rumbo) % (2 * pi);
   if (dif > pi) dif -= 2 * pi;
@@ -443,7 +471,7 @@ bool volarSid(Avion a, Sid s, SalidasSid g, double dt) {
   }
   a.altitud = min(techo.toDouble(), a.altitud + 35 * dt);
   // Paso por el punto: fly-by anticipa el viraje al siguiente; fly-over lo
-  // sobrevuela.
+  // sobrevuela y luego vira en arco.
   var anticipo = 250.0;
   if (!wp.sobrevuelo && a.iSid + 1 < s.puntos.length) {
     final sig = g.puntos[s.puntos[a.iSid + 1].nombre]! - destino;
@@ -455,6 +483,44 @@ bool volarSid(Avion a, Sid s, SalidasSid g, double dt) {
   final atras = cos(dif) < 0 && d < 3000; // ya lo pasó
   if (d < anticipo || atras) a.iSid++;
   return a.iSid >= s.puntos.length;
+}
+
+/// Mueve un avión que va por su SID. Devuelve true cuando pasó el último punto.
+bool volarSid(Avion a, Sid s, SalidasSid g, double dt) {
+  final e = EstadoSid(a.pos, a.rumbo, vel: a.vel, altitud: a.altitud)
+    ..iSid = a.iSid
+    ..enRecta = a.sidEnRecta;
+  final fin = pasoSid(e, s, g, dt);
+  a
+    ..pos = e.pos
+    ..rumbo = e.rumbo
+    ..vel = e.vel
+    ..altitud = e.altitud
+    ..iSid = e.iSid
+    ..sidEnRecta = e.enRecta;
+  return fin;
+}
+
+/// Trayectoria que vuela un avión por la SID completa, desde el umbral (con
+/// los arcos de los virajes), cada [cada] metros aprox. Para dibujarla.
+List<P> trayectoriaSid(Sid s, SalidasSid g, {double cada = 150}) {
+  final e = EstadoSid(g.umbral, atan2((g.finPista - g.umbral).y, (g.finPista - g.umbral).x), vel: velSid);
+  final out = [e.pos];
+  var recorrido = 0.0;
+  for (var i = 0; i < 20000; i++) {
+    final antes = e.pos;
+    final fin = pasoSid(e, s, g, 1);
+    recorrido += e.pos.dist(antes);
+    if (recorrido >= cada) {
+      out.add(e.pos);
+      recorrido = 0;
+    }
+    if (fin) break;
+  }
+  // Termina justo sobre el último punto de la carta.
+  final ult = g.puntos[s.fin]!;
+  if (out.last.dist(ult) > 1) out.add(ult);
+  return out;
 }
 
 /// Indicativo como se escribe en la tirilla: compañía y número separados
