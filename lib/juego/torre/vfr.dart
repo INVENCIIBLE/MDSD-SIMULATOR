@@ -2,6 +2,9 @@
 // (pedido de wellington, 2026-12-14). Aparecen a unas 12-13 NM, llaman a la
 // torre a 10 NM, notifican a 3 millas de la estación, cruzan vertical de la
 // cabecera 18 o de la torre de control y notifican 10 millas al otro lado.
+// Si la torre no les dice cómo cruzar, al llegar a 3 millas cruzan solos por
+// la cabecera o la torre, al azar; si la torre nunca les contesta, cruzan
+// callados (pedido de wellington, 2026-12-18: ya no orbitan ni insisten).
 // Hablan al azar en inglés o en español. Con un avión a 6 NM o menos en
 // final, la torre les da el tránsito y cruzan detrás.
 
@@ -11,7 +14,6 @@ part of 'motor_torre.dart';
 const double distAparicionVfr = 12.5 * nm;
 const double distLlamadaVfr = 10 * nm;
 const double distReporteVfr = 3 * nm;
-const double distEsperaVfr = 4 * nm; // sin respuesta de la torre no se acercan más
 /// Con un avión a esta distancia o menos en final, hay que darle el tránsito
 /// al VFR y que cruce detrás. A más de 7 NM se le autoriza sin problema.
 const double distTransitoVfr = 6 * nm;
@@ -65,10 +67,8 @@ const List<(String, String, String)> indicativosVfr = [
 
 enum FaseVfr {
   entrando, // todavía no ha llamado
-  llamando, // llamó y espera respuesta
-  esperaFuera, // sin respuesta: en espera a 4 NM
-  autorizado, // va a notificar a 3 millas
-  enReporte, // notificó a 3 millas y espera el cruce
+  llamando, // llamó y espera respuesta (sin respuesta, a 3 millas cruza callado)
+  autorizado, // va a notificar a 3 millas (luego cruza, autorizado o no)
   esperaTransito, // espera a que el avión en final pase la cabecera
   cruzando,
   saliendo, // va hacia las 10 millas del otro lado
@@ -105,8 +105,8 @@ class TransitoVfr {
   /// en el sitio donde estaba.
   P? puntoEspera;
   double tLlamada = 0;
-  int repeticiones = 0;
-  bool avisoEspera = false;
+  /// La torre nunca le contestó: cruza sin volver a hablar.
+  bool sinContacto = false;
   bool fuera = false;
 
   /// Ejercicio guiado: lo lleva el instructor (vector y espera visual).
@@ -464,6 +464,8 @@ extension _MotorVfr on MotorTorre {
     _volarHacia(v, objetivo, dt, vel: u);
   }
 
+  String _cruceAlAzar() => _rndVfr.nextBool() ? 'cabecera' : 'torre';
+
   P _puntoCruce(TransitoVfr v) => v.cruce == 'torre' ? posTorreControl : grafo.nodos['T18']!;
 
   /// El avión en final al que debe dejar pasar (null si ya pasó la cabecera).
@@ -529,25 +531,13 @@ extension _MotorVfr on MotorTorre {
           );
         }
       case FaseVfr.llamando:
-        if (dist <= distEsperaVfr) {
-          _faseVfr(v, FaseVfr.esperaFuera);
-          break;
-        }
+        // Sin respuesta de la torre: no insiste ni orbita; a 3 millas cruza
+        // callado por la cabecera 18 o la torre, al azar.
         _volarHacia(v, reporte, dt);
-        if (tiempo - v.tLlamada > 35 && v.repeticiones < 2) {
-          v.repeticiones++;
-          v.tLlamada = tiempo;
-          _vozVfr(v, 'Torre Américas, ${v.nombre}, ¿cómo me copia?', '$torreEn, ${v.nombre}, how do you read?');
-        }
-      case FaseVfr.esperaFuera:
-        _orbitar(v, dt);
-        if (!v.avisoEspera) {
-          v.avisoEspera = true;
-          _vozVfr(
-            v,
-            'Torre Américas, ${v.nombre}, a 4 millas al ${v.ladoEs} de la estación, en espera visual, solicitamos instrucciones.',
-            '$torreEn, ${v.nombre}, 4 miles ${v.ladoEn} of the station, holding visual, request instructions.',
-          );
+        if (dist <= distReporteVfr + 150 || v.pos.dist(reporte) < 250) {
+          v.sinContacto = true;
+          v.cruce ??= _cruceAlAzar();
+          _faseVfr(v, FaseVfr.cruzando);
         }
       case FaseVfr.autorizado:
         _volarHacia(v, reporte, dt);
@@ -559,14 +549,13 @@ extension _MotorVfr on MotorTorre {
           );
           if (v.detras) {
             _faseVfr(v, FaseVfr.esperaTransito);
-          } else if (v.cruceAutorizado) {
-            _faseVfr(v, FaseVfr.cruzando);
           } else {
-            _faseVfr(v, FaseVfr.enReporte);
+            // Sin instrucción de cruce sigue de largo por donde se le dijo
+            // que previera, o al azar por la cabecera o la torre.
+            v.cruce ??= _cruceAlAzar();
+            _faseVfr(v, FaseVfr.cruzando);
           }
         }
-      case FaseVfr.enReporte:
-        _orbitar(v, dt);
       case FaseVfr.esperaTransito:
         if (_transitoEnFinal(v) == null && (!v.vistaPendiente || v.vistaNotificada)) {
           // El avión ya pasó la cabecera: cruza como se le autorizó.
@@ -585,6 +574,7 @@ extension _MotorVfr on MotorTorre {
         _volarHacia(v, P(-v.lado * 14 * nm, c.y), dt);
         if (dist >= distLlamadaVfr && v.pos.x * v.lado < 0) {
           _faseVfr(v, FaseVfr.despedida);
+          if (v.sinContacto) break;
           _vozVfr(
             v,
             '${v.nombre}, 10 millas al ${v.otroLadoEs} de la estación.',
@@ -605,7 +595,7 @@ extension _MotorVfr on MotorTorre {
     final p = _palabrasVfr(texto);
     bool hay(Iterable<String> ws) => ws.any(p.contains);
     if (v.fase == FaseVfr.despedida) return true;
-    final antesDeAutorizar = v.fase == FaseVfr.entrando || v.fase == FaseVfr.llamando || v.fase == FaseVfr.esperaFuera;
+    final antesDeAutorizar = v.fase == FaseVfr.entrando || v.fase == FaseVfr.llamando || v.sinContacto;
     final prevea = hay(const ['prevea', 'prevenga', 'expect', 'espere']);
     final cruce = hay(const ['cabecera', 'cabezera', 'threshold', 'umbral', 'control']) || v.cruce != null;
     return altitudVfr(texto) != null ||
@@ -624,11 +614,12 @@ extension _MotorVfr on MotorTorre {
     final que = v.tipo.helicoptero ? 'helicóptero' : 'avioneta';
     final fase = switch (v.fase) {
       FaseVfr.entrando => 'todavía no ha llamado',
-      FaseVfr.llamando || FaseVfr.esperaFuera => 'llamó, espera QNH e instrucciones de cruce',
+      FaseVfr.llamando => 'llamó, espera QNH e instrucciones de cruce',
       FaseVfr.autorizado => 'va a notificar a 3 millas al ${v.ladoEs} de la estación',
-      FaseVfr.enReporte => 'a 3 millas al ${v.ladoEs}, espera autorización para cruzar',
       FaseVfr.esperaTransito => 'esperando el tránsito en final para cruzar detrás',
-      FaseVfr.cruzando => 'cruzando, va a notificar 10 millas al ${v.otroLadoEs}',
+      FaseVfr.cruzando => v.sinContacto
+          ? 'cruzando ${_cruceEs(v)} sin respuesta de la torre'
+          : 'cruzando ${_cruceEs(v)}, va a notificar 10 millas al ${v.otroLadoEs}',
       FaseVfr.saliendo || FaseVfr.despedida => 'saliendo, ya notificó 10 millas',
     };
     final pe = v.puntoEspera;
@@ -685,9 +676,14 @@ extension _MotorVfr on MotorTorre {
       en.add('$verboEn $alt feet');
     }
 
-    final antesDeAutorizar = v.fase == FaseVfr.entrando || v.fase == FaseVfr.llamando || v.fase == FaseVfr.esperaFuera;
-    if (cabecera) v.cruce = 'cabecera';
-    if (torreCtl && !cabecera) v.cruce = 'torre';
+    // Aún en camino a las 3 millas, o ya cruzando por su cuenta sin que la
+    // torre le hubiera contestado (entonces no se devuelve: sigue cruzando).
+    final porLlegar = v.fase == FaseVfr.entrando || v.fase == FaseVfr.llamando;
+    final antesDeAutorizar = porLlegar || v.sinContacto;
+    v.sinContacto = false; // la torre ya le habló: vuelve a notificar
+    final yaCruzo = v.fase == FaseVfr.saliendo || v.fase == FaseVfr.despedida;
+    if (cabecera && !yaCruzo) v.cruce = 'cabecera';
+    if (torreCtl && !cabecera && !yaCruzo) v.cruce = 'torre';
 
     // Tránsito en final: notificar a la vista y cruzar detrás.
     if (detras || (transito && vista)) {
@@ -702,8 +698,11 @@ extension _MotorVfr on MotorTorre {
       }
       es.add(vista ? 'Notificaremos tránsito a la vista, cruzaremos detrás' : 'Cruzaremos detrás del tránsito');
       en.add(vista ? 'Will report traffic in sight, will cross behind' : 'Will cross behind the traffic');
-      if (antesDeAutorizar) _faseVfr(v, FaseVfr.autorizado);
-      if (v.fase == FaseVfr.enReporte) _faseVfr(v, FaseVfr.esperaTransito);
+      if (porLlegar) {
+        _faseVfr(v, FaseVfr.autorizado);
+      } else if (v.fase == FaseVfr.cruzando && _transitoEnFinal(v) != null) {
+        _faseVfr(v, FaseVfr.esperaTransito);
+      }
     } else if (cruza && !prevea) {
       // Cruce autorizado: con un avión a 6 NM o menos en final, sin darle el tránsito, es falta.
       v.cruce ??= 'cabecera';
@@ -717,8 +716,7 @@ extension _MotorVfr on MotorTorre {
       if (qnh != null) en.add('QNH ${(qnh / 100).toStringAsFixed(2)}');
       es.add('Cruzamos ${_cruceEs(v)}, notificaremos 10 millas al ${v.otroLadoEs} de la estación');
       en.add('Crossing ${_cruceEn(v)}, will report 10 miles ${v.otroLadoEn} of the station');
-      if (antesDeAutorizar) _faseVfr(v, FaseVfr.autorizado);
-      if (v.fase == FaseVfr.enReporte) _faseVfr(v, FaseVfr.cruzando);
+      if (porLlegar) _faseVfr(v, FaseVfr.autorizado);
     } else if (antesDeAutorizar && (notifique || prevea || qnh != null || hay(const ['recibido', 'roger']))) {
       // Primera respuesta de la torre: QNH, cómo prevé cruzar y que notifique a 3 millas.
       if (qnh == null) {
@@ -730,14 +728,20 @@ extension _MotorVfr on MotorTorre {
         es.add('QNH ${(qnh / 100).toStringAsFixed(2)}');
         en.add('QNH ${(qnh / 100).toStringAsFixed(2)}');
       }
-      if (v.cruce != null) {
-        es.add('prevemos cruzar ${_cruceEs(v)}');
-        en.add('expect to cross ${_cruceEn(v)}');
-      }
-      es.add('notificaremos 3 millas al ${v.ladoEs} de la estación');
-      en.add('will report three miles ${v.ladoEn} of the station');
       v.espera = false;
-      _faseVfr(v, FaseVfr.autorizado);
+      if (porLlegar) {
+        if (v.cruce != null) {
+          es.add('prevemos cruzar ${_cruceEs(v)}');
+          en.add('expect to cross ${_cruceEn(v)}');
+        }
+        es.add('notificaremos 3 millas al ${v.ladoEs} de la estación');
+        en.add('will report three miles ${v.ladoEn} of the station');
+        _faseVfr(v, FaseVfr.autorizado);
+      } else {
+        // Ya iba cruzando por su cuenta: lo dice y sigue.
+        es.add('cruzando ${_cruceEs(v)}, notificaremos 10 millas al ${v.otroLadoEs} de la estación');
+        en.add('crossing ${_cruceEn(v)}, will report 10 miles ${v.otroLadoEn} of the station');
+      }
     } else if (prevea && v.cruce != null) {
       es.add('Prevemos cruzar ${_cruceEs(v)}');
       en.add('Expect to cross ${_cruceEn(v)}');
