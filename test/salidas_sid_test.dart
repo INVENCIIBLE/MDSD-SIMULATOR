@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/juego/torre/fraseologia.dart';
 import 'package:mdsd_simulator/juego/torre/motor_torre.dart';
@@ -16,7 +18,34 @@ void main() {
     expect(nm('KNAPS', 'BACES'), closeTo(26.97, 0.2));
   });
 
-  test('tirilla de salida lleva SID solo con la 36', () {
+  test('distancias de las SID 5J coinciden con la carta', () {
+    final m = MotorTorre(const ConfigTorre(pistaEnUso: '18', traficoAutomatico: false));
+    final p = m.sids18.puntos;
+    double nm(String a, String b) => p[a]!.dist(p[b]!) / 1852;
+    expect(p['RW18']!.dist(m.grafo.nodos['T18']!), lessThan(1));
+    expect(nm('RW18', 'REXOL'), closeTo(4.69, 0.15));
+    expect(nm('REXOL', 'SD202'), closeTo(16.0, 0.15));
+    expect(nm('SD202', 'NUBIX'), closeTo(4.3, 0.15));
+    expect(nm('NUBIX', 'SD203'), closeTo(26.0, 0.2));
+    expect(nm('SD203', 'BACES'), closeTo(21.02, 0.2));
+    expect(nm('REXOL', 'SD204'), closeTo(12.0, 0.15));
+    expect(nm('REXOL', 'SERTI'), closeTo(33.62, 0.2));
+    expect(nm('REXOL', 'SD201'), closeTo(18.0, 0.15));
+    expect(nm('SD201', 'BRURY'), closeTo(7.52, 0.15));
+  });
+
+  test('primer viraje de cada SID como en la carta', () {
+    final giros = {for (final s in todasLasSid) s.nombre: s.giro};
+    expect(giros, {
+      'BACES5J': GiroSid.izquierda, 'BRURY5J': GiroSid.derecha, 'NUBIX5J': GiroSid.izquierda,
+      'TIBEK5J': GiroSid.izquierda, 'SERTI5J': GiroSid.derecha,
+      'IPSIX5L': GiroSid.izquierda, 'OVUNA5L': GiroSid.izquierda, 'SERTI5L': GiroSid.izquierda,
+      'BACES5L': GiroSid.izquierda, 'NUBIX5L': GiroSid.derecha, 'TIBEK5L': GiroSid.derecha,
+    });
+    expect(sidPorNombre('NUBIX5J')!.escrito, 'NUBIX 5J');
+  });
+
+  test('tirilla de salida lleva la SID de la pista en uso', () {
     final t = Tira(id: 'DAL1863', esLlegada: false, tipo: 'A21N', pesada: false, origen: 'MDSD', destino: 'KJFK', puesto: 'P14', impresa: true, hora: '0103');
     final d36 = datosTirilla(t, pista: '36', fecha: '261216');
     expect(d36.sid, 'NUBIX5L');
@@ -24,8 +53,11 @@ void main() {
     expect(d36.ruta, startsWith('NUBIX5L NUBIX DCT CHUMA'));
     expect(RegExp(r'^[0-7]{4}$').hasMatch(d36.transpondedor), isTrue);
     final d18 = datosTirilla(t, pista: '18', fecha: '261216');
-    expect(d18.sid, '');
-    expect(d18.ruta, startsWith('DCT CHUMA'));
+    expect(d18.sid, 'NUBIX5J');
+    expect(d18.ruta, startsWith('NUBIX5J NUBIX DCT CHUMA'));
+    for (final d in destinosPorAerolinea.values.expand((x) => x)) {
+      expect(sidPorNombre(sidPara(d, pista: '18'))?.pista, '18', reason: d);
+    }
   });
 
   test('cada destino tiene su SID y el avión vuela toda la NUBIX 5L', () {
@@ -90,7 +122,7 @@ void main() {
     expect(m.avion('DAL1863'), isNull); // terminó la SID
   });
 
-  test('con la 18 se va como antes, sin SID', () {
+  test('con la 18 el que despega sigue su SID 5J y vira donde dice la carta', () {
     final m = MotorTorre(const ConfigTorre(pistaEnUso: '18', traficoAutomatico: false, transitosVfr: false));
     final a = m.crearSalida(aerolinea: aerolineaPorCodigo('DAL'), puesto: 'P15', id: 'DAL1863')!;
     a
@@ -99,10 +131,19 @@ void main() {
       ..sPista = m.enUso.sAlinear
       ..pos = m.enUso.punto(m.enUso.sAlinear)
       ..vel = 0;
+    final sidEsperada = sidPara(m.tira('DAL1863')!.destino, pista: '18');
+    var minRexol = double.infinity;
     for (var i = 0; i < 1500; i++) {
       m.tick(0.1);
+      if (a.fase == Fase.enVuelo) minRexol = min(minRexol, a.pos.dist(m.sids18.puntos['REXOL']!));
     }
-    expect(a.sid, isNull);
-    expect(m.avion('DAL1863'), isNull);
+    expect(a.sid, sidEsperada);
+    expect(sidPorNombre(a.sid!)!.pista, '18');
+    expect(minRexol, lessThan(400)); // sobrevuela REXOL
+    a.transferido = true;
+    for (var i = 0; i < 40000 && m.avion('DAL1863') != null; i++) {
+      m.tick(0.1);
+    }
+    expect(m.avion('DAL1863'), isNull); // terminó la SID
   });
 }

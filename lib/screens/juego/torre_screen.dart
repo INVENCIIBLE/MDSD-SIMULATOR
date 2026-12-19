@@ -3137,13 +3137,14 @@ class _TorreScreenState extends State<TorreScreen> {
     );
   }
 
-  /// Botón de las salidas normalizadas (SID 5L): solo con la pista 36.
+  /// Botón de las salidas normalizadas: SID 5L con la 36, SID 5J con la 18.
   Widget _botonSid(MotorTorre m) {
-    if (m.enUso.nombre != '36') return const SizedBox.shrink();
-    final sd = m.sids;
+    final sd = m.sidsEnUso;
+    if (sd == null) return const SizedBox.shrink();
     final estado = sd.todas ? 'ON' : (sd.ninguna ? 'OFF' : 'PARCIAL');
+    final serie = sd.pista == '18' ? '5J' : '5L';
     return Tooltip(
-      message: 'Salidas normalizadas SID RNAV pista 36 (serie 5L): encender o apagar el dibujo',
+      message: 'Salidas normalizadas SID RNAV pista ${sd.pista} (serie $serie): encender o apagar el dibujo',
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: OutlinedButton(
@@ -3155,22 +3156,15 @@ class _TorreScreenState extends State<TorreScreen> {
             backgroundColor: sd.ninguna ? Colors.transparent : const Color(0xFF8D4A00),
             side: BorderSide(color: sd.ninguna ? Colors.white38 : const Color(0xFFFFCC80)),
           ),
-          child: Text('SID 36 $estado', style: TextStyle(color: sd.ninguna ? Colors.white60 : Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+          child: Text('SID ${sd.pista} $estado', style: TextStyle(color: sd.ninguna ? Colors.white60 : Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
         ),
       ),
     );
   }
 
   Future<void> _menuSid(MotorTorre m) async {
-    final sd = m.sids;
-    const desc = {
-      'IPSIX5L': 'KNAPS – SD216 – IPSIX',
-      'OVUNA5L': 'KNAPS – SD216 – OVUNA',
-      'SERTI5L': 'KNAPS – SD216 – OVUNA – SD217 – SD218 – SERTI',
-      'BACES5L': 'KNAPS – BACES',
-      'NUBIX5L': 'COSCO (sobrevuelo) – SD214 – NUBIX',
-      'TIBEK5L': 'COSCO (sobrevuelo) – SD214 – SD215 – TIBEK',
-    };
+    final sd = m.sidsEnUso;
+    if (sd == null) return;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -3182,7 +3176,7 @@ class _TorreScreenState extends State<TorreScreen> {
           }
 
           return AlertDialog(
-            title: const Text('Salidas normalizadas pista 36'),
+            title: Text('Salidas normalizadas pista ${sd.pista}'),
             content: SizedBox(
               width: 440,
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -3193,19 +3187,19 @@ class _TorreScreenState extends State<TorreScreen> {
                   onChanged: (v) => cambia(() => sd.cambiarTodas(v)),
                 ),
                 const Divider(height: 1),
-                for (final x in sids36)
+                for (final x in sd.lista)
                   SwitchListTile(
                     key: Key('sid_${x.nombre}'),
                     dense: true,
-                    title: Text(x.nombre.replaceFirst('5L', ' 5L')),
-                    subtitle: Text(desc[x.nombre] ?? '', style: const TextStyle(fontSize: 11.5)),
+                    title: Text(x.escrito),
+                    subtitle: Text(x.recorrido, style: const TextStyle(fontSize: 11.5)),
                     value: sd.visibles.contains(x.nombre),
                     onChanged: (v) => cambia(() => sd.cambiar(x.nombre, v)),
                   ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Esto solo cambia lo que se dibuja: el que despega por la 36 sigue la SID de su tirilla aunque esté apagada.',
-                  style: TextStyle(fontSize: 12, color: Colors.white60),
+                Text(
+                  'Esto solo cambia lo que se dibuja: el que despega por la ${sd.pista} sigue la SID de su tirilla aunque esté apagada.',
+                  style: const TextStyle(fontSize: 12, color: Colors.white60),
                 ),
               ]),
             ),
@@ -3936,21 +3930,23 @@ class _MapaPainter extends CustomPainter {
     }
   }
 
-  /// Salidas normalizadas (SID 5L) de la pista 36 que estén encendidas.
+  /// Salidas normalizadas de la pista en uso (5L en la 36, 5J en la 18) que
+  /// estén encendidas.
   void _dibujarSid(Canvas c) {
-    if (m.enUso.nombre != '36' || m.sids.ninguna) return;
+    final sd = m.sidsEnUso;
+    if (sd == null || sd.ninguna) return;
     const col = Color(0xFFFFB74D), colPunto = Color(0xFFFFE0B2);
     final tramo = Paint()
       ..color = col
       ..strokeWidth = 1.8
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-    final pts = m.sids.puntos;
+    final pts = sd.puntos;
     final hechos = <String>{};
     final nombres = <String>{};
-    for (final sid in sids36) {
-      if (!m.sids.visibles.contains(sid.nombre)) continue;
-      var de = 'FIN36'; // la SID empieza al final de la pista 36
+    for (final sid in sd.lista) {
+      if (!sd.visibles.contains(sid.nombre)) continue;
+      var de = 'FIN'; // la SID empieza al final de la pista
       for (final p in sid.puntos) {
         final clave = '$de-${p.nombre}';
         if (hechos.add(clave)) {
@@ -3983,14 +3979,14 @@ class _MapaPainter extends CustomPainter {
       }
       // Nombre de la SID junto a su último punto.
       // Va más allá del punto final, en el sentido del último tramo.
-      final ult = sid.puntos.length > 1 ? pts[sid.puntos[sid.puntos.length - 2].nombre]! : pts['FIN36']!;
+      final ult = sid.puntos.length > 1 ? pts[sid.puntos[sid.puntos.length - 2].nombre]! : pts['FIN']!;
       final pf = pt(pts[sid.fin]!), pa = pt(ult);
       final dir = (pf - pa).distance < 1 ? const Offset(0, 1) : (pf - pa) / (pf - pa).distance;
-      _texto(c, sid.nombre.replaceFirst('5L', ' 5L'), pf + dir * 34, color: col, tam: 10.5, peso: FontWeight.w800);
+      _texto(c, sid.escrito, pf + dir * 34, color: col, tam: 10.5, peso: FontWeight.w800);
     }
     for (final n in nombres) {
       final o = pt(pts[n]!);
-      final sobre = sids36.any((s) => s.puntos.any((p) => p.nombre == n && p.sobrevuelo));
+      final sobre = sd.lista.any((s) => s.puntos.any((p) => p.nombre == n && p.sobrevuelo));
       // Triángulo (fly-over con círculo) para no confundirse con la RNAV.
       final tri = Path()
         ..moveTo(o.dx, o.dy - 6)

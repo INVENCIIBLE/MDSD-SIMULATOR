@@ -564,6 +564,19 @@ class MotorTorre {
   /// Salidas normalizadas (SID 5L) de la pista 36: dibujo y vuelo.
   late final SalidasSid sids = SalidasSid(grafo.nodos['T36']!, grafo.nodos['T18']!);
 
+  /// Salidas normalizadas (SID 5J) de la pista 18: dibujo y vuelo.
+  late final SalidasSid sids18 = SalidasSid(grafo.nodos['T18']!, grafo.nodos['T36']!, pista: '18');
+
+  /// SID de la pista [pista] (null si no tiene).
+  SalidasSid? sidsDePista(String pista) => switch (pista) {
+        '36' => sids,
+        '18' => sids18,
+        _ => null,
+      };
+
+  /// SID de la pista en uso.
+  SalidasSid? get sidsEnUso => sidsDePista(enUso.nombre);
+
   /// RNAV de la pista [p] (o null si no tiene).
   AproximacionRnav? rnavDe(Pista p) => switch (p.nombre) {
         '18' => rnav,
@@ -1117,7 +1130,7 @@ class MotorTorre {
   }
 
   /// La autorización ATC que le corresponde a la salida [a], con los datos de
-  /// su tirilla: destino, SID (solo con la 36), nivel (CFL o el pedido),
+  /// su tirilla: destino, SID (5L con la 36, 5J con la 18), nivel (CFL o el pedido),
   /// código del transpondedor y frecuencia de salida 119.3.
   Autorizacion? autorizacionAtc(Avion a) {
     final t = tira(a.id);
@@ -1732,7 +1745,8 @@ class MotorTorre {
         a.rumbo = p.angulo;
         if (a.vel >= velRotacion) {
           _fase(a, Fase.enVuelo);
-          if (p.nombre == '36') a.sid = sidPara(tira(a.id)?.destino ?? '');
+          final sp = sidPara(tira(a.id)?.destino ?? '', pista: p.nombre);
+          if (sp.isNotEmpty) a.sid = sp;
           despegados++;
           puntos += aj.premio;
           _sistema('${_ind(a)} en el aire. +${aj.premio} puntos. Transfiéralo a salida.');
@@ -1742,9 +1756,9 @@ class MotorTorre {
       case Fase.enVuelo:
         final sid = a.sid == null ? null : sidPorNombre(a.sid!);
         if (sid != null) {
-          // Pista 36: sigue su salida normalizada hasta el último punto y ahí
-          // sale del mapa. La tirilla se quita como antes (al transferirlo).
-          if (volarSid(a, sid, sids, dt)) a.fuera = true;
+          // Pistas 36 y 18: sigue su salida normalizada hasta el último punto
+          // y ahí sale del mapa. La tirilla se quita como antes (al transferirlo).
+          if (volarSid(a, sid, sidsDePista(sid.pista)!, dt)) a.fuera = true;
           if (a.sinTira) break;
           if (guiado) {
             if (a.tFase > 25) a.sinTira = true;
