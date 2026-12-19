@@ -31,14 +31,18 @@ void main() {
   });
 
   test('giro: SID, rumbo de pista y VFR', () {
-    // Con SID vira hacia donde vira la SID.
+    // Con SID vira hacia donde vira la SID; la BACES 5J, rumbo de pista.
     expect(giroCorrecto(ifr('B738', 'BRURY5J'), null), GiroSalida.derecha);
     expect(giroCorrecto(ifr('B738', 'TIBEK5J'), null), GiroSalida.izquierda);
-    // Rápido detrás de lento por la misma salida: rumbo de pista.
+    expect(giroCorrecto(ifr('B738', 'BACES5J'), null), GiroSalida.rumboPista);
+    // Jet que viraría al mismo lado que el lento de adelante: rumbo de pista.
     expect(giroCorrecto(ifr('B738', 'NUBIX5J'), ifr('AT72', 'NUBIX5J')), GiroSalida.rumboPista);
-    expect(giroCorrecto(ifr('JS32', 'SERTI5J'), ifr('C208', 'SERTI5J')), GiroSalida.rumboPista);
-    // Otra salida, o el que despega es lento: vira como la SID.
+    expect(giroCorrecto(ifr('B738', 'NUBIX5J'), ifr('AT72', 'TIBEK5J')), GiroSalida.rumboPista);
+    expect(giroCorrecto(ifr('JS32', 'SERTI5J'), ifr('C208', 'BRURY5J')), GiroSalida.rumboPista);
+    expect(giroCorrecto(ifr('A320', 'BRURY5J'), vfr('MDJB')), GiroSalida.rumboPista);
+    // Lado contrario, el de adelante también es jet, o el que despega es lento: vira como la SID.
     expect(giroCorrecto(ifr('B738', 'NUBIX5J'), ifr('AT72', 'SERTI5J')), GiroSalida.izquierda);
+    expect(giroCorrecto(ifr('B738', 'NUBIX5J'), ifr('A320', 'NUBIX5J')), GiroSalida.izquierda);
     expect(giroCorrecto(ifr('AT72', 'SERTI5J'), ifr('B738', 'SERTI5J')), GiroSalida.derecha);
     // VFR: MDJB derecha, MDLR izquierda.
     expect(giroCorrecto(vfr('MDJB'), null), GiroSalida.derecha);
@@ -50,14 +54,14 @@ void main() {
     expect(demoraCorrecta(ifr('B738', 'NUBIX5J'), null), 0);
     expect(demoraCorrecta(ifr('B738', 'NUBIX5J'), pesado), 2);
     expect(demoraCorrecta(vfr('MDJB'), pesado), 2);
-    expect(demoraCorrecta(vfr('MDJB', punto: 'C'), pesado), 4);
-    expect(demoraCorrecta(vfr('MDLR', punto: 'C'), ifr('B738', 'NUBIX5J')), 3);
+    expect(demoraCorrecta(vfr('MDJB', punto: 'C'), pesado), 3);
+    expect(demoraCorrecta(vfr('MDLR', punto: 'C'), ifr('B738', 'NUBIX5J')), 2);
     expect(demoraCorrecta(vfr('MDLR'), ifr('B738', 'NUBIX5J')), 2);
     expect(demoraCorrecta(ifr('A332', 'NUBIX5J'), pesado), 0);
     expect(demoraCorrecta(ifr('B738', 'NUBIX5J'), ifr('A320', 'SERTI5J')), 0);
   });
 
-  test('la fila cubre todas las reglas y nunca pone rápido tras rápido por la misma SID', () {
+  test('la fila cubre todas las reglas y trae muchos jets', () {
     for (var s = 0; s < 30; s++) {
       final f = filaDespegues(r: Random(s));
       expect(f.length, 10);
@@ -66,13 +70,12 @@ void main() {
         final antes = i == 0 ? null : f[i - 1];
         giros.add(giroCorrecto(f[i], antes));
         demoras.add(demoraCorrecta(f[i], antes));
-        if (antes != null && !f[i].vfr && !antes.vfr && f[i].sid == antes.sid) {
-          expect(f[i].rapido && antes.rapido, isFalse);
-        }
         if (f[i].punto == 'C') expect(f[i].estela, Estela.ligera);
       }
       expect(giros, contains(GiroSalida.rumboPista));
-      expect(demoras, containsAll([2, 4]));
+      expect(demoras, containsAll([2, 3]));
+      expect(demoras, isNot(contains(4)));
+      expect(f.where((x) => x.rapido && !x.vfr).length, greaterThanOrEqualTo(5));
       expect(f.any((x) => x.vfrDestino == 'MDJB') && f.any((x) => x.vfrDestino == 'MDLR'), isTrue);
     }
   });
@@ -87,9 +90,13 @@ void main() {
       expect(find.text(ronda[i].escrito), findsOneWidget);
       // Las pares bien, las impares mal.
       final bien = ronda[i].giro;
-      final g = i.isEven ? bien : (bien == GiroSid.izquierda ? GiroSid.derecha : GiroSid.izquierda);
-      await t.tap(find.byKey(Key(g == GiroSid.izquierda ? 'girosIzquierda' : 'girosDerecha')));
-      await t.pump(const Duration(seconds: 3));
+      final g = i.isEven ? bien : (bien == GiroSalida.izquierda ? GiroSalida.derecha : GiroSalida.izquierda);
+      await t.tap(find.byKey(Key(switch (g) {
+        GiroSalida.izquierda => 'girosIzquierda',
+        GiroSalida.derecha => 'girosDerecha',
+        GiroSalida.rumboPista => 'girosRumbo',
+      })));
+      await t.pump(const Duration(seconds: 5));
       expect(find.textContaining(i.isEven ? '✓ Correcto' : '✗ Incorrecto'), findsOneWidget);
       await t.tap(find.byKey(const Key('girosSiguiente')));
       await t.pump();

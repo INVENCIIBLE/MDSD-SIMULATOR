@@ -37,12 +37,40 @@ void main() {
   test('primer viraje de cada SID como en la carta', () {
     final giros = {for (final s in todasLasSid) s.nombre: s.giro};
     expect(giros, {
-      'BACES5J': GiroSid.izquierda, 'BRURY5J': GiroSid.derecha, 'NUBIX5J': GiroSid.izquierda,
-      'TIBEK5J': GiroSid.izquierda, 'SERTI5J': GiroSid.derecha,
-      'IPSIX5L': GiroSid.izquierda, 'OVUNA5L': GiroSid.izquierda, 'SERTI5L': GiroSid.izquierda,
-      'BACES5L': GiroSid.izquierda, 'NUBIX5L': GiroSid.derecha, 'TIBEK5L': GiroSid.derecha,
+      'BACES5J': GiroSalida.rumboPista, 'BRURY5J': GiroSalida.derecha, 'NUBIX5J': GiroSalida.izquierda,
+      'TIBEK5J': GiroSalida.izquierda, 'SERTI5J': GiroSalida.derecha,
+      'IPSIX5L': GiroSalida.izquierda, 'OVUNA5L': GiroSalida.izquierda, 'SERTI5L': GiroSalida.izquierda,
+      'BACES5L': GiroSalida.izquierda, 'NUBIX5L': GiroSalida.derecha, 'TIBEK5L': GiroSalida.derecha,
     });
     expect(sidPorNombre('NUBIX5J')!.escrito, 'NUBIX 5J');
+  });
+
+  test('la trayectoria completa pasa por todos los puntos y vira en arco', () {
+    final m = MotorTorre(const ConfigTorre(pistaEnUso: '36', traficoAutomatico: false));
+    for (final g in [m.sids, m.sids18]) {
+      for (final s in g.lista) {
+        final v = g.vuelo(s);
+        expect(v.last.dist(g.puntos[s.fin]!), lessThan(1), reason: s.nombre);
+        for (final p in s.puntos) {
+          final cerca = v.map((q) => q.dist(g.puntos[p.nombre]!)).reduce(min);
+          expect(cerca, lessThan(p.sobrevuelo ? 400 : 3500), reason: '${s.nombre} ${p.nombre}');
+        }
+      }
+    }
+    // NUBIX 5L: sobrevuela COSCO y vira a la derecha en arco hacia SD214
+    // (no en una esquina): después de COSCO el rumbo cambia de a poco.
+    final g = m.sids;
+    final v = g.vuelo(sidPorNombre('NUBIX5L')!);
+    final iC = List.generate(v.length, (i) => i).reduce((a, b) => v[a].dist(g.puntos['COSCO']!) < v[b].dist(g.puntos['COSCO']!) ? a : b);
+    double rumbo(int i) => atan2(v[i + 1].y - v[i].y, v[i + 1].x - v[i].x);
+    var maxCambio = 0.0;
+    for (var i = iC; i < iC + 20; i++) {
+      var d = (rumbo(i + 1) - rumbo(i)).abs();
+      if (d > pi) d = 2 * pi - d;
+      maxCambio = max(maxCambio, d);
+    }
+    expect(maxCambio, lessThan(0.5)); // cada 150 m gira poco: es un arco
+    expect(rumbo(iC + 20) - rumbo(iC), lessThan(0)); // a la derecha (en x/y es horario)
   });
 
   test('tirilla de salida lleva la SID de la pista en uso', () {
