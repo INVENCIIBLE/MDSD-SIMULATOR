@@ -6,6 +6,7 @@
 import 'dart:math';
 
 import 'aproximacion_rnav.dart';
+import 'autorizaciones.dart';
 import 'salidas_sid.dart';
 import 'fraseologia.dart';
 import 'mdsd_datos.dart';
@@ -307,6 +308,8 @@ class Avion {
   bool avisoTrabado = false; // ya avisó a la torre de quién lo tiene trabado
   bool fueraRampa = false; // al librar sigue hasta antes de la rampa y mantiene
   String? sigueA; // «siga tránsito…»: no arranca hasta que ese tránsito ruede
+  bool pideAtc = false; // espera su autorización ATC (aún no pidió retroceso)
+  double tLlamaRetroceso = -1; // con la autorización dada: cuándo pide el retroceso
 
   // Ejercicio guiado por el instructor (ver guiado.dart)
   List<P> guia = []; // puntos que le faltan por recorrer, en línea recta
@@ -469,6 +472,11 @@ class ConfigTorre {
   /// Ejercicio guiado: el instructor mueve los aviones a mano y los pilotos
   /// no hablan solos (ver guiado.dart).
   final bool guiado;
+  /// Turno libre con autorizaciones ATC: las salidas llaman primero pidiendo
+  /// la autorización y [minutosRetrocesoAtc] minutos después de recibirla
+  /// piden el retroceso (pedido de wellington, 2026-12-18).
+  final bool autorizacionesAtc;
+  final int minutosRetrocesoAtc;
   const ConfigTorre({
     this.dificultad = Dificultad.facil,
     this.pistaEnUso = '18',
@@ -482,6 +490,8 @@ class ConfigTorre {
     this.duracionCruceVfr = 600,
     this.descansoVfr = 300,
     this.guiado = false,
+    this.autorizacionesAtc = false,
+    this.minutosRetrocesoAtc = 2,
   });
 }
 
@@ -959,7 +969,7 @@ class MotorTorre {
   Avion? _sacar(_Plan pl) {
     _plan.remove(pl);
     pl.residente?.fuera = true;
-    return crearSalida(aerolinea: pl.aerolinea, puesto: pl.tira.puesto, id: pl.tira.id);
+    return crearSalida(aerolinea: pl.aerolinea, puesto: pl.tira.puesto, id: pl.tira.id, conAtc: config.autorizacionesAtc);
   }
 
   /// Para evaluar al controlador: cuando una llegada va hacia su puesto, un
@@ -1062,7 +1072,9 @@ class MotorTorre {
     return a;
   }
 
-  Avion? crearSalida({Aerolinea? aerolinea, String? puesto, String? id}) {
+  /// Con [conAtc] el piloto pide primero la autorización ATC y el retroceso
+  /// lo pide después (ver [ConfigTorre.autorizacionesAtc]).
+  Avion? crearSalida({Aerolinea? aerolinea, String? puesto, String? id, bool conAtc = false}) {
     final al = aerolinea ?? _aerolineaAlAzar();
     final p = puesto ?? _puestoLibre(al);
     if (p == null) return null;
@@ -1082,13 +1094,70 @@ class MotorTorre {
     );
     aviones.add(a);
     if (tira(a.id) == null) _crearTira(al, a.id, p, false);
+    final atc = conAtc ? autorizacionAtc(a) : null;
+    if (atc != null) {
+      a.pideAtc = true;
+      final (es, esH) = atc.copiaCon(idiomaIngles: false).llamada();
+      final (en, _) = atc.copiaCon(idiomaIngles: true).llamada();
+      _piloto(a, es, esH, en);
+    } else {
+      _pedirRetroceso(a);
+    }
+    return a;
+  }
+
+  void _pedirRetroceso(Avion a) {
+    final p = a.puesto;
     _piloto(
       a,
       '$nombreTorre, ${_ind(a)}, en posición ${posicionEscrita(p)}, listos para retroceso y encendido.',
       '$nombreTorre, ${_indH(a)}, en posición ${posicionHablada(p)}, listos para retroceso y encendido.',
       '$torreEn, ${_ind(a)}, position ${posicionEscrita(p)}, ready for push back and start up.',
     );
-    return a;
+  }
+
+  /// La autorización ATC que le corresponde a la salida [a], con los datos de
+  /// su tirilla: destino, SID (solo con la 36), nivel (CFL o el pedido),
+  /// código del transpondedor y frecuencia de salida 119.3.
+  Autorizacion? autorizacionAtc(Avion a) {
+    final t = tira(a.id);
+    if (t == null || a.id.length < 4) return null;
+    final d = datosTirilla(t, pista: enUso.nombre);
+    return Autorizacion(
+      aerolinea: a.aerolinea.codigo,
+      numero: a.id.substring(3),
+      tipo: t.tipo,
+      destino: t.destino,
+      sid: d.sid,
+      nivel: t.cfl.isNotEmpty ? t.cfl : d.nivel,
+      codigo: d.transpondedor,
+      frecuencia: '119.3',
+      idiomaIngles: hablaIngles(a),
+    );
+  }
+
+  /// La torre le da la autorización ATC a [a]. Vale si tiene al menos
+  /// [minimoAtcTurno] elementos bien, aunque alguno se haya dicho mal.
+  bool _ordenAtc(Avion a, String texto) {
+    final atc = autorizacionAtc(a);
+    if (atc == null) return false;
+    final r = revisarAtcTurno(atc, texto);
+    String lista(List<Parte> l) => l.map((p) => r.motivos[p] ?? nombreParte(p)).join(' ');
+    if (!r.aceptada) {
+      _colacion(a, 'Negativo, confirme la autorización', null, 'Negative, confirm the clearance');
+      _alerta('Autorización ATC de ${_ind(a)} incompleta: ${r.buenas} de ${r.total} elementos bien (hacen falta $minimoAtcTurno). ${lista(r.mal)}');
+      return true;
+    }
+    a.pideAtc = false;
+    a.tLlamaRetroceso = tiempo + config.minutosRetrocesoAtc * 60;
+    final dada = r.enPies ? atc.copiaCon(nivel: '150') : atc;
+    final (es, esH) = dada.copiaCon(idiomaIngles: false).colacion();
+    final (en, _) = dada.copiaCon(idiomaIngles: true).colacion();
+    _piloto(a, es, esH, en, true);
+    _sistema(r.mal.isEmpty
+        ? 'Autorización ATC de ${_ind(a)} correcta (${r.buenas} de ${r.total}).'
+        : 'Autorización ATC de ${_ind(a)} aceptada (${r.buenas} de ${r.total} bien). Revise: ${lista(r.mal)}');
+    return true;
   }
 
   /// Distancia por recorrer de quien tocará el umbral dentro de [t] segundos.
@@ -1561,6 +1630,10 @@ class MotorTorre {
         break;
 
       case Fase.enPuesto:
+        if (a.tLlamaRetroceso >= 0 && tiempo >= a.tLlamaRetroceso) {
+          a.tLlamaRetroceso = -1;
+          _pedirRetroceso(a);
+        }
         if (a.retrocesoPendiente) {
           final ruta = _rutaRetroceso(a);
           final est = _estorbosRetroceso(a, ruta, simultaneo: a.retrocesoTras == 0);
@@ -2571,6 +2644,7 @@ class MotorTorre {
     final nv = vfrNombrado(texto, vfr.where((v) => !v.fuera));
     if (nv != null && (nv.$2 <= 2 || o.indicativo == null)) return _vfrEntiende(nv.$1, texto);
     final a = _destinatario(o);
+    if (a != null && a.pideAtc && pareceAutorizacionAtc(texto)) return true;
     return a != null && deducir(a, o) != Accion.ninguna;
   }
 
@@ -2581,6 +2655,7 @@ class MotorTorre {
     final o = interpretar(texto, activos);
     final a = _destinatario(o);
     if (a == null) return null;
+    if (a.pideAtc && pareceAutorizacionAtc(texto)) return null; // larga: se ejecuta al soltar
     final acc = deducir(a, o);
     if (acc == Accion.ninguna || _noVale(acc, a) != null) return null;
     if (acc == Accion.rodar) {
@@ -2673,6 +2748,10 @@ class MotorTorre {
   /// Cumple la orden [o] ya dirigida al avión [a].
   bool _cumplir(Avion a, Orden o, String texto, String? idioma) {
     if (texto.isNotEmpty && _informacionVfr(a, texto, idioma)) return true;
+    if (a.pideAtc && a.fase == Fase.enPuesto && pareceAutorizacionAtc(texto)) {
+      if (_idiomaEquivocado(a, idioma)) return true;
+      return _ordenAtc(a, texto);
+    }
     final acc = deducir(a, o);
     if (acc == Accion.ninguna && o.recibido) {
       _negada = true; // «Avianca 119, recibido»: acusa recibo y nada más
@@ -2758,6 +2837,13 @@ class MotorTorre {
         break;
 
       case Accion.retroceso:
+        if (a.pideAtc) {
+          // Sin autorización ATC no se mueve: la pide primero.
+          _colacion(a, 'Negativo, aún no tenemos la autorización ATC', null, 'Negative, we have not received our ATC clearance yet');
+          _alerta('${_ind(a)} todavía espera su autorización ATC.');
+          return true;
+        }
+        a.tLlamaRetroceso = -1; // ya no necesita pedirlo
         a.caraPedida = o.cara;
         if (o.cara == null && o.pista != null) {
           a.pista = pistas[o.pista!]!;

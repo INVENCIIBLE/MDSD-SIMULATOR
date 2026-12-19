@@ -204,6 +204,8 @@ class _TorreScreenState extends State<TorreScreen> {
   String pista = '18';
   // Tránsitos VFR que cruzan de este a oeste (y al revés)
   bool vfrActivos = true;
+  bool atcActivo = false; // turno libre con autorizaciones ATC
+  int minutosAtc = 2; // minutos entre la autorización ATC y la llamada de retroceso
   int cruceVfr = 600; // segundos de 10 NM a 10 NM: 600 real, 420 rápido
   int descansoVfr = 300; // segundos antes de que vuelva a salir: 120, 300 o 600
 
@@ -380,6 +382,9 @@ class _TorreScreenState extends State<TorreScreen> {
       _textoServidor.text = ops.servidor;
       permitirEspectadores = p.getBool('espectadores') ?? false;
       vfrActivos = p.getBool('vfrActivos') ?? true;
+      atcActivo = p.getBool('atcActivo') ?? false;
+      final minAtc = int.tryParse(p.getString('minutosAtc') ?? '');
+      if (const [1, 2, 3].contains(minAtc)) minutosAtc = minAtc!;
       final cruce = int.tryParse(p.getString('cruceVfr') ?? '');
       if (const [600, 420].contains(cruce)) cruceVfr = cruce!;
       final descanso = int.tryParse(p.getString('descansoVfr') ?? '');
@@ -719,6 +724,8 @@ class _TorreScreenState extends State<TorreScreen> {
           duracionCruceVfr: cruceVfr.toDouble(),
           descansoVfr: descansoVfr.toDouble(),
           guiado: clase && guiadoClase, // el instructor mueve los aviones
+          autorizacionesAtc: !clase && atcActivo,
+          minutosRetrocesoAtc: minutosAtc,
         ));
       }
       ordenLlegadas
@@ -1117,6 +1124,25 @@ class _TorreScreenState extends State<TorreScreen> {
             _guardarPreferencia('descansoVfr', '$v');
           }),
         ],
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            key: const Key('atcActivo'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Con autorizaciones ATC', style: TextStyle(color: Colors.white)),
+            subtitle: const Text('Las salidas piden primero la autorización ATC y después el retroceso', style: TextStyle(color: Colors.white54, fontSize: 12)),
+            value: atcActivo,
+            onChanged: (v) {
+              setState(() => atcActivo = v);
+              _guardarPreferencia('atcActivo', v);
+            },
+          ),
+        ),
+        if (atcActivo)
+          _segmentos('Piden el retroceso después de la autorización', [('1 min', 1), ('2 min', 2), ('3 min', 3)], minutosAtc, (v) {
+            minutosAtc = v;
+            _guardarPreferencia('minutosAtc', '$v');
+          }),
         SwitchListTile(
           key: const Key('permitirEspectadores'),
           contentPadding: EdgeInsets.zero,
