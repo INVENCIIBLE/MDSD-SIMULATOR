@@ -139,8 +139,8 @@ class CambioPista {
 
   /// Ejemplo de la primera llamada a Aproximación.
   String get ejemploLlamada =>
-      'Aproximación, Torre: vamos a hacer cambio de pista a la $pistaNueva, el viento está ${vientoDir.toString().padLeft(3, '0')} grados $vientoNudos nudos. '
-      '¿Cuál es el último avión con el que pueden seguir a la $pistaActual?';
+      'Aproximación, Torre: queremos hacer el cambio de pista a la pista $pistaNueva, viento ${vientoDir.toString().padLeft(3, '0')} grados $vientoNudos nudos. '
+      '¿Cuál es el último que puede aproximar a la pista $pistaActual?';
 
   /// Ejemplo de la segunda parte (las salidas propias).
   String get ejemploSalidas {
@@ -226,6 +226,55 @@ String nombreParteLlamada(ParteLlamadaApp p) => switch (p) {
       ParteLlamadaApp.ultimo => 'Pregunta por el último avión',
     };
 
+const List<String> _palabrasViento = ['viento', 'vientos', 'wind', 'biento', 'vienta'];
+const Set<String> _palabrasGrados = {'grados', 'grado', 'degrees', 'degree'};
+const Set<String> _palabrasNudos = {'nudos', 'nudo', 'nodos', 'knots', 'knot', 'kt', 'kts', 'nudes'};
+
+/// Dónde se dijo la dirección del viento (inicio, fin), o (-1, -1). Vale
+/// «viento 140», «viento de uno cuatro cero», «140 grados», «viento 060» o
+/// «viento 60».
+(int, int) buscarDireccionViento(List<TokVoz> t, int direccion) {
+  final formas = {direccion.toString().padLeft(3, '0'), '$direccion'};
+  for (final f in formas) {
+    var i = 0;
+    while (true) {
+      final p = buscarCifras(t, f, desde: i);
+      if (p < 0) break;
+      final fin = p + f.length;
+      final v = buscarPalabra(t, _palabrasViento, tope: 1, desde: max(0, p - 6));
+      final vientoAntes = v >= 0 && v < p;
+      final gradosDespues = fin < t.length && _palabrasGrados.contains(t[fin].w);
+      // Que no sea parte de otro número más largo (180 dentro de 1800).
+      // (cada palabra oída guarda su número entero en w: «1900» no es «190»).
+      final suelta = (p == 0 || t[p - 1].w != t[p].w || t[p].w.length == 1) &&
+          (fin >= t.length || t[fin].w != t[fin - 1].w || t[fin].w.length == 1);
+      if ((vientoAntes || gradosDespues) && suelta) return (p, fin);
+      i = p + 1;
+    }
+  }
+  return (-1, -1);
+}
+
+/// Dónde se dijo la intensidad, o -1: las cifras justo después de la
+/// dirección (hasta 8 palabras) o seguidas de «nudos» / «knots».
+int buscarIntensidad(List<TokVoz> t, int nudos, {int desde = -1}) {
+  final n = '$nudos';
+  if (desde >= 0) {
+    final p = buscarCifras(t, n, desde: desde, hasta: desde + 8);
+    if (p >= 0) return p;
+  }
+  var i = 0;
+  while (true) {
+    final p = buscarCifras(t, n, desde: i);
+    if (p < 0) return -1;
+    final fin = p + n.length;
+    for (var k = fin; k < min(t.length, fin + 2); k++) {
+      if (_palabrasNudos.contains(t[k].w)) return p;
+    }
+    i = p + 1;
+  }
+}
+
 bool _dijoCambio(List<TokVoz> t) =>
     buscarPalabra(t, const ['cambio', 'cambiar', 'cambiamos', 'cambiando', 'cambia'], tope: 1) >= 0 || buscarPalabra(t, const ['change'], tope: 1) >= 0;
 
@@ -246,12 +295,11 @@ RevisionPartes<ParteLlamadaApp> revisarLlamadaApp(CambioPista c, String oido) {
     if (const {'pista', 'runway', 'la'}.contains(t[i].w)) pistaOk = buscarCifras(t, c.pistaNueva, desde: i + 1, hasta: i + 4) == i + 1 || buscarCifras(t, c.pistaNueva, desde: i + 1, hasta: i + 4) == i + 2;
   }
   marcar(ParteLlamadaApp.pista, pistaOk, 'Diga a qué pista cambia: la ${c.pistaNueva}.');
-  final pv = buscarPalabra(t, const ['viento', 'vientos', 'wind'], tope: 1);
+  final (posDir, finDir) = buscarDireccionViento(t, c.vientoDir);
+  final pv = buscarPalabra(t, _palabrasViento, tope: 1);
   final dir = c.vientoDir.toString().padLeft(3, '0');
-  final posDir = pv < 0 ? -1 : max(buscarCifras(t, dir, desde: pv, hasta: pv + 6), buscarCifras(t, '${c.vientoDir}', desde: pv, hasta: pv + 6));
-  marcar(ParteLlamadaApp.viento, posDir >= 0, pv < 0 ? 'Falta el viento.' : 'El viento es de $dir grados.');
-  final posNudos = pv < 0 ? -1 : buscarCifras(t, '${c.vientoNudos}', desde: max(pv, posDir) + 1, hasta: pv + 12);
-  marcar(ParteLlamadaApp.intensidad, posNudos >= 0, 'Diga la intensidad: ${c.vientoNudos} nudos.');
+  marcar(ParteLlamadaApp.viento, posDir >= 0, pv < 0 && posDir < 0 ? 'Falta el viento: $dir grados.' : 'El viento es de $dir grados.');
+  marcar(ParteLlamadaApp.intensidad, buscarIntensidad(t, c.vientoNudos, desde: finDir) >= 0, 'Diga la intensidad: ${c.vientoNudos} nudos.');
   marcar(ParteLlamadaApp.ultimo, buscarPalabra(t, const ['ultimo', 'ultima', 'ultimos'], tope: 1) >= 0,
       'Pregunte cuál es el último avión con el que pueden seguir.');
   return RevisionPartes(partes, motivos);

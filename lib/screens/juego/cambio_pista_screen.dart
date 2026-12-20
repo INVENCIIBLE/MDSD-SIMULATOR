@@ -66,6 +66,10 @@ class _CambioPistaScreenState extends State<CambioPistaScreen> with VozEjercicio
   bool get _etapaHablada => const {EtapaCambio.llamadaApp, EtapaCambio.salidas, EtapaCambio.anular, EtapaCambio.supervisor}.contains(etapa);
   @override
   bool get escucharEnIngles => false;
+  // Todo el cambio de pista se habla en español: Whisper y el navegador
+  // escuchan en español (wellington, 2026-12-20).
+  @override
+  bool? get idiomaFijo => false;
 
   @override
   void initState() {
@@ -127,11 +131,11 @@ class _CambioPistaScreenState extends State<CambioPistaScreen> with VozEjercicio
           final h = await ops.revisarPartes(texto,
               ejercicio: 'La torre llama a Aproximación para negociar el cambio de la pista ${c.pistaActual} a la ${c.pistaNueva}.',
               partes: {
-                'cambio': 'dice que va a hacer el cambio de pista',
-                'pista': 'dice que la pista nueva es la ${c.pistaNueva}',
-                'viento': 'dice el viento de ${c.vientoDir.toString().padLeft(3, '0')} grados',
-                'intensidad': 'dice la intensidad del viento: ${c.vientoNudos} nudos',
-                'ultimo': 'pregunta cuál es el último avión con el que pueden seguir',
+                'cambio': 'dice que quiere o va a hacer el cambio de pista (por ejemplo «queremos hacer el cambio de pista»)',
+                'pista': 'nombra la pista nueva, la ${c.pistaNueva} (por ejemplo «a la pista ${c.pistaNueva}»)',
+                'viento': 'dice la dirección del viento: ${c.vientoDir.toString().padLeft(3, '0')} grados. Vale escrita como ${c.vientoDir.toString().padLeft(3, '0')}, ${c.vientoDir}, en palabras o cifra por cifra; no vale otra cifra',
+                'intensidad': 'dice la intensidad del viento: ${c.vientoNudos} nudos. Vale «${c.vientoNudos}», en palabras, con o sin «nudos»; suele ir justo después de la dirección; no vale otra cifra',
+                'ultimo': 'pregunta cuál es el último avión que puede seguir o aproximar a la pista ${c.pistaActual} (por ejemplo «¿cuál es el último que puede aproximar a la pista ${c.pistaActual}?»)',
               });
           if (h != null) r = r.conHaiku(h);
         }
@@ -296,17 +300,41 @@ class _CambioPistaScreenState extends State<CambioPistaScreen> with VozEjercicio
       ]),
       if (etapa.index >= EtapaCambio.condicion.index && etapa.index <= EtapaCambio.salidas.index) ...[
         const SizedBox(height: 12),
-        const Text('Secuencia de Aproximación (llegadas)', style: TextStyle(color: Colors.white54, fontSize: 12)),
-        const SizedBox(height: 4),
-        for (var i = 0; i < c.llegadas.length; i++)
-          Text(
-            '${i + 1}. ${c.llegadas[i].indicativo} · ${c.llegadas[i].millas} NM'
-            '${(etapa == EtapaCambio.salidas || appContesto) && etapa != EtapaCambio.condicion ? (i <= c.ultimoIndice ? '  → ${c.pistaActual}' : '  → ${c.pistaNueva}') : ''}',
-            style: TextStyle(color: i == c.ultimoIndice && (etapa == EtapaCambio.salidas || appContesto) ? const Color(0xFFFFD54F) : Colors.white70, fontFamily: 'monospace'),
-          ),
+        // Las llegadas de Aproximación y, al lado, los aviones propios en
+        // tierra (wellington: arriba, justo al lado de los del aire).
+        Wrap(spacing: 28, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.start, children: [
+          Column(key: const Key('listaLlegadas'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('En el aire · secuencia de Aproximación', style: TextStyle(color: Colors.white54, fontSize: 12)),
+            const SizedBox(height: 4),
+            for (var i = 0; i < c.llegadas.length; i++)
+              Text(
+                '${i + 1}. ${c.llegadas[i].indicativo} · ${c.llegadas[i].millas} NM'
+                '${(etapa == EtapaCambio.salidas || appContesto) && etapa != EtapaCambio.condicion ? (i <= c.ultimoIndice ? '  → ${c.pistaActual}' : '  → ${c.pistaNueva}') : ''}',
+                style: TextStyle(color: i == c.ultimoIndice && (etapa == EtapaCambio.salidas || appContesto) ? const Color(0xFFFFD54F) : Colors.white70, fontFamily: 'monospace'),
+              ),
+          ]),
+          if (etapa != EtapaCambio.condicion)
+            Column(key: const Key('listaTierra'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('En tierra · sus aviones', style: TextStyle(color: Colors.white54, fontSize: 12)),
+              const SizedBox(height: 4),
+              for (final a in c.propios)
+                Text(
+                  '${a.indicativo.padRight(16)} ${_estadoCorto(a.estado)}',
+                  style: TextStyle(color: primeras.containsKey(EtapaCambio.condicion) && a.saleAntes ? colorBienEj : Colors.white70, fontFamily: 'monospace'),
+                ),
+            ]),
+        ]),
       ],
     ]);
   }
+
+  String _estadoCorto(EstadoTierra e) => switch (e) {
+        EstadoTierra.puntoEspera => 'punto de espera',
+        EstadoTierra.rodando => 'rodando',
+        EstadoTierra.retrocedido => 'retrocedido',
+        EstadoTierra.pidioRetroceso => 'pide retroceso',
+        EstadoTierra.estacionado => 'estacionado',
+      };
 
   Widget _dato(String titulo, String valor, {Color? color}) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -470,10 +498,9 @@ class _CambioPistaScreenState extends State<CambioPistaScreen> with VozEjercicio
       cajaEj(hijos: [
         _titulo(titulo),
         _texto(instruccion),
-        if (etapa == EtapaCambio.salidas) ...[
+        if (etapa == EtapaCambio.llamadaApp) ...[
           const SizedBox(height: 8),
-          Text('Sus aviones: ${c.propios.map((a) => '${a.indicativo} (${nombreEstado(a.estado, c.pistaActual).toLowerCase()})').join('; ')}.',
-              style: const TextStyle(color: Colors.white54, fontSize: 13, height: 1.35)),
+          Text('Puede decir: «$ejemplo»', key: const Key('pistaDecir'), style: const TextStyle(color: Colors.white54, fontSize: 13, height: 1.35)),
         ],
       ]),
       if (p == null)

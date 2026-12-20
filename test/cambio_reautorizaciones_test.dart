@@ -127,6 +127,26 @@ void main() {
       expect(revisarLlamadaApp(c, c.ejemploLlamada).faltan, isEmpty);
     });
 
+    test('frases de wellington y el viento como lo escriben Whisper y el navegador', () {
+      for (final f in [
+        'Queremos hacer el cambio de pista a la pista 18, viento 190 grados 12 nudos, cuál es el último que puede aproximar a la pista 36',
+        'queremos hacer el cambio de pista a la pista dieciocho viento ciento noventa grados doce nudos cual es el ultimo que puede aproximar a la pista treinta y seis',
+        'Aproximación, queremos hacer el cambio de pista a la pista 18. Viento 190°, 12 nudos. ¿Cuál es el último que puede aproximar a la pista 36?',
+        'queremos hacer el cambio de pista a la pista 18 el viento esta de 190 con 12 nudos cual es el ultimo que puede aproximar a la 36',
+        'queremos hacer el cambio de pista a la pista 18 viento uno nueve cero grados intensidad uno dos nudos cual es el ultimo',
+        'queremos hacer el cambio de pista a la pista 18, tenemos 190 grados 12 nudos, cuál es el último que puede aproximar',
+        'queremos hacer el cambio de pista a la pista 18 viento 190/12 cual es el ultimo que puede aproximar a la pista 36',
+      ]) {
+        final r = revisarLlamadaApp(c, f);
+        expect(r.faltan, isEmpty, reason: '$f ${r.motivos}');
+      }
+      // Otro viento u otra intensidad no valen.
+      final mal = revisarLlamadaApp(c, 'queremos hacer el cambio de pista a la pista 18 viento 200 grados 15 nudos cual es el ultimo');
+      expect(mal.faltan, containsAll([ParteLlamadaApp.viento, ParteLlamadaApp.intensidad]));
+      // Que 190 no se confunda con 1900 ni 12 con otra cosa sin nudos lejos del viento.
+      expect(revisarLlamadaApp(c, 'cambio de pista a la pista 18 viento 1900 grados cual es el ultimo').partes[ParteLlamadaApp.viento], isFalse);
+    });
+
     test('salidas propias: las que ruedan o retrocedieron, ni más ni menos', () {
       expect(revisarSalidas(c, 'Por la 36 me salen el Copa 242 y el JetBlue 119').completa, isTrue);
       final falta = revisarSalidas(c, 'Por la 36 me sale el Copa 242');

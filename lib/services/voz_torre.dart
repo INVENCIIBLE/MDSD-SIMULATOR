@@ -67,6 +67,11 @@ class VozTorre {
   /// Speech API), true = Whisper en el propio navegador. Whisper solo
   /// funciona con la barra (pulsar para hablar).
   bool usarWhisper = false;
+
+  /// Que Whisper vaya escribiendo lo que se lleva dicho también sin la
+  /// tarjeta gráfica (más lento: la frase final puede tardar un poco más).
+  /// Lo encienden los ejercicios hablados (cambio de pista, reautorizaciones).
+  bool parcialesSiempre = false;
   bool get _conWhisper => kIsWeb && usarWhisper;
   bool _pttWhisper = false; // esta transmisión la graba Whisper
   bool transcribiendo = false;
@@ -306,10 +311,11 @@ class VozTorre {
   /// dicho para verlo en pantalla. Solo con la tarjeta gráfica (WebGPU): sin
   /// ella tarda tanto que retrasaría la frase final.
   Future<void> _parcialesWhisper(int n) async {
-    if (Whisper.dispositivo != 'webgpu') return;
+    final gpu = Whisper.dispositivo == 'webgpu';
+    if (!gpu && !parcialesSiempre) return;
     bool sigue() => n == _nWhisper && _pttWhisper && ptt;
     while (sigue()) {
-      await Future<void>.delayed(const Duration(milliseconds: 1000));
+      await Future<void>.delayed(Duration(milliseconds: gpu ? 1000 : 1500));
       if (!sigue()) return;
       final t = await Whisper.parcial(_pttAuto ? '' : (_pttIngles ? 'en' : 'es'));
       if (t.isNotEmpty && n == _nWhisper && (ptt || transcribiendo)) {

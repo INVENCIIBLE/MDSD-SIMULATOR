@@ -31,6 +31,10 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
   /// Idioma en que escucha el reconocedor del navegador.
   bool get escucharEnIngles;
 
+  /// Idioma fijo para Whisper y el navegador (true inglés, false español);
+  /// null = que Whisper lo detecte (para notar si se habló en el otro).
+  bool? get idiomaFijo => null;
+
   /// Lo que se oyó (o se escribió).
   Future<void> alOir(String texto);
 
@@ -44,13 +48,16 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
   void Function(String)? _alAvisoAntes;
   bool Function()? _inglesInicialAntes;
   bool? Function(String)? _inglesParaAntes;
+  bool _parcialesAntes = false;
 
   void iniciarVoz() {
     _alCambiarAntes = voz.alCambiar;
     _alAvisoAntes = voz.alAviso;
     _inglesInicialAntes = voz.inglesInicial;
     _inglesParaAntes = voz.inglesPara;
+    _parcialesAntes = voz.parcialesSiempre;
     voz
+      ..parcialesSiempre = true
       ..alCambiar = () {
         if (mounted) setState(() {});
       }
@@ -71,7 +78,8 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
       ..alCambiar = _alCambiarAntes
       ..alAviso = _alAvisoAntes
       ..inglesInicial = _inglesInicialAntes
-      ..inglesPara = _inglesParaAntes;
+      ..inglesPara = _inglesParaAntes
+      ..parcialesSiempre = _parcialesAntes;
     escrito.dispose();
     focoEscrito.dispose();
   }
@@ -99,7 +107,7 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
       hablando = true;
       aviso = '';
     });
-    final ok = await voz.pttInicio();
+    final ok = await voz.pttInicio(ingles: idiomaFijo);
     if (!ok && mounted) setState(() => hablando = false);
   }
 
