@@ -120,10 +120,10 @@ class Operaciones {
   /// Le pide a Haiku que revise por partes lo que dijo el estudiante en un
   /// ejercicio (reautorizaciones, cambio de pista). [partes]: clave → lo
   /// esperado. Devuelve qué partes dijo, o null si no hay servidor o falla.
-  Future<Map<String, bool>?> revisarPartes(String oido, {required String ejercicio, required Map<String, String> partes, bool ingles = false}) async {
+  Future<Map<String, bool>?> revisarPartes(String oido, {required String ejercicio, required Map<String, String> partes, bool ingles = false, String correcta = ''}) async {
     if (!conHaiku || oido.trim().isEmpty || partes.isEmpty) return null;
     try {
-      final resp = await _post('/revisar', {'oido': oido.trim(), 'idioma': ingles ? 'en' : 'es', 'ejercicio': ejercicio, 'partes': partes}, const Duration(seconds: 8));
+      final resp = await _post('/revisar', {'oido': oido.trim(), 'idioma': ingles ? 'en' : 'es', 'ejercicio': ejercicio, if (correcta.isNotEmpty) 'correcta': correcta, 'partes': partes}, const Duration(seconds: 8));
       if (resp.statusCode != 200) {
         ultimoFallo = 'revisar ${resp.statusCode}';
         return null;

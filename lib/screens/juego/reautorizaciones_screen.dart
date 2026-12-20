@@ -43,9 +43,10 @@ class _ReautorizacionesScreenState extends State<ReautorizacionesScreen> with Vo
   bool get puedeHablar => avion != null && revision == null && !revisando;
   @override
   bool get escucharEnIngles => avion?.ingles ?? false;
-  // Whisper escucha en el idioma del avión. Si lo detectaba solo, con la
-  // fraseología (llena de palabras parecidas al inglés) a veces creía que era
-  // inglés y traducía lo dicho en español (wellington, 2026-12-20).
+  // Solo el micrófono tradicional del navegador, en el idioma del avión
+  // (wellington, 2026-12-20: Whisper le iba peor aquí).
+  @override
+  bool get permiteWhisper => false;
   @override
   bool? get idiomaFijo => avion?.ingles;
 
@@ -114,6 +115,7 @@ class _ReautorizacionesScreenState extends State<ReautorizacionesScreen> with Vo
       final h = await ops.revisarPartes(texto,
           ejercicio: 'Reautorización de salida a ${a.indicativo} en el punto de espera de la pista ${a.pista} (${a.ingles ? 'en inglés' : 'en español'}).',
           partes: a.esperadoHaiku(),
+          correcta: a.frase(),
           ingles: a.ingles);
       if (!mounted || avion != a) return;
       if (h != null) r = r.conHaiku(h, noHaiku: {ParteReaut.idioma});
