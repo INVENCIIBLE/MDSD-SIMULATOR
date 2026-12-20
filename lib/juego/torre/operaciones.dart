@@ -117,6 +117,27 @@ class Operaciones {
     }
   }
 
+  /// Le pide a Haiku que revise por partes lo que dijo el estudiante en un
+  /// ejercicio (reautorizaciones, cambio de pista). [partes]: clave → lo
+  /// esperado. Devuelve qué partes dijo, o null si no hay servidor o falla.
+  Future<Map<String, bool>?> revisarPartes(String oido, {required String ejercicio, required Map<String, String> partes, bool ingles = false}) async {
+    if (!conHaiku || oido.trim().isEmpty || partes.isEmpty) return null;
+    try {
+      final resp = await _post('/revisar', {'oido': oido.trim(), 'idioma': ingles ? 'en' : 'es', 'ejercicio': ejercicio, 'partes': partes}, const Duration(seconds: 8));
+      if (resp.statusCode != 200) {
+        ultimoFallo = 'revisar ${resp.statusCode}';
+        return null;
+      }
+      final r = (jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>)['partes'];
+      if (r is! Map) return null;
+      ultimoFallo = '';
+      return {for (final e in r.entries) '${e.key}': e.value == true};
+    } catch (e) {
+      ultimoFallo = '$e';
+      return null;
+    }
+  }
+
   bool get conHaiku => servidor.trim().startsWith('https://') || servidor.trim().startsWith('http://localhost');
 
   /// Vuelos que Operaciones conoce: las tiras del turno y los que hay en tierra.
