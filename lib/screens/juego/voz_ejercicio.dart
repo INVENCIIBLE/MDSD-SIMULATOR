@@ -158,7 +158,7 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
     final detalle = !voz.usarWhisper
         ? 'El del navegador (Chrome o Edge) escucha en el idioma de cada avión.'
         : switch (estado) {
-            'listo' => 'Whisper listo${Whisper.dispositivo == 'webgpu' ? ' (con la tarjeta gráfica)' : ''}. Detecta solo el idioma en que habló.',
+            'listo' => 'Whisper listo${Whisper.dispositivo == 'webgpu' ? ' (con la tarjeta gráfica)' : ''}. Escucha en el idioma de cada avión.',
             'error' => 'Whisper no pudo cargar: ${Whisper.error}. Use el del navegador.',
             'cargando' => 'Descargando Whisper la primera vez (unos 80 MB): ${(Whisper.progreso * 100).round()} %.',
             _ => 'Whisper se descarga la primera vez (unos 80 MB) y queda guardado en el navegador.',
