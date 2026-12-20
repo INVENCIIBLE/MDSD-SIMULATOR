@@ -30,6 +30,8 @@ import '../../services/voz_torre.dart';
 import '../../services/whisper/whisper.dart';
 import 'estudio_screen.dart';
 import 'autorizaciones_screen.dart';
+import 'cambio_pista_screen.dart';
+import 'reautorizaciones_screen.dart';
 import 'ejercicios_salidas_screen.dart';
 import 'examen_ingles_screen.dart';
 
@@ -1191,84 +1193,64 @@ class _TorreScreenState extends State<TorreScreen> {
             ]),
           );
 
+      // Ejercicios numerados por fecha: los más viejos arriba y los más nuevos
+      // abajo (pedido de wellington, 2026-12-20). Uno nuevo va al final.
+      final listaEjercicios = <({String imagen, IconData icono, String titulo, String texto, Key clave, VoidCallback alEntrenar})>[
+        for (final sit in situaciones)
+          (
+            imagen: sit.imagen,
+            icono: Icons.image_outlined,
+            titulo: sit.titulo,
+            texto: sit.descripcion,
+            clave: Key('situacion_${sit.id}'),
+            alEntrenar: () => _empezar(sit: sit),
+          ),
+        (
+          imagen: 'assets/situaciones/autorizaciones.png',
+          icono: Icons.assignment_turned_in_outlined,
+          titulo: 'Autorizaciones ATC',
+          texto: 'Pista 36: seis tránsitos piden su autorización, tres en español y tres en inglés. Dígala en el idioma de cada aerolínea.',
+          clave: const Key('situacion_autorizaciones'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AutorizacionesScreen(voz: voz, ops: ops))),
+        ),
+        (
+          imagen: 'assets/situaciones/giros_sid.png',
+          icono: Icons.alt_route,
+          titulo: '¿Izquierda o derecha?',
+          texto: 'Sale una pista y una salida normalizada (SID). Diga si vira a la izquierda o a la derecha y vea el avión hacerla. Todas las SID de la 18 y la 36; al final, su porcentaje.',
+          clave: const Key('ejercicio_giros'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GirosSidScreen())),
+        ),
+        (
+          imagen: 'assets/situaciones/secuencia_18.png',
+          icono: Icons.flight_takeoff,
+          titulo: 'Secuencia de despegues 18',
+          texto: 'Pesados, medianos y ligeros; IFR por su SID y VFR a MDJB o MDLR. Elija el giro (izquierda, derecha o rumbo de pista) y la demora por estela.',
+          clave: const Key('ejercicio_secuencia'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SecuenciaDespeguesScreen())),
+        ),
+        (
+          imagen: 'assets/situaciones/cambio_pista.png',
+          icono: Icons.swap_vert,
+          titulo: 'Cambio de pista',
+          texto: 'Cambió el viento: decida la pista, prepare su condición, llame a Aproximación y negocie el último avión. Después, los cinco dedos: PAPI, ATIS, METAR, llamada y supervisor.',
+          clave: const Key('ejercicio_cambio_pista'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CambioPistaScreen(voz: voz, ops: ops))),
+        ),
+        (
+          imagen: 'assets/situaciones/reautorizaciones.png',
+          icono: Icons.call_split,
+          titulo: 'Reautorizaciones de salida',
+          texto: 'Aproximación cambia la salida de un avión en el punto de espera: rumbo o directo a un punto, con altitud. Dígasela en inglés o en español. SID de la 18 y de la 36.',
+          clave: const Key('ejercicio_reautorizaciones'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReautorizacionesScreen(voz: voz, ops: ops))),
+        ),
+      ];
+
       final ejercicios = _tarjeta(icono: Icons.track_changes, titulo: 'Ejercicios', hijos: [
         Wrap(spacing: 12, runSpacing: 12, children: [
-          tarjetaEjercicio(
-            imagen: 'assets/situaciones/giros_sid.png',
-            icono: Icons.alt_route,
-            titulo: '¿Izquierda o derecha?',
-            texto: 'Sale una pista y una salida normalizada (SID). Diga si vira a la izquierda o a la derecha y vea el avión hacerla. Todas las SID de la 18 y la 36; al final, su porcentaje.',
-            clave: const Key('ejercicio_giros'),
-            alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GirosSidScreen())),
-          ),
-          tarjetaEjercicio(
-            imagen: 'assets/situaciones/secuencia_18.png',
-            icono: Icons.flight_takeoff,
-            titulo: 'Secuencia de despegues 18',
-            texto: 'Pesados, medianos y ligeros; IFR por su SID y VFR a MDJB o MDLR. Elija el giro (izquierda, derecha o rumbo de pista) y la demora por estela.',
-            clave: const Key('ejercicio_secuencia'),
-            alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SecuenciaDespeguesScreen())),
-          ),
-          // Ejercicio de autorizaciones ATC (pantalla propia, pista 36).
-          Container(
-            width: ancha ? 300 : double.infinity,
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.04), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
-            clipBehavior: Clip.antiAlias,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Image.asset(
-                'assets/situaciones/autorizaciones.png',
-                height: 150,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(height: 150, color: const Color(0xFF1C3138), child: const Center(child: Icon(Icons.assignment_turned_in_outlined, color: Color(0xFF64B5F6), size: 40))),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _tituloEjercicio('Autorizaciones ATC'),
-                  const SizedBox(height: 4),
-                  _textoEjercicio('Pista 36: seis tránsitos piden su autorización, tres en español y tres en inglés. Dígala en el idioma de cada aerolínea.'),
-                  const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
-                    key: const Key('situacion_autorizaciones'),
-                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AutorizacionesScreen(voz: voz, ops: ops))),
-                    icon: const Icon(Icons.play_arrow, size: 18),
-                    label: const Text('Entrenar'),
-                  ),
-                ]),
-              ),
-            ]),
-          ),
-          for (final sit in situaciones)
-            Container(
-              width: ancha ? 300 : double.infinity,
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.04), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white10)),
-              clipBehavior: Clip.antiAlias,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Image.asset(
-                  sit.imagen,
-                  height: 150,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(height: 150, color: Colors.white10, child: const Center(child: Icon(Icons.image_outlined, color: Colors.white38))),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    _tituloEjercicio(sit.titulo),
-                    const SizedBox(height: 4),
-                    _textoEjercicio(sit.descripcion),
-                    const SizedBox(height: 10),
-                    FilledButton.tonalIcon(
-                      key: Key('situacion_${sit.id}'),
-                      onPressed: () => _empezar(sit: sit),
-                      icon: const Icon(Icons.play_arrow, size: 18),
-                      label: const Text('Entrenar'),
-                    ),
-                  ]),
-                ),
-              ]),
-            ),
+          for (final (i, e) in listaEjercicios.indexed)
+            tarjetaEjercicio(imagen: e.imagen, icono: e.icono, titulo: '${i + 1}. ${e.titulo}', texto: e.texto, clave: e.clave, alEntrenar: e.alEntrenar),
         ]),
       ]);
 
@@ -1503,7 +1485,7 @@ class _TorreScreenState extends State<TorreScreen> {
           final n = v.clasesPublicas.length;
           final tarjetas = [
             _modo('turno', Icons.flight_takeoff, 'Turno libre', 'Tráfico continuo'),
-            _modo('situaciones', Icons.track_changes, 'Ejercicios', '${situaciones.length + 3} ejercicios'),
+            _modo('situaciones', Icons.track_changes, 'Ejercicios', '${listaEjercicios.length} ejercicios'),
             _modo('estudio', Icons.menu_book, 'Estudio', guia == null ? 'Guía IDAC' : '${guia!.length} preguntas'),
             _modo('clase', Icons.school, 'Clase', n == 0 ? 'Con instructor' : (n == 1 ? '1 clase pública' : '$n clases públicas')),
             _modo('vivo', Icons.podcasts, 'En vivo', !salaDisponible || v.gente.isEmpty ? 'Mirar a otros' : '${v.gente.length} en línea · ${v.practicando} practicando'),
