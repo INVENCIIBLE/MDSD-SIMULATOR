@@ -176,15 +176,15 @@ class Reautorizacion {
 
   /// Lo esperado de cada parte, para Haiku.
   Map<String, String> esperadoHaiku() => {
-        'indicativo': '$indicativo (aerolínea y número de vuelo)',
-        'reautorizado': ingles ? '«recleared after departure»' : '«reautorizado después de la salida»',
-        'giro': ingles ? (derecha ? '«right turn»' : '«left turn»') : (derecha ? '«vire derecha»' : '«vire izquierda»'),
+        'indicativo': 'nombra al $indicativo (aerolínea $nombreAerolinea, vuelo $numero; las cifras pueden ir juntas o una por una)',
+        'reautorizado': ingles
+            ? 'dice que está reautorizado después de la salida: recleared after departure (o re-cleared, after the departure)'
+            : 'dice que está reautorizado después de la salida (o re autorizado, después de salida)',
+        'giro': 'dice que el viraje es a la ${derecha ? 'derecha (right)' : 'izquierda (left)'}; vale vire, gire o turn; no vale el otro lado',
         'destino': esRumbo
-            ? (ingles ? '«heading $rumboTxt»' : '«rumbo $rumboTxt grados»')
-            : (ingles ? '«direct $punto»' : '«directo a $punto»'),
-        'altitud': ingles
-            ? (esRumbo ? '«maintain $altitud initially» o «maintain $altitud feet»' : '«climb $altitud feet»')
-            : (esRumbo ? '«mantenga $altitud pies inicial»' : '«ascienda a $altitud pies»'),
+            ? 'da el rumbo $rumboTxt (heading); vale $rumbo, ${rumboTxt.split('').join(' ')} o en palabras, con o sin «grados»; no vale otro rumbo'
+            : 'manda directo al punto $punto (direct $punto); vale el nombre escrito como suena; no vale otro punto',
+        'altitud': 'da la altitud $altitud pies: ${ingles ? 'maintain o climb' : 'mantenga o ascienda'} $altitud (o ${altitud ~/ 1000} mil, ${altitud ~/ 1000} thousand), con o sin pies/feet y con o sin inicial/initially; no vale otra altitud',
       };
 }
 

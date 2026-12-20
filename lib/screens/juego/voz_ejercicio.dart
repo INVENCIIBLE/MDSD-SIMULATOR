@@ -35,6 +35,10 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
   /// null = que Whisper lo detecte (para notar si se habló en el otro).
   bool? get idiomaFijo => null;
 
+  /// Si se puede elegir Whisper. Sin él, el ejercicio usa solo el
+  /// reconocedor tradicional del navegador.
+  bool get permiteWhisper => true;
+
   /// Lo que se oyó (o se escribió).
   Future<void> alOir(String texto);
 
@@ -49,6 +53,7 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
   bool Function()? _inglesInicialAntes;
   bool? Function(String)? _inglesParaAntes;
   bool _parcialesAntes = false;
+  bool _whisperAntes = false;
 
   void iniciarVoz() {
     _alCambiarAntes = voz.alCambiar;
@@ -56,6 +61,8 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
     _inglesInicialAntes = voz.inglesInicial;
     _inglesParaAntes = voz.inglesPara;
     _parcialesAntes = voz.parcialesSiempre;
+    _whisperAntes = voz.usarWhisper;
+    if (!permiteWhisper) voz.usarWhisper = false;
     voz
       ..parcialesSiempre = true
       ..alCambiar = () {
@@ -67,7 +74,7 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
       ..inglesInicial = (() => escucharEnIngles)
       ..inglesPara = ((_) => null);
     HardwareKeyboard.instance.addHandler(_tecla);
-    if (voz.usarWhisper && Whisper.estado != 'listo') _cargarWhisper();
+    if (permiteWhisper && voz.usarWhisper && Whisper.estado != 'listo') _cargarWhisper();
   }
 
   void terminarVoz() {
@@ -79,7 +86,8 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
       ..alAviso = _alAvisoAntes
       ..inglesInicial = _inglesInicialAntes
       ..inglesPara = _inglesParaAntes
-      ..parcialesSiempre = _parcialesAntes;
+      ..parcialesSiempre = _parcialesAntes
+      ..usarWhisper = _whisperAntes;
     escrito.dispose();
     focoEscrito.dispose();
   }
@@ -154,11 +162,26 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
 
   /// Elegir Whisper o el reconocedor del navegador, y si hay Haiku.
   Widget selectorMotor() {
+    if (!permiteWhisper) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Micrófono', style: TextStyle(color: Colors.white54, fontSize: 12)),
+        const SizedBox(height: 4),
+        const Text('Tradicional (el del navegador, Chrome o Edge): escucha en el idioma de cada avión y escribe mientras habla.',
+            key: Key('soloTradicional'), style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.3)),
+        const SizedBox(height: 4),
+        Text(
+          ops.conHaiku
+              ? 'Haiku lee lo que oyó el micrófono cuando falta algo, por si fue el reconocedor el que se equivocó.'
+              : 'Sin servidor de Haiku: la revisión es solo la del simulador.',
+          style: const TextStyle(color: Colors.white38, fontSize: 12, height: 1.3),
+        ),
+      ]);
+    }
     final estado = Whisper.estado;
     final detalle = !voz.usarWhisper
         ? 'El del navegador (Chrome o Edge) escucha en el idioma de cada avión.'
         : switch (estado) {
-            'listo' => 'Whisper listo${Whisper.dispositivo == 'webgpu' ? ' (con la tarjeta gráfica)' : ''}. Detecta solo el idioma en que habló.',
+            'listo' => 'Whisper listo${Whisper.dispositivo == 'webgpu' ? ' (con la tarjeta gráfica)' : ''}. Escucha en el idioma de cada avión.',
             'error' => 'Whisper no pudo cargar: ${Whisper.error}. Use el del navegador.',
             'cargando' => 'Descargando Whisper la primera vez (unos 80 MB): ${(Whisper.progreso * 100).round()} %.',
             _ => 'Whisper se descarga la primera vez (unos 80 MB) y queda guardado en el navegador.',

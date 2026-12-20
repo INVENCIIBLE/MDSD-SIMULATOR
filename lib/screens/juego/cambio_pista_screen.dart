@@ -130,6 +130,7 @@ class _CambioPistaScreenState extends State<CambioPistaScreen> with VozEjercicio
         if (!r.completa && ops.conHaiku) {
           final h = await ops.revisarPartes(texto,
               ejercicio: 'La torre llama a Aproximación para negociar el cambio de la pista ${c.pistaActual} a la ${c.pistaNueva}.',
+              correcta: c.ejemploLlamada,
               partes: {
                 'cambio': 'dice que quiere o va a hacer el cambio de pista (por ejemplo «queremos hacer el cambio de pista»)',
                 'pista': 'nombra la pista nueva, la ${c.pistaNueva} (por ejemplo «a la pista ${c.pistaNueva}»)',
@@ -165,10 +166,10 @@ class _CambioPistaScreenState extends State<CambioPistaScreen> with VozEjercicio
       case EtapaCambio.anular:
         var r = revisarAnular(c, texto);
         if (!r.completa && ops.conHaiku) {
-          final h = await ops.revisarPartes(texto, ejercicio: 'Llamada exacta a Aproximación o al Centro tras el cambio de pista.', partes: {
-            'cambio': '«Cambio de pista»',
-            'lasAmericas': '«en Las Américas»',
-            'enUso': '«Ahora pista en uso»',
+          final h = await ops.revisarPartes(texto, ejercicio: 'Llamada exacta a Aproximación o al Centro tras el cambio de pista.', correcta: c.fraseLlamada, partes: {
+            'cambio': 'frase exacta: cambio de pista',
+            'lasAmericas': 'frase exacta: en Las Américas',
+            'enUso': 'frase exacta: ahora pista en uso',
             'pista': 'la pista que queda en uso es la ${c.pistaNueva}',
           });
           if (h != null) r = r.conHaiku(h);

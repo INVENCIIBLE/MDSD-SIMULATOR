@@ -227,6 +227,9 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: ReautorizacionesScreen(voz: VozTorre(activa: false), ops: Operaciones(servidor: ''))));
     await tester.pumpAndSettle();
+    // Solo el micrófono tradicional: no se puede elegir Whisper.
+    expect(find.byKey(const Key('soloTradicional')), findsOneWidget);
+    expect(find.byKey(const Key('motorAudio')), findsNothing);
     await tester.tap(find.byKey(const Key('empezarReautorizaciones')));
     await tester.pumpAndSettle();
     for (var i = 0; i < 6; i++) {
