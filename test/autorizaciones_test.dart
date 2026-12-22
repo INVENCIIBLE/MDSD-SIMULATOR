@@ -23,6 +23,20 @@ void main() {
     }
   });
 
+  test('la autorización bien dicha siempre sale completa, con cualquier vuelo', () {
+    // El «15» de United 156 no es el de «one five thousand feet».
+    const ual156 = Autorizacion(
+        aerolinea: 'UAL', numero: '156', tipo: 'B738', destino: 'KEWR', sid: 'NUBIX5L', nivel: '150', codigo: '1150', frecuencia: '119.3');
+    expect(revisarAutorizacion(ual156, ual156.frase()).faltan, isEmpty);
+    expect(revisarAutorizacion(ual156, ual156.frase().replaceAll('one five thousand feet', 'one four thousand feet')).faltan, [Parte.nivel]);
+    for (var s = 0; s < 1500; s++) {
+      for (final a in nuevaRonda(azar: Random(s))) {
+        final r = revisarAutorizacion(a, a.frase());
+        expect(r.faltan, isEmpty, reason: '${a.frase()} ${r.motivos}');
+      }
+    }
+  });
+
   test('no repite los indicativos de la ronda anterior', () {
     final a = nuevaRonda(azar: Random(1));
     final b = nuevaRonda(azar: Random(1), evitar: a.map((x) => x.id).toSet());

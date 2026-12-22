@@ -509,9 +509,9 @@ void _revisarNivelCodigoFrecuencia(Autorizacion a, List<TokVoz> t, bool en, void
   // Nivel de vuelo (o 15 000 pies con la 119.3).
   if (a.enPies) {
     // «uno cinco mil pies», «quince mil pies», «15000 feet», «one five thousand feet».
-    final p15 = buscarCifras(t, '15');
+    // Se prueban todos los «15»: el primero puede ser del número de vuelo (United 156).
     var miles = buscarCifras(t, '15000') >= 0 || buscarCifras(t, '151000') >= 0; // «quince mil» sale 15 1000
-    if (!miles && p15 >= 0) {
+    for (var p15 = buscarCifras(t, '15'); !miles && p15 >= 0; p15 = buscarCifras(t, '15', desde: p15 + 1)) {
       final pm = buscarPalabra(t, const ['thousand', 'tousand', 'thousands', 'mil'], tope: 2, desde: p15 + 2);
       miles = pm >= 0 && pm <= p15 + 3;
     }
