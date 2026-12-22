@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/juego/estudio/banco_preguntas.dart';
 import 'package:mdsd_simulator/screens/juego/estudio_screen.dart';
+import 'package:mdsd_simulator/screens/juego/torre_screen.dart';
 
 /// Baja hasta «Siguiente» (la cita del RAD puede empujarlo fuera) y lo toca.
 Future<void> siguiente(WidgetTester t) async {
@@ -32,6 +33,63 @@ void main() {
     expect(n(162).opciones[n(162).correcta], 'Servicio de tránsito aéreo (ATS)'); // marcado en amarillo
     expect(n(197).opciones[n(197).correcta], 'Plan de vuelo presentado');
   });
+
+  test('Carta de Acuerdo APP Las Américas: 50 preguntas de 4 opciones', () {
+    final carta = leerGuia(File(rutaCartaApp).readAsStringSync());
+    expect([for (final p in carta) p.n], [for (var i = 1; i <= 50; i++) i]);
+    expect(carta.every((p) => p.opciones.length == 4 && p.origen == 'Carta'), isTrue);
+    expect(materiasDe(carta), ['Carta de Acuerdo APP Las Américas']);
+    String r(int n) => carta[n - 1].opciones[carta[n - 1].correcta];
+    expect(r(1), 'Rumbo de pista y 3,000 pies hasta 10 NM');
+    expect(r(27), '"RQ" en el Texto Operativo y la hora estimada en el aire en ETB');
+    expect(r(44), 'Después del aterrizaje');
+    expect(r(50), 'IDAC/ATS-8000');
+    // Mezcladas: mismas opciones, misma correcta, y la letra ya no se repite.
+    final azar = Random(1);
+    final letras = [0, 0, 0, 0];
+    for (final p in carta) {
+      final m = p.mezclada(azar);
+      expect(m.opciones.toSet(), p.opciones.toSet());
+      expect(m.opciones[m.correcta], p.opciones[p.correcta]);
+      expect((m.n, m.pregunta, m.origen), (p.n, p.pregunta, p.origen));
+      letras[m.correcta]++;
+    }
+    expect(letras.every((c) => c >= 5 && c <= 20), isTrue, reason: '$letras');
+  });
+
+  for (final tam in [const Size(390, 844), const Size(1280, 1000)]) {
+    testWidgets('Estudio: elegir la Carta de Acuerdo y empezar (${tam.width.toInt()} px)', (t) async {
+      TorreScreen.servidorOps = '';
+      TorreScreen.sonidosActivos = false;
+      t.view.physicalSize = tam;
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.runAsync(() async {
+        await cargarGuia();
+        await cargarGuia(ruta: rutaCartaApp);
+      });
+      await t.pumpWidget(const MaterialApp(home: TorreScreen()));
+      await t.pump();
+      Future<void> tocar(String k) async {
+        await t.ensureVisible(find.byKey(Key(k)));
+        await t.tap(find.byKey(Key(k)));
+        await t.pump(const Duration(milliseconds: 300));
+      }
+
+      await tocar('modo_estudio');
+      expect(find.text('Materia'), findsOneWidget);
+      await tocar('estudioCantidad_100');
+      await tocar('estudioSeccion_carta');
+      expect(find.text('Materia'), findsNothing);
+      expect(t.widget<ChoiceChip>(find.byKey(const Key('estudioCantidad_todas'))).selected, isTrue);
+      expect(find.text('Todas (50)'), findsOneWidget);
+      await tocar('empezarEstudio');
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Pregunta 1 de 50'), findsOneWidget);
+      expect(find.textContaining('Carta #'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   test('las preguntas de definiciones citan el RAD 1', () {
     bool rad1(CitaReglamento c) => c.fuente.startsWith('RAD 1 (');

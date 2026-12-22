@@ -253,7 +253,9 @@ class _TorreScreenState extends State<TorreScreen> {
   String modoMenu = 'turno'; // modo elegido en el menú: turno, situaciones, estudio, clase, vivo
 
   // Modo estudio: banco de la guía del IDAC.
-  List<PreguntaGuia>? guia;
+  List<PreguntaGuia>? guia, carta; // Guía IDAC y Carta de Acuerdo APP Las Américas
+  bool estudioCarta = false; // sección elegida en Estudio
+  List<PreguntaGuia>? get bancoEstudio => estudioCarta ? carta : guia;
   int? estudioCantidad = 30; // null = cantidad personalizada
   String? estudioMateria; // null = todas
   final TextEditingController _textoCantidad = TextEditingController();
@@ -345,6 +347,9 @@ class _TorreScreenState extends State<TorreScreen> {
     _cargarAprendizaje();
     cargarGuia().then((g) {
       if (mounted) setState(() => guia = g);
+    }).catchError((_) {});
+    cargarGuia(ruta: rutaCartaApp).then((g) {
+      if (mounted) setState(() => carta = g);
     }).catchError((_) {});
     vestibuloIniciar();
     _publicarEstado();
@@ -1254,28 +1259,51 @@ class _TorreScreenState extends State<TorreScreen> {
         ]),
       ]);
 
-      final enMateria = guia == null ? 0 : guia!.where((p) => estudioMateria == null || p.materia == estudioMateria).length;
-      final estudio = _tarjeta(icono: Icons.menu_book, titulo: 'Estudio · Guía IDAC', hijos: [
-        if (guia == null)
+      final banco = bancoEstudio;
+      final enMateria = banco == null ? 0 : banco.where((p) => estudioMateria == null || p.materia == estudioMateria).length;
+      final estudio = _tarjeta(icono: Icons.menu_book, titulo: 'Estudio', hijos: [
+        const Text('Sección', style: TextStyle(color: Colors.white54, fontSize: 12)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (deCarta, clave, nombre) in const [
+            (false, 'guia', 'Guía IDAC'),
+            (true, 'carta', 'Carta de Acuerdo APP Las Américas'),
+          ])
+            ChoiceChip(
+              key: Key('estudioSeccion_$clave'),
+              label: Text(nombre),
+              selected: estudioCarta == deCarta,
+              onSelected: (_) => setState(() {
+                estudioCarta = deCarta;
+                estudioMateria = null;
+                // Si la sección trae menos preguntas que las elegidas, van todas.
+                if ((estudioCantidad ?? 0) > (bancoEstudio?.length ?? 0)) estudioCantidad = -1;
+              }),
+            ),
+        ]),
+        const SizedBox(height: 14),
+        if (banco == null)
           const Text('Cargando preguntas…', style: TextStyle(color: Colors.white54))
         else ...[
           Text(
-            'Preguntas de la Guía de estudio del IDAC (Controlador de Tránsito Aéreo – Aeródromo). '
+            '${estudioCarta ? 'Preguntas de la Carta de Acuerdo APP Las Américas / TWR Las Américas (vigente desde el 1 de octubre de 2018). ' : 'Preguntas de la Guía de estudio del IDAC (Controlador de Tránsito Aéreo – Aeródromo). '}'
             'Salen al azar y sin repetir; al responder verá la correcta.',
             style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.3),
           ),
           const SizedBox(height: 14),
-          const Text('Materia', style: TextStyle(color: Colors.white54, fontSize: 12)),
-          const SizedBox(height: 6),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final m in [null, ...materiasDe(guia!)])
-              ChoiceChip(
-                label: Text(m ?? 'Todas (${guia!.length})'),
-                selected: estudioMateria == m,
-                onSelected: (_) => setState(() => estudioMateria = m),
-              ),
-          ]),
-          const SizedBox(height: 14),
+          if (!estudioCarta) ...[
+            const Text('Materia', style: TextStyle(color: Colors.white54, fontSize: 12)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final m in [null, ...materiasDe(banco)])
+                ChoiceChip(
+                  label: Text(m ?? 'Todas (${banco.length})'),
+                  selected: estudioMateria == m,
+                  onSelected: (_) => setState(() => estudioMateria = m),
+                ),
+            ]),
+            const SizedBox(height: 14),
+          ],
           const Text('Cantidad de preguntas', style: TextStyle(color: Colors.white54, fontSize: 12)),
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -1486,7 +1514,7 @@ class _TorreScreenState extends State<TorreScreen> {
           final tarjetas = [
             _modo('turno', Icons.flight_takeoff, 'Turno libre', 'Tráfico continuo'),
             _modo('situaciones', Icons.track_changes, 'Ejercicios', '${listaEjercicios.length} ejercicios'),
-            _modo('estudio', Icons.menu_book, 'Estudio', guia == null ? 'Guía IDAC' : '${guia!.length} preguntas'),
+            _modo('estudio', Icons.menu_book, 'Estudio', guia == null ? 'Guía IDAC' : '${guia!.length + (carta?.length ?? 0)} preguntas'),
             _modo('clase', Icons.school, 'Clase', n == 0 ? 'Con instructor' : (n == 1 ? '1 clase pública' : '$n clases públicas')),
             _modo('vivo', Icons.podcasts, 'En vivo', !salaDisponible || v.gente.isEmpty ? 'Mirar a otros' : '${v.gente.length} en línea · ${v.practicando} practicando'),
             _modo('tiras', Icons.view_agenda_outlined, 'Tiras', 'Personalizar marcas'),
@@ -1545,7 +1573,7 @@ class _TorreScreenState extends State<TorreScreen> {
   }
 
   void _empezarEstudio() {
-    final banco = guia;
+    final banco = bancoEstudio;
     if (banco == null) return;
     final disponibles = banco.where((p) => estudioMateria == null || p.materia == estudioMateria).length;
     final n = switch (estudioCantidad) {
@@ -1557,7 +1585,8 @@ class _TorreScreenState extends State<TorreScreen> {
       _avisarMenu('Escriba cuántas preguntas quiere (1 a $disponibles).');
       return;
     }
-    final preguntas = elegirPreguntas(banco, n, materia: estudioMateria);
+    var preguntas = elegirPreguntas(banco, n, materia: estudioMateria);
+    if (estudioCarta) preguntas = [for (final p in preguntas) p.mezclada()];
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EstudioScreen(preguntas: preguntas)));
   }
 

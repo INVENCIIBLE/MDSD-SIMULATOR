@@ -1,4 +1,4 @@
-// Modo estudio: preguntas de la Guía de estudio del IDAC, una por una, con la
+// Modo estudio: preguntas de la Guía del IDAC o de la Carta de Acuerdo, una por una, con la
 // respuesta correcta al momento y un resultado al final.
 
 import 'package:flutter/material.dart';
@@ -100,9 +100,9 @@ class _EstudioScreenState extends State<EstudioScreen> {
     final respondida = elegida != null;
     return ListView(padding: const EdgeInsets.all(16), children: [
       Row(children: [
-        Text(p.materia, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-        const Spacer(),
-        Text('Guía #${p.n} · ✓ $aciertos de ${respuestas.length}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        Expanded(child: Text(p.materia, style: const TextStyle(color: Colors.white54, fontSize: 12))),
+        const SizedBox(width: 8),
+        Text('${p.origen} #${p.n} · ✓ $aciertos de ${respuestas.length}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
       ]),
       const SizedBox(height: 10),
       Text(p.pregunta, key: const Key('estudioPregunta'), style: const TextStyle(color: Colors.white, fontSize: 17, height: 1.35, fontWeight: FontWeight.w600)),

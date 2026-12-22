@@ -1,0 +1,652 @@
+[
+ {
+  "n": 1,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Qué restricción estándar da la Torre a una salida IFR sin salida estandarizada ni otra coordinación con APP?",
+  "opciones": [
+   "Rumbo de pista y 2,000 pies hasta 5 NM",
+   "Rumbo de pista y 3,000 pies hasta 10 NM",
+   "Rumbo de pista y 3,000 pies hasta 6 NM",
+   "Rumbo directo al destino y 4,000 pies"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 2,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Con APP operando, ¿qué valor pone la Torre en la casilla de nivel autorizado (CFL) de TOPSKY?",
+  "opciones": [
+   "050",
+   "100",
+   "150",
+   "El nivel final del plan de vuelo"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 3,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Si el servicio de aproximación lo da otra dependencia, ¿qué CFL pone la Torre en TOPSKY?",
+  "opciones": [
+   "150",
+   "030",
+   "El nivel final del plan de vuelo",
+   "100"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 4,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Sin otra coordinación con APP, ¿hasta qué altitud puede ascender una salida VFR?",
+  "opciones": [
+   "1,500 pies o menos",
+   "2,000 pies o menos",
+   "3,000 pies o menos",
+   "4,000 pies o menos"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 5,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cómo sale autorizada una salida VFR sin coordinación especial?",
+  "opciones": [
+   "Rumbo de pista hasta 10 NM",
+   "Rumbo al destino, a 2,000 pies o menos",
+   "Circuito de tránsito hasta nuevo aviso",
+   "Rumbo al destino, a 3,000 pies o menos"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 6,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Una salida VFR hacia MDJB sin coordinar con APP vuela:",
+  "opciones": [
+   "A 2,000 pies o menos, coordinada Torre con Torre",
+   "A 3,000 pies, coordinada con el ACC",
+   "A 1,500 pies, sin coordinación",
+   "A 4,000 pies, coordinada con APP"
+  ],
+  "correcta": 0
+ },
+ {
+  "n": 7,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Si un tránsito llega con 45 grados o más de diferencia con el eje de la pista en uso, APP no puede bajarlo de qué altitud sin aprobación de la Torre:",
+  "opciones": [
+   "2,000 pies",
+   "3,000 pies",
+   "4,000 pies",
+   "5,000 pies"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 8,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Sin otra coordinación, ¿a qué distancia mínima del umbral se transfiere una llegada a la Torre?",
+  "opciones": [
+   "3 NM",
+   "5 NM",
+   "6 NM",
+   "10 NM"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 9,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "En una ida al aire de un IFR, ¿qué instrucción da la Torre, salvo otra coordinación?",
+  "opciones": [
+   "Rumbo de pista, 3,000 pies y pasarlo a APP",
+   "Rumbo de pista, 2,000 pies y mantener en frecuencia de Torre",
+   "Seguir siempre la frustrada publicada y quedarse con la Torre",
+   "Rumbo de pista, 3,000 pies hasta 10 NM y pasarlo al ACC"
+  ],
+  "correcta": 0
+ },
+ {
+  "n": 10,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Después de una ida al aire, la Torre debe:",
+  "opciones": [
+   "No informar a nadie",
+   "Comunicar la situación a APP lo antes posible",
+   "Avisar solo al supervisor del ACC",
+   "Esperar a que el piloto reporte"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 11,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Con qué techo y visibilidad suspende la Torre las operaciones VFR?",
+  "opciones": [
+   "Techo 1,000 pies y visibilidad 5 km",
+   "Techo 1,500 pies y visibilidad 5 km",
+   "Techo 1,500 pies y visibilidad 8 km",
+   "Techo 1,000 pies y visibilidad 3 km"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 12,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Al suspender los VFR por meteorología, la Torre avisa verbalmente a:",
+  "opciones": [
+   "Solo al piloto",
+   "APP y el FIC",
+   "Solo al ACC",
+   "La plataforma"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 13,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Para un giro de 360 grados de un IFR en el circuito, la Torre debe:",
+  "opciones": [
+   "Darlo sin coordinar",
+   "Coordinar la aprobación con APP",
+   "Pedir aprobación al ACC",
+   "Informar después de hecho"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 14,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Para un giro de 360 grados de un VFR en el circuito, la Torre informa a APP cuando:",
+  "opciones": [
+   "Siempre",
+   "Nunca",
+   "Hay un IFR de llegada a 10 minutos o menos",
+   "Hay un IFR de llegada a 20 minutos o menos"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 15,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Quién decide el cambio de pista?",
+  "opciones": [
+   "APP Las Américas",
+   "El supervisor del ACC",
+   "El controlador de aeródromo",
+   "El piloto"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 16,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Al cambiar de pista, la Torre avisa a:",
+  "opciones": [
+   "Solo a APP",
+   "APP y el INPUT del ACC",
+   "Solo al FIC",
+   "A nadie, basta con el ATIS"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 17,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cuál es la frase de cambio de pista?",
+  "opciones": [
+   "\"Pista en uso cambiada\"",
+   "\"Cambio de pista en Las Américas. Ahora pista en uso (designador)\"",
+   "\"Nueva pista activa (designador)\"",
+   "\"Atención, cambio de configuración\""
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 18,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cómo aprueba la Torre una pista contraria para una llegada?",
+  "opciones": [
+   "\"Pista contraria autorizada\"",
+   "\"Pista (designador) contraria aprobada para el (distintivo)\"",
+   "\"Aprobado aterrizaje opuesto\"",
+   "\"Procedan pista contraria\""
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 19,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Sobre la pista contraria, ¿qué es correcto?",
+  "opciones": [
+   "La pista contraria tiene prioridad",
+   "La pista en uso siempre tiene prioridad",
+   "Solo se aprueba de noche",
+   "La aprueba el ACC"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 20,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Para una salida por pista contraria, ¿cuándo avisa la Torre a APP?",
+  "opciones": [
+   "Después del despegue",
+   "Temprano (retroceso, encendido o rodaje), mientras aún se pueda rodar a la pista en uso",
+   "Al autorizar el despegue",
+   "No hace falta avisar"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 21,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Antes de autorizar el despegue de un IFR, la Torre debe en TOPSKY:",
+  "opciones": [
+   "Poner el status TAKE-OFF",
+   "Activar (estimar) el vuelo",
+   "Borrar la etiqueta",
+   "Poner RQ en el Texto Operativo"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 22,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "En una salida normal, ¿se coordina de palabra \"listo, despegando, en el aire\" con APP?",
+  "opciones": [
+   "Sí, siempre",
+   "No, se usa el status TAKE-OFF en TOPSKY, salvo pista contraria",
+   "Solo de noche",
+   "Solo para VFR"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 23,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Con dos o más salidas listas, la Torre informa el orden a APP con:",
+  "opciones": [
+   "ARRIVAL SEQUENCE",
+   "DEPARTURE SEQUENCE",
+   "SEND MSG",
+   "GENERAL INFO"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 24,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cuándo se transfiere un IFR de salida a APP?",
+  "opciones": [
+   "A 10 NM",
+   "Inmediatamente después del despegue",
+   "Al alcanzar 3,000 pies",
+   "Al salir de la CTR"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 25,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cuándo se transfiere un VFR de salida?",
+  "opciones": [
+   "Inmediatamente después del despegue",
+   "Antes de abandonar la CTR",
+   "A 2,000 pies",
+   "No se transfiere"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 26,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Para salidas hacia la TMA de Punta Cana, la Torre usa en TOPSKY:",
+  "opciones": [
+   "ESTIMATE",
+   "SEND MSG a APP Punta Cana",
+   "RQ en ETB",
+   "DEPARTURE SEQUENCE"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 27,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Para una salida vía BETIR hacia San Juan Oceánico, la Torre pone en TOPSKY:",
+  "opciones": [
+   "\"RQ\" en el Texto Operativo y la hora estimada en el aire en ETB",
+   "\"X 8N\" en el Texto Operativo",
+   "Solo el status TAKE-OFF",
+   "El XFL en la casilla CFL"
+  ],
+  "correcta": 0
+ },
+ {
+  "n": 28,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "En una salida vía BETIR, ¿quién coordina con San Juan (TJZS) y borra el \"RQ\"?",
+  "opciones": [
+   "La Torre",
+   "APP Las Américas",
+   "El piloto",
+   "El FIC"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 29,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Con qué nivel autoriza la Torre una salida vía BETIR?",
+  "opciones": [
+   "150",
+   "El RFL",
+   "El XFL",
+   "3,000 pies"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 30,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "La Torre ingresa en TOPSKY el plan de vuelo de sobrevuelos desconocidos y de lo que opere en la CTR a:",
+  "opciones": [
+   "2,000 pies o menos",
+   "3,000 pies o menos",
+   "4,000 pies o menos",
+   "5,000 pies o menos"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 31,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Un tránsito cruza 8 NM al norte. ¿Cómo se escribe en el Texto Operativo?",
+  "opciones": [
+   "\"N 8X\"",
+   "\"X 8N\"",
+   "\"8N CRUCE\"",
+   "\"CR 8N\""
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 32,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cuándo NO hace falta anotar el cruce en el Texto Operativo?",
+  "opciones": [
+   "Cuando cruza a menos de 5 NM",
+   "Cuando cruza vertical a la torre o a una cabecera",
+   "Cuando es VFR",
+   "Nunca hace falta"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 33,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿A partir de qué viento en superficie debe la Torre informar a APP?",
+  "opciones": [
+   "Mayor de 10 kt",
+   "Mayor de 15 kt",
+   "Mayor de 20 kt",
+   "Mayor de 25 kt"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 34,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Llegadas VFR no coordinadas: la Torre coordina con APP si hay un IFR de llegada estimado a:",
+  "opciones": [
+   "5 minutos o menos",
+   "10 minutos o menos",
+   "15 minutos o menos",
+   "20 minutos o menos"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 35,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Sin TOPSKY, APP debe avisar el estimado de una llegada con una anticipación mínima de:",
+  "opciones": [
+   "5 minutos",
+   "10 minutos",
+   "15 minutos",
+   "20 minutos"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 36,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Sin TOPSKY, APP actualiza el estimado si difiere más de:",
+  "opciones": [
+   "1 minuto",
+   "2 minutos",
+   "3 minutos",
+   "5 minutos"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 37,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Sin TOPSKY, la Torre pide actualización del estimado si pasaron:",
+  "opciones": [
+   "3 minutos",
+   "5 minutos",
+   "10 minutos",
+   "15 minutos"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 38,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Sin TOPSKY, en una salida IFR la Torre debe:",
+  "opciones": [
+   "Autorizar el despegue sin coordinar",
+   "Pedir autorización ATC antes del despegue y avisar \"en el aire\"",
+   "Transferirlo al ACC",
+   "Usar DEPARTURE SEQUENCE"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 39,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "En una coordinación, ¿quién colaciona?",
+  "opciones": [
+   "La dependencia que transfiere",
+   "La dependencia aceptante",
+   "El supervisor",
+   "Nadie"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 40,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Si APP Las Américas no está operando, ¿quién asume el servicio?",
+  "opciones": [
+   "La Torre Las Américas",
+   "El ACC Santo Domingo",
+   "APP Punta Cana",
+   "Torre San Isidro"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 41,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Al iniciar APP sus operaciones, ¿qué le informa la Torre?",
+  "opciones": [
+   "Solo el QNH",
+   "Pista en uso, condiciones del aeródromo y tránsitos activados",
+   "Solo los tránsitos VFR",
+   "Nada, APP lo ve en TOPSKY"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 42,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Qué fijo debe tener la ruta de una llegada para que salga la faja en la Torre?",
+  "opciones": [
+   "BETIR",
+   "CDO",
+   "MDJB",
+   "SDO"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 43,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Dónde se transfiere una llegada IFR en aproximación por instrumentos?",
+  "opciones": [
+   "Solo en tierra",
+   "En cualquier punto de la aproximación por instrumentos",
+   "Solo a 10 NM",
+   "Solo sobre el FAF"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 44,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cuándo borra APP la etiqueta radar de una llegada?",
+  "opciones": [
+   "Al transferirla",
+   "A 6 NM",
+   "Después del aterrizaje",
+   "Al entrar a la CTR"
+  ],
+  "correcta": 2
+ },
+ {
+  "n": 45,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cómo informa APP a la Torre el tipo de aproximación y el número de secuencia?",
+  "opciones": [
+   "Con DEPARTURE SEQUENCE",
+   "Con ARRIVAL SEQUENCE u OPERATIONAL TEXT",
+   "Con SEND MSG",
+   "Solo de palabra"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 46,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Si la Torre opera una aeronave a la vez por meteorología:",
+  "opciones": [
+   "No avisa a nadie",
+   "Avisa y APP aumenta la separación",
+   "Cierra el aeropuerto",
+   "Pasa todo al ACC"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 47,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Sin visual de la final o del ascenso inicial, la Torre usa:",
+  "opciones": [
+   "El ATIS",
+   "El BRITE de TOPSKY",
+   "Binoculares",
+   "El reporte del piloto solamente"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 48,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "Si fallan el VCCS y la ATN, ¿qué se usa para coordinar?",
+  "opciones": [
+   "Mensajería TOPSKY",
+   "Líneas comerciales",
+   "Frecuencia de emergencia",
+   "Correo electrónico"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 49,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿Cuáles son los medios primarios de comunicación entre APP y TWR?",
+  "opciones": [
+   "Solo teléfono comercial",
+   "Mensajería TOPSKY, VCCS, Frame Relay e IP (ATN)",
+   "Radio VHF y celular",
+   "Fax y teléfono"
+  ],
+  "correcta": 1
+ },
+ {
+  "n": 50,
+  "origen": "Carta",
+  "materia": "Carta de Acuerdo APP Las Américas",
+  "pregunta": "¿De qué manual es suplemento esta Carta de Acuerdo?",
+  "opciones": [
+   "Doc 4444",
+   "IDAC/ATS-8000",
+   "Anexo 11",
+   "RAD 25"
+  ],
+  "correcta": 1
+ }
+]

@@ -1,6 +1,8 @@
 // Banco de preguntas de la Guía de estudio del IDAC (Controlador de Tránsito
 // Aéreo – Aeródromo). Las preguntas y sus respuestas correctas vienen tal cual
-// de la guía; están en assets/estudio/guia_idac.json.
+// de la guía; están en assets/estudio/guia_idac.json. Aparte va el examen de la
+// Carta de Acuerdo APP Las Américas / TWR Las Américas (vigente desde el 1 de
+// octubre de 2018), en assets/estudio/carta_app_americas.json.
 
 import 'dart:convert';
 import 'dart:math';
@@ -8,6 +10,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 
 const rutaGuiaIdac = 'assets/estudio/guia_idac.json';
+const rutaCartaApp = 'assets/estudio/carta_app_americas.json';
 
 /// Texto del reglamento que respalda la respuesta, copiado tal cual: la
 /// definición del RAD 1 (Enmienda 6) o el párrafo del RAD 11 (Enmienda 10).
@@ -26,7 +29,8 @@ class CitaReglamento {
 }
 
 class PreguntaGuia {
-  final int n; // número en la guía
+  final int n; // número en la guía o en la carta
+  final String origen; // de dónde sale: «Guía» o «Carta»
   final String materia;
   final String pregunta;
   final List<String> opciones;
@@ -36,6 +40,7 @@ class PreguntaGuia {
 
   const PreguntaGuia({
     required this.n,
+    this.origen = 'Guía',
     required this.materia,
     required this.pregunta,
     required this.opciones,
@@ -46,6 +51,7 @@ class PreguntaGuia {
 
   factory PreguntaGuia.deJson(Map<String, dynamic> j) => PreguntaGuia(
         n: j['n'] as int,
+        origen: j['origen'] as String? ?? 'Guía',
         materia: j['materia'] as String,
         pregunta: j['pregunta'] as String,
         opciones: [for (final o in j['opciones'] as List) o as String],
@@ -53,19 +59,32 @@ class PreguntaGuia {
         nota: j['nota'] as String?,
         citas: [for (final c in (j['citas'] as List?) ?? const []) CitaReglamento.deJson(c as Map<String, dynamic>)],
       );
+
+  /// La misma pregunta con las opciones en otro orden, para que la letra de la
+  /// correcta no se repita (en la carta casi siempre es la B).
+  PreguntaGuia mezclada([Random? azar]) {
+    final orden = [for (var i = 0; i < opciones.length; i++) i]..shuffle(azar ?? Random());
+    return PreguntaGuia(
+      n: n,
+      origen: origen,
+      materia: materia,
+      pregunta: pregunta,
+      opciones: [for (final i in orden) opciones[i]],
+      correcta: orden.indexOf(correcta),
+      nota: nota,
+      citas: citas,
+    );
+  }
 }
 
 List<PreguntaGuia> leerGuia(String json) =>
     [for (final j in jsonDecode(json) as List) PreguntaGuia.deJson(j as Map<String, dynamic>)];
 
-List<PreguntaGuia>? _cache;
+final Map<String, List<PreguntaGuia>> _cache = {};
 
-/// Carga (una vez) el banco completo de la guía.
-Future<List<PreguntaGuia>> cargarGuia({AssetBundle? bundle}) async {
-  if (_cache != null) return _cache!;
-  final texto = await (bundle ?? rootBundle).loadString(rutaGuiaIdac);
-  return _cache = leerGuia(texto);
-}
+/// Carga (una vez) un banco completo: el de la guía o el de la carta.
+Future<List<PreguntaGuia>> cargarGuia({String ruta = rutaGuiaIdac, AssetBundle? bundle}) async =>
+    _cache[ruta] ??= leerGuia(await (bundle ?? rootBundle).loadString(ruta));
 
 /// Materias del banco, en el orden en que aparecen.
 List<String> materiasDe(List<PreguntaGuia> banco) => [
