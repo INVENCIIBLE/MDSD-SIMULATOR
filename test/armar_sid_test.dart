@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mdsd_simulator/juego/torre/armar_sid.dart';
@@ -80,6 +82,8 @@ void main() {
         await t.pump();
       }
 
+      await t.tap(find.text('Rutas'));
+      await t.pump();
       await tocar('armarElegir_OVUNA5L');
       await volar(['KNAPS', 'SD216', 'IPSIX']);
       expect(find.textContaining('✗ Incorrecto'), findsOneWidget);
@@ -106,6 +110,8 @@ void main() {
       await t.pump();
     }
 
+    await t.tap(find.text('Rutas'));
+    await t.pump();
     // Busca en el mapa un lugar que marque un punto.
     final mapa = t.getRect(find.byKey(const Key('armarMapa')));
     Offset? lugar;
@@ -135,4 +141,59 @@ void main() {
     await tocar('armarMemoria');
     expect(find.text('0 / 6'), findsOneWidget);
   });
+
+  test('ronda de puntos: el que falla vuelve al final y todos salen a la primera', () {
+    final q = RondaPuntos(Random(2));
+    final primero = q.actual;
+    q.responder(puntosSid36.firstWhere((n) => n != primero));
+    expect(q.resuelto, isFalse);
+    q.siguiente(); // sin resolver no avanza
+    expect(q.actual, primero);
+    q.responder(primero);
+    q.siguiente();
+    expect(q.sabidos, isEmpty);
+    q.ver();
+    q.siguiente();
+    expect(q.sabidos, isEmpty);
+    var n = 0;
+    while (!q.terminada) {
+      q.responder(q.actual);
+      q.siguiente();
+      n++;
+    }
+    expect(n, puntosSid36.length);
+    expect(q.sabidos, puntosSid36.toSet());
+  });
+
+  for (final tam in [const Size(1280, 900), const Size(390, 844)]) {
+    testWidgets('puntos (${tam.width.round()} px): empieza ahí, falla, acierta y pasa a las rutas', (t) async {
+      t.view.physicalSize = tam;
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(semilla: 1)));
+      expect(find.text('0 / 13'), findsOneWidget);
+      RondaPuntos ronda() => (t.state(find.byType(ArmarSidScreen)) as dynamic).ronda as RondaPuntos;
+      Future<void> tocar(String k) async {
+        await t.scrollUntilVisible(find.byKey(Key(k)), 150, scrollable: find.byType(Scrollable).first);
+        await t.ensureVisible(find.byKey(Key(k)));
+        await t.pump();
+        await t.tap(find.byKey(Key(k)));
+        await t.pump();
+      }
+
+      await tocar('armarMemoria');
+      final malo = puntosSid36.firstWhere((n) => n != ronda().actual);
+      await tocar('punto_$malo');
+      expect(find.textContaining('No es $malo'), findsOneWidget);
+      while (!ronda().terminada) {
+        await tocar('punto_${ronda().actual}');
+        expect(find.textContaining('✓ Correcto'), findsOneWidget);
+        await tocar('puntosSiguiente');
+      }
+      expect(find.text('13 / 13'), findsOneWidget);
+      await tocar('puntosARutas');
+      expect(find.byKey(const Key('armarComprobar'), skipOffstage: false), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 }

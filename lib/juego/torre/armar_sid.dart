@@ -1,5 +1,7 @@
-// Ejercicio «Arme la salida»: el estudiante arma, punto por punto, la SID de
-// la pista 36 que trae el plan de vuelo, y el avión la vuela.
+// Ejercicio «Arme la salida», en dos pasos: primero los puntos de la carta
+// (se señala uno y se dice su nombre) y después las rutas: el estudiante arma,
+// punto por punto, la SID de la pista 36 que trae el plan de vuelo, y el avión
+// la vuela.
 //
 // Fuente: AIP República Dominicana, MDSD AD 2-27-4 a 2-27-7 (AIRAC 9-26). Los
 // puntos y las restricciones están en salidas_sid.dart.
@@ -28,6 +30,54 @@ const List<List<double>> costaSid = [
   [18.430, 69.383], [18.432, 69.344], [18.440, 69.329], [18.423, 69.305], [18.419, 69.255], [18.420, 69.198],
   [18.408, 69.138],
 ];
+
+/// Las SID de la 36 que pasan por un punto, según la tabla.
+List<Sid> sidsPor(String punto) => [for (final s in sids36) if (s.puntos.any((p) => p.nombre == punto)) s];
+
+/// Ronda para aprenderse los puntos. El que no sale a la primera vuelve al
+/// final de la fila; termina cuando todos salieron a la primera.
+class RondaPuntos {
+  final List<String> _fila;
+  final Set<String> sabidos = {};
+
+  /// Último nombre equivocado para el punto actual.
+  String? fallado;
+
+  /// Ya se sabe cuál es: acertó o pidió verlo ([visto]).
+  bool resuelto = false, visto = false;
+  bool _aLaPrimera = true;
+
+  RondaPuntos([Random? azar]) : _fila = [...puntosSid36]..shuffle(azar ?? Random());
+
+  bool get terminada => _fila.isEmpty;
+  String get actual => _fila.first;
+
+  void responder(String nombre) {
+    if (terminada || resuelto) return;
+    if (nombre == actual) {
+      resuelto = true;
+      fallado = null;
+    } else {
+      fallado = nombre;
+      _aLaPrimera = false;
+    }
+  }
+
+  void ver() {
+    if (terminada || resuelto) return;
+    resuelto = visto = true;
+    _aLaPrimera = false;
+    fallado = null;
+  }
+
+  void siguiente() {
+    if (terminada || !resuelto) return;
+    final n = _fila.removeAt(0);
+    _aLaPrimera ? sabidos.add(n) : _fila.add(n);
+    resuelto = visto = false;
+    _aLaPrimera = true;
+  }
+}
 
 /// Plan de vuelo del ejercicio.
 class PlanSid {

@@ -1,6 +1,7 @@
 // Ejercicio «Arme la salida» (ver lib/juego/torre/armar_sid.dart): mapa con la
-// pista 36 a la izquierda y el plan de vuelo a la derecha. Se marcan los puntos
-// en orden y, al comprobar, el avión vuela lo marcado.
+// pista 36 a la izquierda y el panel a la derecha. Empieza por los puntos: se
+// señala uno y se elige su nombre. En las rutas sale un plan de vuelo, se marcan
+// sus puntos en orden y, al comprobar, el avión vuela lo marcado.
 //
 // El mapa va con el norte arriba, como la carta que se está aprendiendo.
 
@@ -17,6 +18,10 @@ class ArmarSidScreen extends StatefulWidget {
 
 class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProviderStateMixin {
   late final Random azar = Random(widget.semilla);
+
+  /// false: aprenderse los puntos (así empieza). true: aprenderse las rutas.
+  bool rutas = false;
+  late RondaPuntos ronda = RondaPuntos(azar);
   late PlanSid plan;
   final List<PlanSid> porSalir = []; // las que faltan antes de repetir
   final Set<String> _viendo = {}, _deMemoria = {};
@@ -114,12 +119,12 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
       appBar: AppBar(
         backgroundColor: _tarjeta,
         foregroundColor: Colors.white,
-        title: const Text('Arme la salida · pista 36'),
+        title: Text(rutas ? 'Arme la salida · pista 36' : 'Puntos de la carta · pista 36'),
         actions: [
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 16),
-              child: Text('${logradas.length} / ${planesSid.length}', key: const Key('armarProgreso'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+              child: Text(rutas ? '${logradas.length} / ${planesSid.length}' : '${ronda.sabidos.length} / ${puntosSid36.length}', key: const Key('armarProgreso'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
             ),
           ),
         ],
@@ -152,7 +157,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           final vista = _VistaSid36(c.biggest);
           return GestureDetector(
             key: const Key('armarMapa'),
-            onTapUp: memoria
+            onTapUp: memoria || !rutas
                 ? null
                 : (d) {
                     final n = vista.cercano(d.localPosition);
@@ -162,17 +167,27 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
               animation: anim,
               builder: (_, _) => CustomPaint(
                 size: Size.infinite,
-                painter: _PintorArmar(
-                  vista: vista,
-                  sid: sid,
-                  marcada: [...marcada],
-                  revision: revision,
-                  vuelo: vuelo,
-                  t: anim.value,
-                  nombres: !memoria || listo,
-                  pistas: !memoria || revision != null,
-                  verCarta: verCarta,
-                ),
+                painter: !rutas
+                    ? _PintorArmar(
+                        vista: vista,
+                        sid: sid,
+                        nombres: !memoria || ronda.terminada,
+                        foco: ronda.terminada ? null : ronda.actual,
+                        resuelto: ronda.resuelto,
+                        fallado: ronda.fallado,
+                        sabidos: {...ronda.sabidos},
+                      )
+                    : _PintorArmar(
+                        vista: vista,
+                        sid: sid,
+                        marcada: [...marcada],
+                        revision: revision,
+                        vuelo: vuelo,
+                        t: anim.value,
+                        nombres: !memoria || listo,
+                        pistas: !memoria || revision != null,
+                        verCarta: verCarta,
+                      ),
               ),
             ),
           );
@@ -192,7 +207,89 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         ]),
       );
 
-  Widget _panel() {
+  Widget _panel() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SegmentedButton<bool>(
+          key: const Key('armarModo'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('Puntos'), icon: Icon(Icons.place_outlined)),
+            ButtonSegment(value: true, label: Text('Rutas'), icon: Icon(Icons.route)),
+          ],
+          selected: {rutas},
+          onSelectionChanged: volando ? null : (v) => setState(() => rutas = v.first),
+        ),
+        // Cambiar este modo empieza de nuevo: así no se responde viendo y se cuenta de memoria.
+        SwitchListTile(
+          key: const Key('armarMemoria'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('De memoria', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+          subtitle: const Text('Oculta los nombres del mapa y empieza de nuevo', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          value: memoria,
+          onChanged: volando
+              ? null
+              : (v) => setState(() {
+                    _limpiar();
+                    ronda = RondaPuntos(azar);
+                    memoria = v;
+                  }),
+        ),
+        const SizedBox(height: 8),
+        if (rutas) _panelRutas() else _panelPuntos(),
+      ]);
+
+  Widget _aviso(Key key, String texto, Color col) => Container(
+        key: key,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: col.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10), border: Border.all(color: col)),
+        child: Text(texto, style: TextStyle(color: col, fontSize: 14, height: 1.35)),
+      );
+
+  Widget _panelPuntos() {
+    final q = ronda;
+    if (q.terminada) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _aviso(const Key('puntosFin'), memoria ? '✓ Se sabe los ${puntosSid36.length} puntos de memoria.' : '✓ Completó los ${puntosSid36.length} puntos viendo los nombres. Ahora encienda «De memoria».', _bien),
+        const SizedBox(height: 12),
+        if (memoria) ...[
+          FilledButton.icon(key: const Key('puntosARutas'), onPressed: () => setState(() => rutas = true), icon: const Icon(Icons.route), label: const Text('Pasar a las rutas')),
+          const SizedBox(height: 8),
+        ],
+        OutlinedButton.icon(key: const Key('puntosOtraRonda'), onPressed: () => setState(() => ronda = RondaPuntos(azar)), icon: const Icon(Icons.replay, size: 18), label: const Text('Otra ronda')),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('¿Cómo se llama el punto señalado?', style: TextStyle(color: _acento, fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final n in puntosSid36)
+          ActionChip(
+            key: Key('punto_$n'),
+            label: Text(n),
+            onPressed: q.resuelto || n == q.fallado ? null : () => setState(() => q.responder(n)),
+          ),
+      ]),
+      const SizedBox(height: 16),
+      if (q.resuelto) ...[
+        _aviso(
+          const Key('puntosResultado'),
+          '${q.visto ? 'Es' : '✓ Correcto: es'} ${q.actual}. En la tabla de la carta lo llevan: ${sidsPor(q.actual).map((s) => s.escrito).join(', ')}.',
+          q.visto ? _acento : _bien,
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(key: const Key('puntosSiguiente'), onPressed: () => setState(q.siguiente), icon: const Icon(Icons.arrow_forward), label: const Text('Siguiente')),
+      ] else ...[
+        if (q.fallado != null) ...[
+          _aviso(const Key('puntosResultado'), '✗ No es ${q.fallado}: ese es el que está en rojo. Pruebe otra vez.', _mal),
+          const SizedBox(height: 12),
+        ],
+        OutlinedButton(key: const Key('puntosVer'), onPressed: () => setState(q.ver), child: const Text('Ver cuál es')),
+        const SizedBox(height: 8),
+        const Text('El que no salga a la primera vuelve a salir al final.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+      ],
+    ]);
+  }
+
+  Widget _panelRutas() {
     final r = revision;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Container(
@@ -209,22 +306,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           _dato('Ruta', plan.ruta),
         ]),
       ),
-      const SizedBox(height: 8),
-      // Cambiar de modo empieza de nuevo: así no se arma viendo y se comprueba de memoria.
-      SwitchListTile(
-        key: const Key('armarMemoria'),
-        contentPadding: EdgeInsets.zero,
-        title: const Text('De memoria', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-        subtitle: const Text('Oculta los nombres del mapa. Al cambiarlo, la ruta empieza de nuevo.', style: TextStyle(color: Colors.white54, fontSize: 12)),
-        value: memoria,
-        onChanged: volando
-            ? null
-            : (v) => setState(() {
-                  _limpiar();
-                  memoria = v;
-                }),
-      ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 16),
       _titulo('Su ruta'),
       _ruta(),
       const SizedBox(height: 16),
@@ -296,12 +378,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   List<Widget> _resultado(RevisionRuta r) {
     final col = r.correcta ? _bien : _mal;
     return [
-      Container(
-        key: const Key('armarResultado'),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: col.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10), border: Border.all(color: col)),
-        child: Text('${r.correcta ? '✓ Correcto' : '✗ Incorrecto'}. ${r.mensaje}', style: TextStyle(color: col, fontSize: 14, height: 1.35)),
-      ),
+      _aviso(const Key('armarResultado'), '${r.correcta ? '✓ Correcto' : '✗ Incorrecto'}. ${r.mensaje}', col),
       if (r.correcta || verCarta) ...[
         const SizedBox(height: 12),
         _titulo('${sid.escrito} en la carta'),
@@ -367,16 +444,25 @@ class _PintorArmar extends CustomPainter {
 
   /// Enseñar en el mapa lo que se va marcando.
   final bool pistas;
+
+  /// Modo puntos: el que se pregunta, el que se eligió mal y los que ya salieron.
+  final String? foco, fallado;
+  final bool resuelto;
+  final Set<String> sabidos;
   _PintorArmar({
     required this.vista,
     required this.sid,
-    required this.marcada,
-    required this.revision,
-    required this.vuelo,
-    required this.t,
+    this.marcada = const [],
+    this.revision,
+    this.foco,
+    this.fallado,
+    this.resuelto = false,
+    this.sabidos = const {},
+    this.vuelo = const [],
+    this.t = 0,
     required this.nombres,
-    required this.pistas,
-    required this.verCarta,
+    this.pistas = true,
+    this.verCarta = false,
   });
 
   void _linea(Canvas c, List<Offset> l, Color col, double ancho) {
@@ -435,8 +521,13 @@ class _PintorArmar extends CustomPainter {
     for (final n in puntosSid36) {
       final o = vista.punto(n);
       final i = pistas ? marcada.indexOf(n) : -1;
-      final mal = r != null && t >= 1 && !r.correcta && r.fallo != FalloRuta.corta && i == r.bien;
-      final col = mal ? _mal : (i >= 0 ? _acento : const Color(0xFF90CAF9));
+      final mal = n == fallado || r != null && t >= 1 && !r.correcta && r.fallo != FalloRuta.corta && i == r.bien;
+      final enFoco = n == foco;
+      final col = mal
+          ? _mal
+          : enFoco
+              ? (resuelto ? _bien : _acento)
+              : (i >= 0 ? _acento : (sabidos.contains(n) ? _bien : const Color(0xFF90CAF9)));
       final e = Path();
       for (var k = 0; k < 8; k++) {
         final rad = k.isEven ? 8.0 : 3.0;
@@ -444,10 +535,14 @@ class _PintorArmar extends CustomPainter {
         k == 0 ? e.moveTo(q.dx, q.dy) : e.lineTo(q.dx, q.dy);
       }
       c.drawPath(e..close(), Paint()..color = col);
-      if (nombres || i >= 0) _nombre(c, n, o, col);
-      if (mal) {
+      if (nombres || i >= 0 || mal || (enFoco && resuelto)) {
+        _nombre(c, n, o, col);
+      } else if (enFoco) {
+        _texto(c, '?', o + const Offset(0, -26), color: col, tam: 20, peso: FontWeight.w900);
+      }
+      if (mal || enFoco) {
         c.drawCircle(o, 14, Paint()
-          ..color = _mal
+          ..color = col
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.5);
       }
@@ -500,7 +595,7 @@ class _PintorArmar extends CustomPainter {
       'OVUNA' || 'NUBIX' => o + Offset(-tp.width / 2, -12 - tp.height),
       'SD216' => o + Offset(-tp.width / 2, 11),
       'SD214' => o + Offset(-tp.width * 0.75, 10),
-      _ => o + Offset(13, -tp.height / 2),
+      _ => o + Offset(18, -tp.height / 2),
     });
   }
 
