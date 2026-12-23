@@ -66,6 +66,33 @@ void main() {
     expect(textos(m).last, contains('listos para retroceso y encendido'));
   });
 
+  test('«cleared to…» a medias es la autorización, no un retroceso, y lo dicho se suma', () {
+    final m = motor(pista: '18');
+    final a = m.crearSalida(aerolinea: jbu, puesto: 'P15', id: 'JBU119', conAtc: true)!;
+    m.crearSalida(aerolinea: cmp, puesto: 'P16', id: 'CMP242', conAtc: true);
+    m.tomarTransmisiones();
+    final atc = m.autorizacionAtc(a)!;
+    final inicio = 'jetblue 119 cleared to ${letrasOaci(atc.destino)}';
+    // El micrófono abierto no la corta en la pausa.
+    expect(m.pausaParaCortar('jetblue 119 cleared to'), isNull);
+    expect(m.pausaParaCortar(inicio), isNull);
+    m.ejecutar(inicio);
+    var t = textos(m);
+    expect(t.any((x) => x.contains('we have not received our ATC clearance')), isFalse, reason: t.join('\n'));
+    expect(t.any((x) => x.contains('confirm the clearance')), isTrue, reason: t.join('\n'));
+    // Sigue sin repetir el indicativo.
+    final resto = 'squawk ${atc.codigo} departure frequency 119.3';
+    expect(m.entiende(resto), isTrue);
+    m.ejecutar(resto);
+    t = textos(m);
+    expect(a.pideAtc, isFalse, reason: t.join('\n'));
+    expect(t.any((x) => x.contains('aceptada (3 de 6 bien)')), isTrue, reason: t.join('\n'));
+    expect(m.avion('CMP242')!.pideAtc, isTrue);
+    // El retroceso sin autorización se sigue negando.
+    m.ejecutar('copa 242 retroceso y encendido aprobado pista 18');
+    expect(textos(m).any((x) => x.contains('aún no tenemos la autorización ATC')), isTrue);
+  });
+
   test('sin autorización no hace el retroceso; con la 18 lleva SID 5J', () {
     final m = motor(pista: '18');
     final a = m.crearSalida(aerolinea: jbu, puesto: 'P15', id: 'JBU119', conAtc: true)!;

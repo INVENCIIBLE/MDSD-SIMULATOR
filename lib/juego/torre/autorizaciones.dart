@@ -561,6 +561,14 @@ class RevisionTurno {
   int get buenas => bien.length;
   int get total => bien.length + mal.length;
   bool get aceptada => buenas >= minimoAtcTurno;
+
+  /// Suma lo que ya se había dicho bien en transmisiones anteriores.
+  RevisionTurno conLoDicho(Set<Parte> antes, {bool enPiesAntes = false}) => RevisionTurno(
+        [for (final p in partesTurno) if (bien.contains(p) || (mal.contains(p) && antes.contains(p))) p],
+        [for (final p in mal) if (!antes.contains(p)) p],
+        motivos,
+        enPies: enPies || (enPiesAntes && mal.contains(Parte.nivel)),
+      );
 }
 
 /// Revisa la autorización dicha en el turno libre. El nivel vale si es el de

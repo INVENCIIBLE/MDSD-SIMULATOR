@@ -309,6 +309,9 @@ class Avion {
   bool fueraRampa = false; // al librar sigue hasta antes de la rampa y mantiene
   String? sigueA; // «siga tránsito…»: no arranca hasta que ese tránsito ruede
   bool pideAtc = false; // espera su autorización ATC (aún no pidió retroceso)
+  final Set<Parte> atcDicho = {}; // lo que ya se le dijo bien de su autorización ATC
+  bool atcEnPies = false; // el nivel dicho bien fue 15 000 pies
+  double tAtcIncompleta = -1000; // cuándo se le dio una autorización incompleta
   double tLlamaRetroceso = -1; // con la autorización dada: cuándo pide el retroceso
 
   // Ejercicio guiado por el instructor (ver guiado.dart)
@@ -1154,9 +1157,14 @@ class MotorTorre {
   bool _ordenAtc(Avion a, String texto) {
     final atc = autorizacionAtc(a);
     if (atc == null) return false;
-    final r = revisarAtcTurno(atc, texto);
+    // Lo dicho en varias transmisiones se suma: el micrófono puede cortar la
+    // autorización en una pausa.
+    final r = revisarAtcTurno(atc, texto).conLoDicho(a.atcDicho, enPiesAntes: a.atcEnPies);
     String lista(List<Parte> l) => l.map((p) => r.motivos[p] ?? nombreParte(p)).join(' ');
     if (!r.aceptada) {
+      a.atcDicho.addAll(r.bien);
+      a.atcEnPies = r.enPies;
+      a.tAtcIncompleta = tiempo;
       _colacion(a, 'Negativo, confirme la autorización', null, 'Negative, confirm the clearance');
       _alerta('Autorización ATC de ${_ind(a)} incompleta: ${r.buenas} de ${r.total} elementos bien (hacen falta $minimoAtcTurno). ${lista(r.mal)}');
       return true;
@@ -2626,6 +2634,15 @@ class MotorTorre {
   /// A quién va la orden. «Detrás del tránsito ruede a posición y mantenga»
   /// vale sin distintivo para el que acaba de notificar el tránsito a la vista.
   Avion? _destinatario(Orden o) {
+    // Sigue la autorización ATC que quedó a medias, sin repetir el indicativo:
+    // «squawk 2604, departure frequency 119.3» (esas cifras no son un vuelo).
+    if ((o.indicativo == null || o.soloNumero) && !o.tiene(Clave.autorizado) && pareceAutorizacionAtc(o.texto)) {
+      Avion? ultimo;
+      for (final b in aviones) {
+        if (!b.fuera && b.pideAtc && tiempo - b.tAtcIncompleta < 60 && (ultimo == null || b.tAtcIncompleta > ultimo.tAtcIncompleta)) ultimo = b;
+      }
+      if (ultimo != null) return ultimo;
+    }
     if (o.indicativo != null) return avion(o.indicativo!);
     if (o.tiene(Clave.detras) && o.tiene(Clave.alinear)) {
       for (final b in aviones) {
@@ -2649,6 +2666,14 @@ class MotorTorre {
     return a == null ? null : hablaIngles(a);
   }
 
+  /// ¿Le está dando a [a] su autorización ATC? A quien la espera, un
+  /// «autorizado a…» / «cleared to…» suelto (la frase aún va a medias) es la
+  /// autorización, no el retroceso.
+  bool _leDanAtc(Avion a, Orden o, String texto) {
+    if (!a.pideAtc || a.fase != Fase.enPuesto) return false;
+    return pareceAutorizacionAtc(texto) || (o.tiene(Clave.autorizado) && !o.tiene(Clave.retroceso) && !o.tiene(Clave.encendido));
+  }
+
   /// true si la frase trae un avión y una instrucción reconocibles (aunque
   /// luego no valga en la fase del avión). Si no, vale la pena pedir ayuda
   /// al intérprete.
@@ -2658,7 +2683,7 @@ class MotorTorre {
     final nv = vfrNombrado(texto, vfr.where((v) => !v.fuera));
     if (nv != null && (nv.$2 <= 2 || o.indicativo == null)) return _vfrEntiende(nv.$1, texto);
     final a = _destinatario(o);
-    if (a != null && a.pideAtc && pareceAutorizacionAtc(texto)) return true;
+    if (a != null && _leDanAtc(a, o, texto)) return true;
     return a != null && deducir(a, o) != Accion.ninguna;
   }
 
@@ -2669,7 +2694,7 @@ class MotorTorre {
     final o = interpretar(texto, activos);
     final a = _destinatario(o);
     if (a == null) return null;
-    if (a.pideAtc && pareceAutorizacionAtc(texto)) return null; // larga: se ejecuta al soltar
+    if (_leDanAtc(a, o, texto)) return null; // larga: se ejecuta al soltar
     final acc = deducir(a, o);
     if (acc == Accion.ninguna || _noVale(acc, a) != null) return null;
     if (acc == Accion.rodar) {
@@ -2762,7 +2787,7 @@ class MotorTorre {
   /// Cumple la orden [o] ya dirigida al avión [a].
   bool _cumplir(Avion a, Orden o, String texto, String? idioma) {
     if (texto.isNotEmpty && _informacionVfr(a, texto, idioma)) return true;
-    if (a.pideAtc && a.fase == Fase.enPuesto && pareceAutorizacionAtc(texto)) {
+    if (_leDanAtc(a, o, texto)) {
       if (_idiomaEquivocado(a, idioma)) return true;
       return _ordenAtc(a, texto);
     }
