@@ -396,4 +396,32 @@ void main() {
       });
     }
   });
+
+  testWidgets('cambiar de pista guarda la cuenta de cada una', (t) async {
+    t.view.physicalSize = const Size(1280, 1100);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(semilla: 1)));
+    RondaPuntos ronda() => (t.state(find.byType(ArmarSidScreen)) as dynamic).ronda as RondaPuntos;
+    Future<void> tocar(Finder f) async {
+      await t.ensureVisible(f);
+      await t.tap(f);
+      await t.pump();
+    }
+
+    await tocar(find.byKey(Key('punto_${ronda().actual}')));
+    await tocar(find.byKey(const Key('puntosSiguiente')));
+    expect(find.text('1 / 13'), findsOneWidget);
+    await tocar(find.text('Pista 18'));
+    expect(find.text('Puntos de la carta · pista 18'), findsOneWidget);
+    expect(find.text('0 / 12'), findsOneWidget);
+    await tocar(find.text('Rutas'));
+    expect(((t.state(find.byType(ArmarSidScreen)) as dynamic).plan as PlanSid).salida.pista, '18');
+    expect(find.byKey(const Key('armarElegir_BRURY5J')), findsOneWidget);
+    await tocar(find.text('Pista 36').first);
+    expect(find.byKey(const Key('armarElegir_IPSIX5L')), findsOneWidget);
+    await tocar(find.text('Puntos'));
+    expect(find.text('1 / 13'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

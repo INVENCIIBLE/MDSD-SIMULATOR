@@ -12,9 +12,11 @@ import 'package:flutter/services.dart';
 import '../../juego/torre/armar_sid.dart';
 import '../../juego/torre/ejercicios_salidas.dart';
 import '../../juego/torre/motor_torre.dart' show P;
+import '../../juego/torre/prueba_sid.dart';
 import '../../juego/torre/salidas_sid.dart';
 
 part 'armar_sid_screen.dart';
+part 'prueba_sid_screen.dart';
 
 const _fondo = Color(0xFF0E1A1F);
 const _tarjeta = Color(0xFF15242A);

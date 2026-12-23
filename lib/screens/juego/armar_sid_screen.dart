@@ -1,5 +1,6 @@
-// Ejercicio «Arme la salida» (ver lib/juego/torre/armar_sid.dart): mapa con la
-// pista a la izquierda y el panel a la derecha. Empieza por los puntos: se
+// Ejercicio «Cartas de salida normalizada» (ver lib/juego/torre/armar_sid.dart):
+// mapa a la izquierda y panel a la derecha. Arriba se elige la pista, 36 o 18, y
+// se entra a la prueba definitiva (prueba_sid_screen.dart). Empieza por los puntos: se
 // señala uno y se elige su nombre. En las rutas sale un plan de vuelo, se marcan
 // sus puntos en orden y, al comprobar, el avión vuela lo marcado. En los virajes
 // sale un avión al azar y se dice hacia dónde vira.
@@ -11,12 +12,12 @@ part of 'ejercicios_salidas_screen.dart';
 enum _Modo { puntos, rutas, virajes }
 
 class ArmarSidScreen extends StatefulWidget {
-  /// Pista en uso: '36' (SID 5L) o '18' (SID 5J).
+  /// Pista con la que abre: '36' (SID 5L) o '18' (SID 5J).
   final String pista;
 
   /// Semilla para las pruebas (null = al azar).
   final int? semilla;
-  const ArmarSidScreen({super.key, required this.pista, this.semilla});
+  const ArmarSidScreen({super.key, this.pista = '36', this.semilla});
 
   @override
   State<ArmarSidScreen> createState() => _ArmarSidScreenState();
@@ -24,15 +25,15 @@ class ArmarSidScreen extends StatefulWidget {
 
 class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProviderStateMixin {
   late final Random azar = Random(widget.semilla);
-  String get pista => widget.pista;
-  late final List<PlanSid> planes = planesSid(pista);
-  late final List<String> puntos = puntosSid(pista);
-  late final SalidasSid mapa = mapaSid(pista);
+  late String pista = widget.pista;
+  List<PlanSid> get planes => planesSid(pista);
+  List<String> get puntos => puntosSid(pista);
 
   _Modo modo = _Modo.puntos;
 
-  // Puntos.
-  late RondaPuntos ronda = RondaPuntos(pista, azar);
+  // Puntos: una ronda por pista, para no perderla al cambiar.
+  final Map<String, RondaPuntos> _rondas = {};
+  RondaPuntos get ronda => _rondas[pista] ??= RondaPuntos(pista, azar);
 
   // Rutas.
   late PlanSid plan;
@@ -46,7 +47,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   late PlanSid avion;
   final List<GiroSalida> dichos = [];
   RevisionVirajes? revisionVirajes;
-  int aciertos = 0, hechos = 0;
+  final Map<String, int> _aciertos = {}, _hechos = {}; // por pista
   bool _contado = false; // solo cuenta el primer intento con cada avión
 
   List<P> vuelo = const [];
@@ -77,6 +78,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
 
   /// Salidas logradas en el modo actual (se cuentan aparte).
   Set<String> get logradas => memoria ? _deMemoria : _viendo;
+  int get _cuantas => planes.where((p) => logradas.contains(p.sid)).length;
   bool get volando => vuelo.isNotEmpty && !anim.isCompleted;
   bool get listo => vuelo.isNotEmpty && anim.isCompleted;
 
@@ -114,16 +116,16 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         plan = p;
       });
 
-  /// Marca un punto; tocar otra vez el último lo quita.
+  void _cambiarPista(String p) => setState(() {
+        pista = p;
+        porSalir.clear();
+        _porVirar.clear();
+        _siguienteAvion();
+        plan = _alAzar();
+      });
+
   void _marcar(String n) {
-    if (revision != null) return;
-    setState(() {
-      if (marcada.isNotEmpty && marcada.last == n) {
-        marcada.removeLast();
-      } else if (!marcada.contains(n)) {
-        marcada.add(n);
-      }
-    });
+    if (revision == null) setState(() => _alternar(marcada, n));
   }
 
   void _comprobar() {
@@ -157,8 +159,8 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         final v = revisionVirajes;
         if (v != null && !_contado) {
           _contado = true;
-          hechos++;
-          if (v.correcta) aciertos++;
+          _hechos[pista] = (_hechos[pista] ?? 0) + 1;
+          if (v.correcta) _aciertos[pista] = (_aciertos[pista] ?? 0) + 1;
         }
       });
 
@@ -181,8 +183,8 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
               child: Text(
                 switch (modo) {
                   _Modo.puntos => '${ronda.sabidos.length} / ${puntos.length}',
-                  _Modo.rutas => '${logradas.length} / ${planes.length}',
-                  _Modo.virajes => 'Aciertos: $aciertos de $hechos',
+                  _Modo.rutas => '$_cuantas / ${planes.length}',
+                  _Modo.virajes => 'Aciertos: ${_aciertos[pista] ?? 0} de ${_hechos[pista] ?? 0}',
                 },
                 key: const Key('armarProgreso'),
                 style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700),
@@ -247,49 +249,31 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
             sabidos: {...ronda.sabidos},
             trazas: true,
           ),
-        _Modo.rutas => _PintorArmar(
-            vista: vista,
-            sid: sid,
-            marcada: [...marcada],
-            fallado: listo && _tramoMalo ? marcada[revision!.bien] : null,
-            quiebre: !_tramoMalo ? null : (revision!.bien == 0 ? mapa.finPista : mapa.puntos[marcada[revision!.bien - 1]]!),
-            corta: revision?.fallo == FalloRuta.corta,
-            vuelo: vuelo,
-            t: anim.value,
-            nombres: !memoria || listo,
-            pistas: !memoria || revision != null,
-            verCarta: verCarta,
-          ),
-        _Modo.virajes => _PintorArmar(
-            vista: vista,
-            sid: avion.salida,
-            marcada: listo ? [for (final p in avion.salida.puntos) p.nombre] : const [],
-            fallado: listo ? revisionVirajes?.punto : null,
-            quiebre: mapa.puntos[revisionVirajes?.punto],
-            vuelo: vuelo,
-            t: anim.value,
-            nombres: !memoria || listo,
-            verCarta: verCarta,
-          ),
+        _Modo.rutas => _pintorRuta(vista, sid, marcada, revision,
+            vuelo: vuelo, t: anim.value, nombres: !memoria || listo, pistas: !memoria || revision != null, verCarta: verCarta),
+        _Modo.virajes => _pintorVirajes(vista, avion.salida, revisionVirajes, vuelo: vuelo, t: anim.value, nombres: !memoria || listo, verCarta: verCarta),
       };
 
-  /// La ruta marcada tiene un punto equivocado o de más.
-  bool get _tramoMalo => revision?.fallo == FalloRuta.punto || revision?.fallo == FalloRuta.sobra;
-
-  Widget _titulo(String t) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w700)),
-      );
-
-  Widget _dato(String nombre, String valor) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 92, child: Text(nombre, style: const TextStyle(color: Colors.white54, fontSize: 13))),
-          Expanded(child: Text(valor, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600))),
-        ]),
-      );
-
   Widget _panel() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        OutlinedButton.icon(
+          key: const Key('pruebaIniciar'),
+          onPressed: volando ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PruebaSidScreen(semilla: widget.semilla))),
+          style: OutlinedButton.styleFrom(foregroundColor: _acento, side: const BorderSide(color: _acento), padding: const EdgeInsets.symmetric(vertical: 14)),
+          icon: const Icon(Icons.school_outlined),
+          label: const Text('Iniciar prueba definitiva'),
+        ),
+        const SizedBox(height: 14),
+        SegmentedButton<String>(
+          key: const Key('armarPista'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: '36', label: Text('Pista 36')),
+            ButtonSegment(value: '18', label: Text('Pista 18')),
+          ],
+          selected: {pista},
+          onSelectionChanged: volando ? null : (v) => _cambiarPista(v.first),
+        ),
+        const SizedBox(height: 10),
         SegmentedButton<_Modo>(
           key: const Key('armarModo'),
           showSelectedIcon: false,
@@ -317,8 +301,9 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
               ? null
               : (v) => setState(() {
                     _siguienteAvion();
-                    aciertos = hechos = 0;
-                    ronda = RondaPuntos(pista, azar);
+                    _aciertos.clear();
+                    _hechos.clear();
+                    _rondas.clear();
                     memoria = v;
                   }),
         ),
@@ -330,13 +315,6 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         },
       ]);
 
-  Widget _aviso(Key key, String texto, Color col) => Container(
-        key: key,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: col.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10), border: Border.all(color: col)),
-        child: Text(texto, style: TextStyle(color: col, fontSize: 14, height: 1.35)),
-      );
-
   Widget _panelPuntos() {
     final q = ronda;
     if (q.terminada) {
@@ -347,7 +325,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           FilledButton.icon(key: const Key('puntosARutas'), onPressed: () => setState(() => modo = _Modo.rutas), icon: const Icon(Icons.route), label: const Text('Pasar a las rutas')),
           const SizedBox(height: 8),
         ],
-        OutlinedButton.icon(key: const Key('puntosOtraRonda'), onPressed: () => setState(() => ronda = RondaPuntos(pista, azar)), icon: const Icon(Icons.replay, size: 18), label: const Text('Otra ronda')),
+        OutlinedButton.icon(key: const Key('puntosOtraRonda'), onPressed: () => setState(() => _rondas.remove(pista)), icon: const Icon(Icons.replay, size: 18), label: const Text('Otra ronda')),
       ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -385,23 +363,10 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   Widget _panelRutas() {
     final r = revision;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(12)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _titulo('Plan de vuelo'),
-          Text(sid.escrito, key: const Key('armarSid'), style: const TextStyle(color: _acento, fontSize: 30, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 6),
-          _dato('Indicativo', plan.indicativo),
-          _dato('Tipo', plan.tipo),
-          _dato('Salida', 'MDSD, pista $pista'),
-          _dato('Destino', plan.destino),
-          _dato('Ruta', plan.ruta),
-        ]),
-      ),
+      _fichaPlan(plan, pista),
       const SizedBox(height: 16),
       _titulo('Su ruta'),
-      _ruta(),
+      _rutaMarcada(pista, marcada, listo ? revision : null),
       const SizedBox(height: 16),
       if (r == null) ..._armado() else if (volando) const Text('Volando su ruta…', style: TextStyle(color: Colors.white70)) else ..._resultado(r),
       const SizedBox(height: 20),
@@ -422,50 +387,15 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   Widget _panelVirajes() {
     final r = revisionVirajes;
     final s = avion.salida;
-    final recto = dichos.contains(GiroSalida.rumboPista);
-    Widget giro(GiroSalida g, IconData icono, bool puede) => FilledButton.tonalIcon(
-          key: Key('viraje_${g.name}'),
-          onPressed: puede ? () => setState(() => dichos.add(g)) : null,
-          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-          icon: Icon(icono),
-          label: Text(g == GiroSalida.rumboPista ? 'Recto, sin virajes' : g.nombre),
-        );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(12)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(avion.indicativo, key: const Key('virajesAvion'), style: const TextStyle(color: _acento, fontSize: 30, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 6),
-          _dato('Aerolínea', aerolineaDe(avion)?.nombre ?? ''),
-          _dato('Tipo', avion.tipo),
-          _dato('Destino', avion.destino),
-          _dato('Ruta', avion.ruta),
-        ]),
-      ),
+      _fichaAvion(avion),
       const SizedBox(height: 16),
       const Text('¿Qué hace después de despegar?', style: TextStyle(color: _acento, fontSize: 20, fontWeight: FontWeight.w800)),
       const SizedBox(height: 10),
-      Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        const Text('Despega', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-        for (final (i, g) in dichos.indexed) ...[
-          const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
-          Text(g == GiroSalida.rumboPista ? 'Recto' : g.nombre, key: Key('viraje_dicho_$i'), style: const TextStyle(color: _acento, fontWeight: FontWeight.w700)),
-        ],
-        const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
-        Text('hasta ${s.fin}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
-      ]),
+      _virajesDichos(s, dichos),
       const SizedBox(height: 14),
       if (r == null) ...[
-        Row(children: [
-          Expanded(child: giro(GiroSalida.izquierda, Icons.turn_left, !recto && dichos.length < 4)),
-          const SizedBox(width: 8),
-          Expanded(child: giro(GiroSalida.derecha, Icons.turn_right, !recto && dichos.length < 4)),
-        ]),
-        const SizedBox(height: 8),
-        giro(GiroSalida.rumboPista, Icons.straight, dichos.isEmpty),
-        const SizedBox(height: 8),
-        const Text('Diga todos los virajes, en orden. Menos de 10° cuenta como recto.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+        _botonesGiro(dichos, (g) => setState(() => dichos.add(g))),
         const SizedBox(height: 12),
         FilledButton.icon(
           key: const Key('virajesComprobar'),
@@ -498,39 +428,10 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
     ]);
   }
 
-  Widget _ruta() {
-    final r = listo ? revision : null;
-    return Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-      Text('Pista $pista', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-      for (final (i, n) in marcada.indexed) ...[
-        const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
-        Text(
-          n,
-          key: Key('armarRuta_$i'),
-          style: TextStyle(
-            color: r == null ? _acento : (i < r.bien ? _bien : (i == r.bien ? _mal : Colors.white38)),
-            fontWeight: FontWeight.w700,
-            decoration: r != null && i == r.bien ? TextDecoration.lineThrough : null,
-            decorationColor: _mal,
-          ),
-        ),
-      ],
-    ]);
-  }
-
   List<Widget> _armado() => [
         Text(memoria ? 'Elija los nombres de los puntos en orden, hasta el final de la salida.' : 'Marque los puntos en orden, en el mapa o aquí, hasta el final de la salida.', style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.3)),
         const SizedBox(height: 10),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final n in puntos)
-            FilterChip(
-              key: Key('armarPunto_$n'),
-              label: Text(n),
-              selected: marcada.contains(n),
-              showCheckmark: false,
-              onSelected: marcada.contains(n) && marcada.last != n ? null : (_) => _marcar(n),
-            ),
-        ]),
+        _chipsRuta(pista, marcada, _marcar),
         const SizedBox(height: 8),
         FilledButton.icon(
           key: const Key('armarComprobar'),
@@ -573,6 +474,167 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
       ]),
     ];
   }
+}
+
+// ---------------------------------------------------------------------------
+// Piezas que comparten la práctica y la prueba definitiva
+// ---------------------------------------------------------------------------
+
+/// Marca un punto; tocar otra vez el último lo quita.
+void _alternar(List<String> marcada, String n) {
+  if (marcada.isNotEmpty && marcada.last == n) {
+    marcada.removeLast();
+  } else if (!marcada.contains(n)) {
+    marcada.add(n);
+  }
+}
+
+Widget _titulo(String t) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(t, style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w700)),
+    );
+
+Widget _dato(String nombre, String valor) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: 92, child: Text(nombre, style: const TextStyle(color: Colors.white54, fontSize: 13))),
+        Expanded(child: Text(valor, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600))),
+      ]),
+    );
+
+Widget _aviso(Key key, String texto, Color col) => Container(
+      key: key,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: col.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10), border: Border.all(color: col)),
+      child: Text(texto, style: TextStyle(color: col, fontSize: 14, height: 1.35)),
+    );
+
+Widget _fichaPlan(PlanSid p, String pista) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(12)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _titulo('Plan de vuelo'),
+      Text(p.salida.escrito, key: const Key('armarSid'), style: const TextStyle(color: _acento, fontSize: 30, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 6),
+      _dato('Indicativo', p.indicativo),
+      _dato('Tipo', p.tipo),
+      _dato('Salida', 'MDSD, pista $pista'),
+      _dato('Destino', p.destino),
+      _dato('Ruta', p.ruta),
+    ]),
+  );
+
+Widget _fichaAvion(PlanSid p) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(12)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(p.indicativo, key: const Key('virajesAvion'), style: const TextStyle(color: _acento, fontSize: 30, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 6),
+      _dato('Aerolínea', aerolineaDe(p)?.nombre ?? ''),
+      _dato('Tipo', p.tipo),
+      _dato('Destino', p.destino),
+      _dato('Ruta', p.ruta),
+    ]),
+  );
+
+Widget _rutaMarcada(String pista, List<String> marcada, [RevisionRuta? r]) {
+  return Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+    Text('Pista $pista', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+    for (final (i, n) in marcada.indexed) ...[
+      const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
+      Text(
+        n,
+        key: Key('armarRuta_$i'),
+        style: TextStyle(
+          color: r == null ? _acento : (i < r.bien ? _bien : (i == r.bien ? _mal : Colors.white38)),
+          fontWeight: FontWeight.w700,
+          decoration: r != null && i == r.bien ? TextDecoration.lineThrough : null,
+          decorationColor: _mal,
+        ),
+      ),
+    ],
+  ]);
+}
+
+Widget _chipsRuta(String pista, List<String> marcada, void Function(String) alTocar) => Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final n in puntosSid(pista))
+        FilterChip(
+          key: Key('armarPunto_$n'),
+          label: Text(n),
+          selected: marcada.contains(n),
+          showCheckmark: false,
+          onSelected: marcada.contains(n) && marcada.last != n ? null : (_) => alTocar(n),
+        ),
+    ]);
+
+/// «Despega > Izquierda > Derecha > hasta IPSIX».
+Widget _virajesDichos(Sid s, List<GiroSalida> dichos) => Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+    const Text('Despega', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+    for (final (i, g) in dichos.indexed) ...[
+      const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
+      Text(g == GiroSalida.rumboPista ? 'Recto' : g.nombre, key: Key('viraje_dicho_$i'), style: const TextStyle(color: _acento, fontWeight: FontWeight.w700)),
+    ],
+    const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
+    Text('hasta ${s.fin}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+  ]);
+
+Widget _botonesGiro(List<GiroSalida> dichos, void Function(GiroSalida) alDecir) {
+  final otro = !dichos.contains(GiroSalida.rumboPista) && dichos.length < 4;
+  Widget giro(GiroSalida g, IconData icono, bool puede) => FilledButton.tonalIcon(
+        key: Key('viraje_${g.name}'),
+        onPressed: puede ? () => alDecir(g) : null,
+        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+        icon: Icon(icono),
+        label: Text(g == GiroSalida.rumboPista ? 'Recto, sin virajes' : g.nombre),
+      );
+  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Row(children: [
+      Expanded(child: giro(GiroSalida.izquierda, Icons.turn_left, otro)),
+      const SizedBox(width: 8),
+      Expanded(child: giro(GiroSalida.derecha, Icons.turn_right, otro)),
+    ]),
+    const SizedBox(height: 8),
+    giro(GiroSalida.rumboPista, Icons.straight, dichos.isEmpty),
+    const SizedBox(height: 8),
+    const Text('Diga todos los virajes, en orden. Menos de 10° cuenta como recto.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+  ]);
+}
+
+/// Mapa con la ruta marcada y, si ya se comprobó, lo que voló el avión.
+_PintorArmar _pintorRuta(_VistaSid vista, Sid sid, List<String> marcada, RevisionRuta? r,
+    {required List<P> vuelo, required double t, bool nombres = true, bool pistas = true, bool verCarta = false}) {
+  // Hay un punto equivocado o de más.
+  final malo = r != null && (r.fallo == FalloRuta.punto || r.fallo == FalloRuta.sobra);
+  return _PintorArmar(
+    vista: vista,
+    sid: sid,
+    marcada: [...marcada],
+    fallado: malo && t >= 1 ? marcada[r.bien] : null,
+    quiebre: !malo ? null : (r.bien == 0 ? vista.mapa.finPista : vista.mapa.puntos[marcada[r.bien - 1]]!),
+    corta: r?.fallo == FalloRuta.corta,
+    vuelo: vuelo,
+    t: t,
+    nombres: nombres,
+    pistas: pistas,
+    verCarta: verCarta,
+  );
+}
+
+/// Mapa de los virajes: la salida se enseña cuando el avión termina.
+_PintorArmar _pintorVirajes(_VistaSid vista, Sid sid, RevisionVirajes? r,
+    {required List<P> vuelo, required double t, bool nombres = true, bool verCarta = false}) {
+  final listo = r != null && t >= 1;
+  return _PintorArmar(
+    vista: vista,
+    sid: sid,
+    marcada: listo ? [for (final p in sid.puntos) p.nombre] : const [],
+    fallado: listo ? r.punto : null,
+    quiebre: vista.mapa.puntos[r?.punto],
+    vuelo: vuelo,
+    t: t,
+    nombres: nombres,
+    verCarta: verCarta,
+  );
 }
 
 /// Encaje del mapa de la carta en la pantalla, con el norte arriba.

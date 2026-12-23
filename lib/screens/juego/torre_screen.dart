@@ -1253,18 +1253,10 @@ class _TorreScreenState extends State<TorreScreen> {
         (
           imagen: 'assets/situaciones/armar_sid.png',
           icono: Icons.route,
-          titulo: 'Arme la salida (SID 36)',
-          texto: 'Primero apréndase los puntos de la carta de la pista 36; después, arme la salida del plan de vuelo. Al final, diga hacia dónde vira cada avión al despegar.',
+          titulo: 'Cartas de salida normalizada (SID)',
+          texto: 'Pista 36 o 18: apréndase los puntos, arme la ruta del plan de vuelo y diga hacia dónde vira cada avión. Al final, haga la prueba definitiva: 20 preguntas de memoria.',
           clave: const Key('ejercicio_armar_sid'),
-          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ArmarSidScreen(pista: '36'))),
-        ),
-        (
-          imagen: 'assets/situaciones/armar_sid_18.png',
-          icono: Icons.route,
-          titulo: 'Arme la salida (SID 18)',
-          texto: 'Primero apréndase los puntos de la carta de la pista 18; después, arme la salida del plan de vuelo. Al final, diga hacia dónde vira cada avión al despegar.',
-          clave: const Key('ejercicio_armar_sid_18'),
-          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ArmarSidScreen(pista: '18'))),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ArmarSidScreen())),
         ),
       ];
 
