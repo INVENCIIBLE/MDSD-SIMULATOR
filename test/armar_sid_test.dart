@@ -196,4 +196,100 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  test('virajes de cada SID según la carta', () {
+    const izq = GiroSalida.izquierda, der = GiroSalida.derecha;
+    final esperado = {
+      'BACES5L': <(String, GiroSalida)>[],
+      'OVUNA5L': [('KNAPS', izq)],
+      'IPSIX5L': [('KNAPS', izq), ('SD216', der)],
+      'SERTI5L': [('KNAPS', izq), ('OVUNA', izq)],
+      'NUBIX5L': [('COSCO', der)],
+      'TIBEK5L': [('COSCO', der), ('SD214', der)],
+    };
+    for (final s in sids36) {
+      expect([for (final v in virajesDe(s)) (v.punto, v.giro)], esperado[s.nombre], reason: s.nombre);
+      final bien = virajesDe(s).isEmpty ? [GiroSalida.rumboPista] : [for (final v in virajesDe(s)) v.giro];
+      expect(revisarVirajes(s, bien).correcta, isTrue, reason: s.nombre);
+    }
+  });
+
+  test('virajes: señala dónde está el error y lo vuela', () {
+    const izq = GiroSalida.izquierda, der = GiroSalida.derecha, recto = GiroSalida.rumboPista;
+    expect(revisarVirajes(sid('TIBEK5L'), [izq, izq]).punto, 'COSCO');
+    expect(revisarVirajes(sid('TIBEK5L'), [der, izq]).punto, 'SD214');
+    expect(revisarVirajes(sid('IPSIX5L'), [izq]).mensaje, contains('En SD216 usted siguió recto y la IPSIX 5L vira a la derecha'));
+    expect(revisarVirajes(sid('NUBIX5L'), [recto]).punto, 'COSCO');
+    expect(revisarVirajes(sid('BACES5L'), [izq]).punto, 'KNAPS');
+    expect(revisarVirajes(sid('OVUNA5L'), [izq, izq]).punto, 'OVUNA');
+    for (final s in sids36) {
+      for (final dichos in [[recto], [izq], [der], [izq, izq], [izq, der], [der, izq], [der, der], [der, der, der]]) {
+        final r = revisarVirajes(s, dichos);
+        expect(r.vuelo.length, inInclusiveRange(10, 3000), reason: '${s.nombre} $dichos');
+      }
+    }
+  });
+
+  test('avión al azar: su destino sale por esa SID', () {
+    final azar = Random(4);
+    for (final s in sids36) {
+      final ids = <String>{};
+      for (var i = 0; i < 40; i++) {
+        final a = avionAlAzar(s.nombre, azar);
+        expect(sidPara(a.destino), s.nombre);
+        expect(a.indicativo, matches(RegExp(r'^[A-Z]{3}\d{3,4}$')));
+        expect(aerolineaDe(a), isNotNull);
+        ids.add(a.indicativo);
+      }
+      expect(ids.length, greaterThan(20));
+    }
+  });
+
+  for (final tam in [const Size(1280, 900), const Size(390, 844)]) {
+    testWidgets('virajes (${tam.width.round()} px): error, repetir y otro avión; solo cuenta el primer intento', (t) async {
+      t.view.physicalSize = tam;
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(semilla: 1)));
+      await t.ensureVisible(find.text('Virajes'));
+      await t.pump();
+      await t.tap(find.text('Virajes'));
+      await t.pump();
+      Sid actual() => ((t.state(find.byType(ArmarSidScreen)) as dynamic).avion as PlanSid).salida;
+      Future<void> tocar(String k) async {
+        await t.scrollUntilVisible(find.byKey(Key(k)), 150, scrollable: find.byType(Scrollable).first);
+        await t.ensureVisible(find.byKey(Key(k)));
+        await t.pump();
+        await t.tap(find.byKey(Key(k)));
+        await t.pump();
+      }
+
+      Future<void> decir(List<GiroSalida> l) async {
+        for (final g in l) {
+          await tocar('viraje_${g.name}');
+        }
+        await tocar('virajesComprobar');
+        await t.pump(const Duration(seconds: 7));
+        await t.pump();
+      }
+
+      List<GiroSalida> bien() => virajesDe(actual()).isEmpty ? [GiroSalida.rumboPista] : [for (final v in virajesDe(actual())) v.giro];
+
+      await tocar('armarMemoria');
+      await decir([GiroSalida.derecha, GiroSalida.izquierda]); // ninguna SID es así
+      expect(find.textContaining('✗ Incorrecto'), findsOneWidget);
+      expect(find.text('Aciertos: 0 de 1'), findsOneWidget);
+      await tocar('virajesVer');
+      await tocar('virajesRepetir');
+      await decir(bien());
+      expect(find.textContaining('✓ Correcto'), findsOneWidget);
+      expect(find.text('Aciertos: 0 de 1'), findsOneWidget);
+      final antes = actual().nombre;
+      await tocar('virajesOtro');
+      expect(actual().nombre, isNot(antes));
+      await decir(bien());
+      expect(find.text('Aciertos: 1 de 2'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 }

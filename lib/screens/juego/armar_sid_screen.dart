@@ -1,11 +1,14 @@
 // Ejercicio «Arme la salida» (ver lib/juego/torre/armar_sid.dart): mapa con la
 // pista 36 a la izquierda y el panel a la derecha. Empieza por los puntos: se
 // señala uno y se elige su nombre. En las rutas sale un plan de vuelo, se marcan
-// sus puntos en orden y, al comprobar, el avión vuela lo marcado.
+// sus puntos en orden y, al comprobar, el avión vuela lo marcado. En los virajes
+// sale un avión al azar y se dice hacia dónde vira.
 //
 // El mapa va con el norte arriba, como la carta que se está aprendiendo.
 
 part of 'ejercicios_salidas_screen.dart';
+
+enum _Modo { puntos, rutas, virajes }
 
 class ArmarSidScreen extends StatefulWidget {
   /// Semilla para las pruebas (null = al azar).
@@ -19,14 +22,26 @@ class ArmarSidScreen extends StatefulWidget {
 class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProviderStateMixin {
   late final Random azar = Random(widget.semilla);
 
-  /// false: aprenderse los puntos (así empieza). true: aprenderse las rutas.
-  bool rutas = false;
+  _Modo modo = _Modo.puntos;
+
+  // Puntos.
   late RondaPuntos ronda = RondaPuntos(azar);
+
+  // Rutas.
   late PlanSid plan;
   final List<PlanSid> porSalir = []; // las que faltan antes de repetir
   final Set<String> _viendo = {}, _deMemoria = {};
   final List<String> marcada = [];
   RevisionRuta? revision;
+
+  // Virajes.
+  final List<String> _porVirar = [];
+  late PlanSid avion;
+  final List<GiroSalida> dichos = [];
+  RevisionVirajes? revisionVirajes;
+  int aciertos = 0, hechos = 0;
+  bool _contado = false; // solo cuenta el primer intento con cada avión
+
   List<P> vuelo = const [];
 
   /// De memoria: el mapa no da nombres ni pistas hasta comprobar, y los puntos
@@ -35,13 +50,14 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   bool verCarta = false;
   late final AnimationController anim = AnimationController(vsync: this)
     ..addStatusListener((e) {
-      if (e == AnimationStatus.completed && revision != null) _terminar();
+      if (e == AnimationStatus.completed && vuelo.isNotEmpty) _terminar();
     });
 
   @override
   void initState() {
     super.initState();
     plan = _alAzar();
+    avion = _otroAvion();
   }
 
   @override
@@ -54,8 +70,8 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
 
   /// Salidas logradas en el modo actual (se cuentan aparte).
   Set<String> get logradas => memoria ? _deMemoria : _viendo;
-  bool get volando => revision != null && !anim.isCompleted;
-  bool get listo => revision != null && anim.isCompleted;
+  bool get volando => vuelo.isNotEmpty && !anim.isCompleted;
+  bool get listo => vuelo.isNotEmpty && anim.isCompleted;
 
   PlanSid _alAzar([PlanSid? menos]) {
     if (porSalir.isEmpty) porSalir.addAll([...planesSid]..shuffle(azar));
@@ -63,10 +79,24 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
     return porSalir.removeLast();
   }
 
+  PlanSid _otroAvion([String? menos]) {
+    if (_porVirar.isEmpty) _porVirar.addAll([for (final s in sids36) s.nombre]..shuffle(azar));
+    if (_porVirar.last == menos) _porVirar.insert(0, _porVirar.removeLast());
+    return avionAlAzar(_porVirar.removeLast(), azar);
+  }
+
+  void _siguienteAvion() {
+    _limpiar();
+    avion = _otroAvion(avion.sid);
+    _contado = false;
+  }
+
   void _limpiar() {
     anim.reset();
     marcada.clear();
     revision = null;
+    dichos.clear();
+    revisionVirajes = null;
     vuelo = const [];
     verCarta = false;
   }
@@ -91,15 +121,22 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
 
   void _comprobar() {
     final r = revisarRuta(sid, marcada);
-    final v = vueloMarcado(sid, marcada, r);
+    revision = r;
+    _volar(vueloMarcado(sid, marcada, r));
+  }
+
+  void _comprobarVirajes() {
+    final r = revisarVirajes(avion.salida, dichos);
+    revisionVirajes = r;
+    _volar(r.vuelo);
+  }
+
+  void _volar(List<P> v) {
     var largo = 0.0;
     for (var i = 1; i < v.length; i++) {
       largo += v[i].dist(v[i - 1]);
     }
-    setState(() {
-      revision = r;
-      vuelo = v;
-    });
+    setState(() => vuelo = v);
     if (MediaQuery.of(context).disableAnimations) {
       anim.value = 1;
     } else {
@@ -109,7 +146,13 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   }
 
   void _terminar() => setState(() {
-        if (revision!.correcta) logradas.add(plan.sid);
+        if (revision?.correcta ?? false) logradas.add(plan.sid);
+        final v = revisionVirajes;
+        if (v != null && !_contado) {
+          _contado = true;
+          hechos++;
+          if (v.correcta) aciertos++;
+        }
       });
 
   @override
@@ -119,12 +162,24 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
       appBar: AppBar(
         backgroundColor: _tarjeta,
         foregroundColor: Colors.white,
-        title: Text(rutas ? 'Arme la salida · pista 36' : 'Puntos de la carta · pista 36'),
+        title: Text(switch (modo) {
+          _Modo.puntos => 'Puntos de la carta · pista 36',
+          _Modo.rutas => 'Arme la salida · pista 36',
+          _Modo.virajes => 'Virajes de salida · pista 36',
+        }),
         actions: [
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 16),
-              child: Text(rutas ? '${logradas.length} / ${planesSid.length}' : '${ronda.sabidos.length} / ${puntosSid36.length}', key: const Key('armarProgreso'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+              child: Text(
+                switch (modo) {
+                  _Modo.puntos => '${ronda.sabidos.length} / ${puntosSid36.length}',
+                  _Modo.rutas => '${logradas.length} / ${planesSid.length}',
+                  _Modo.virajes => 'Aciertos: $aciertos de $hechos',
+                },
+                key: const Key('armarProgreso'),
+                style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700),
+              ),
             ),
           ),
         ],
@@ -157,7 +212,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           final vista = _VistaSid36(c.biggest);
           return GestureDetector(
             key: const Key('armarMapa'),
-            onTapUp: memoria || !rutas
+            onTapUp: memoria || modo != _Modo.rutas
                 ? null
                 : (d) {
                     final n = vista.cercano(d.localPosition);
@@ -167,32 +222,51 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
               animation: anim,
               builder: (_, _) => CustomPaint(
                 size: Size.infinite,
-                painter: !rutas
-                    ? _PintorArmar(
-                        vista: vista,
-                        sid: sid,
-                        nombres: !memoria || ronda.terminada,
-                        foco: ronda.terminada ? null : ronda.actual,
-                        resuelto: ronda.resuelto,
-                        fallado: ronda.fallado,
-                        sabidos: {...ronda.sabidos},
-                      )
-                    : _PintorArmar(
-                        vista: vista,
-                        sid: sid,
-                        marcada: [...marcada],
-                        revision: revision,
-                        vuelo: vuelo,
-                        t: anim.value,
-                        nombres: !memoria || listo,
-                        pistas: !memoria || revision != null,
-                        verCarta: verCarta,
-                      ),
+                painter: _pintor(vista),
               ),
             ),
           );
         }),
       );
+
+  _PintorArmar _pintor(_VistaSid36 vista) => switch (modo) {
+        _Modo.puntos => _PintorArmar(
+            vista: vista,
+            sid: sid,
+            nombres: !memoria || ronda.terminada,
+            foco: ronda.terminada ? null : ronda.actual,
+            resuelto: ronda.resuelto,
+            fallado: ronda.fallado,
+            sabidos: {...ronda.sabidos},
+          ),
+        _Modo.rutas => _PintorArmar(
+            vista: vista,
+            sid: sid,
+            marcada: [...marcada],
+            fallado: listo && _tramoMalo ? marcada[revision!.bien] : null,
+            quiebre: !_tramoMalo ? null : (revision!.bien == 0 ? mapaSid36.finPista : mapaSid36.puntos[marcada[revision!.bien - 1]]!),
+            corta: revision?.fallo == FalloRuta.corta,
+            vuelo: vuelo,
+            t: anim.value,
+            nombres: !memoria || listo,
+            pistas: !memoria || revision != null,
+            verCarta: verCarta,
+          ),
+        _Modo.virajes => _PintorArmar(
+            vista: vista,
+            sid: avion.salida,
+            marcada: listo ? [for (final p in avion.salida.puntos) p.nombre] : const [],
+            fallado: listo ? revisionVirajes?.punto : null,
+            quiebre: mapaSid36.puntos[revisionVirajes?.punto],
+            vuelo: vuelo,
+            t: anim.value,
+            nombres: !memoria || listo,
+            verCarta: verCarta,
+          ),
+      };
+
+  /// La ruta marcada tiene un punto equivocado o de más.
+  bool get _tramoMalo => revision?.fallo == FalloRuta.punto || revision?.fallo == FalloRuta.sobra;
 
   Widget _titulo(String t) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
@@ -208,15 +282,21 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
       );
 
   Widget _panel() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SegmentedButton<bool>(
+        SegmentedButton<_Modo>(
           key: const Key('armarModo'),
           showSelectedIcon: false,
           segments: const [
-            ButtonSegment(value: false, label: Text('Puntos'), icon: Icon(Icons.place_outlined)),
-            ButtonSegment(value: true, label: Text('Rutas'), icon: Icon(Icons.route)),
+            ButtonSegment(value: _Modo.puntos, label: Text('Puntos'), icon: Icon(Icons.place_outlined)),
+            ButtonSegment(value: _Modo.rutas, label: Text('Rutas'), icon: Icon(Icons.route)),
+            ButtonSegment(value: _Modo.virajes, label: Text('Virajes'), icon: Icon(Icons.turn_right)),
           ],
-          selected: {rutas},
-          onSelectionChanged: volando ? null : (v) => setState(() => rutas = v.first),
+          selected: {modo},
+          onSelectionChanged: volando
+              ? null
+              : (v) => setState(() {
+                    _limpiar();
+                    modo = v.first;
+                  }),
         ),
         // Cambiar este modo empieza de nuevo: así no se responde viendo y se cuenta de memoria.
         SwitchListTile(
@@ -228,13 +308,18 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           onChanged: volando
               ? null
               : (v) => setState(() {
-                    _limpiar();
+                    _siguienteAvion();
+                    aciertos = hechos = 0;
                     ronda = RondaPuntos(azar);
                     memoria = v;
                   }),
         ),
         const SizedBox(height: 8),
-        if (rutas) _panelRutas() else _panelPuntos(),
+        switch (modo) {
+          _Modo.puntos => _panelPuntos(),
+          _Modo.rutas => _panelRutas(),
+          _Modo.virajes => _panelVirajes(),
+        },
       ]);
 
   Widget _aviso(Key key, String texto, Color col) => Container(
@@ -251,7 +336,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         _aviso(const Key('puntosFin'), memoria ? '✓ Se sabe los ${puntosSid36.length} puntos de memoria.' : '✓ Completó los ${puntosSid36.length} puntos viendo los nombres. Ahora encienda «De memoria».', _bien),
         const SizedBox(height: 12),
         if (memoria) ...[
-          FilledButton.icon(key: const Key('puntosARutas'), onPressed: () => setState(() => rutas = true), icon: const Icon(Icons.route), label: const Text('Pasar a las rutas')),
+          FilledButton.icon(key: const Key('puntosARutas'), onPressed: () => setState(() => modo = _Modo.rutas), icon: const Icon(Icons.route), label: const Text('Pasar a las rutas')),
           const SizedBox(height: 8),
         ],
         OutlinedButton.icon(key: const Key('puntosOtraRonda'), onPressed: () => setState(() => ronda = RondaPuntos(azar)), icon: const Icon(Icons.replay, size: 18), label: const Text('Otra ronda')),
@@ -323,6 +408,85 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
             onSelected: volando ? null : (_) => _poner(p),
           ),
       ]),
+    ]);
+  }
+
+  Widget _panelVirajes() {
+    final r = revisionVirajes;
+    final s = avion.salida;
+    final recto = dichos.contains(GiroSalida.rumboPista);
+    Widget giro(GiroSalida g, IconData icono, bool puede) => FilledButton.tonalIcon(
+          key: Key('viraje_${g.name}'),
+          onPressed: puede ? () => setState(() => dichos.add(g)) : null,
+          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+          icon: Icon(icono),
+          label: Text(g == GiroSalida.rumboPista ? 'Recto, sin virajes' : g.nombre),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(avion.indicativo, key: const Key('virajesAvion'), style: const TextStyle(color: _acento, fontSize: 30, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          _dato('Aerolínea', aerolineaDe(avion)?.nombre ?? ''),
+          _dato('Tipo', avion.tipo),
+          _dato('Destino', avion.destino),
+          _dato('Ruta', avion.ruta),
+        ]),
+      ),
+      const SizedBox(height: 16),
+      const Text('¿Qué hace después de despegar?', style: TextStyle(color: _acento, fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 10),
+      Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        const Text('Despega', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+        for (final (i, g) in dichos.indexed) ...[
+          const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
+          Text(g == GiroSalida.rumboPista ? 'Recto' : g.nombre, key: Key('viraje_dicho_$i'), style: const TextStyle(color: _acento, fontWeight: FontWeight.w700)),
+        ],
+        const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
+        Text('hasta ${s.fin}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+      ]),
+      const SizedBox(height: 14),
+      if (r == null) ...[
+        Row(children: [
+          Expanded(child: giro(GiroSalida.izquierda, Icons.turn_left, !recto && dichos.length < 4)),
+          const SizedBox(width: 8),
+          Expanded(child: giro(GiroSalida.derecha, Icons.turn_right, !recto && dichos.length < 4)),
+        ]),
+        const SizedBox(height: 8),
+        giro(GiroSalida.rumboPista, Icons.straight, dichos.isEmpty),
+        const SizedBox(height: 8),
+        const Text('Diga todos los virajes, en orden. Menos de 10° cuenta como recto.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          key: const Key('virajesComprobar'),
+          onPressed: dichos.isEmpty ? null : _comprobarVirajes,
+          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+          icon: const Icon(Icons.flight_takeoff),
+          label: const Text('Comprobar', style: TextStyle(fontSize: 16)),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(key: const Key('virajesDeshacer'), onPressed: dichos.isEmpty ? null : () => setState(dichos.removeLast), child: const Text('Deshacer')),
+      ] else if (volando)
+        const Text('Volando lo que usted dijo…', style: TextStyle(color: Colors.white70))
+      else ...[
+        _aviso(const Key('virajesResultado'), '${r.correcta ? '✓ Correcto' : '✗ Incorrecto'}. ${r.mensaje}', r.correcta ? _bien : _mal),
+        if (verCarta) ...[
+          const SizedBox(height: 12),
+          _aviso(const Key('virajesCorrecta'), 'La ${s.escrito} ${describirVirajes(s)}.', _acento),
+        ],
+        const SizedBox(height: 12),
+        FilledButton.icon(key: const Key('virajesOtro'), onPressed: () => setState(_siguienteAvion), icon: const Icon(Icons.shuffle), label: const Text('Otro avión')),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(key: const Key('virajesRepetir'), onPressed: () => setState(_limpiar), icon: const Icon(Icons.replay, size: 18), label: const Text('Repetir'))),
+          if (!r.correcta && !verCarta) ...[
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton(key: const Key('virajesVer'), onPressed: () => setState(() => verCarta = true), child: const Text('Ver la correcta'))),
+          ],
+        ]),
+      ],
     ]);
   }
 
@@ -437,15 +601,20 @@ class _PintorArmar extends CustomPainter {
   final _VistaSid36 vista;
   final Sid sid;
   final List<String> marcada;
-  final RevisionRuta? revision;
   final List<P> vuelo;
+
+  /// Donde lo volado deja de estar bien: de ahí en adelante va en rojo.
+  final P? quiebre;
+
+  /// La ruta marcada se queda corta.
+  final bool corta;
   final double t;
   final bool nombres, verCarta;
 
   /// Enseñar en el mapa lo que se va marcando.
   final bool pistas;
 
-  /// Modo puntos: el que se pregunta, el que se eligió mal y los que ya salieron.
+  /// El punto que se pregunta (modo puntos), el equivocado y los que ya salieron.
   final String? foco, fallado;
   final bool resuelto;
   final Set<String> sabidos;
@@ -453,7 +622,8 @@ class _PintorArmar extends CustomPainter {
     required this.vista,
     required this.sid,
     this.marcada = const [],
-    this.revision,
+    this.quiebre,
+    this.corta = false,
     this.foco,
     this.fallado,
     this.resuelto = false,
@@ -512,8 +682,7 @@ class _PintorArmar extends CustomPainter {
 
     if (verCarta) _punteada(c, [umbral, for (final p in sid.puntos) vista.punto(p.nombre)], _acento);
 
-    final r = revision;
-    if (r == null && pistas) {
+    if (vuelo.isEmpty && pistas) {
       _punteada(c, [umbral, for (final n in marcada) vista.punto(n)], Colors.white);
     }
 
@@ -521,7 +690,7 @@ class _PintorArmar extends CustomPainter {
     for (final n in puntosSid36) {
       final o = vista.punto(n);
       final i = pistas ? marcada.indexOf(n) : -1;
-      final mal = n == fallado || r != null && t >= 1 && !r.correcta && r.fallo != FalloRuta.corta && i == r.bien;
+      final mal = n == fallado;
       final enFoco = n == foco;
       final col = mal
           ? _mal
@@ -548,16 +717,15 @@ class _PintorArmar extends CustomPainter {
       }
     }
 
-    if (r == null || vuelo.length < 2) {
+    if (vuelo.length < 2) {
       _avion(c, umbral, atan2(dir.dy, dir.dx), Colors.white, tam: 15);
       return;
     }
 
     // Lo volado: verde hasta el último punto bueno y rojo después.
     final l = vuelo.map(vista.aPantalla).toList();
-    final bueno = r.bien == 0 ? mapaSid36.finPista : mapaSid36.puntos[marcada[r.bien - 1]]!;
     var corte = l.length - 1;
-    if (r.fallo == FalloRuta.punto || r.fallo == FalloRuta.sobra) {
+    if (quiebre case final bueno?) {
       corte = 0;
       for (var i = 1; i < vuelo.length; i++) {
         if (vuelo[i].dist(bueno) < vuelo[corte].dist(bueno)) corte = i;
@@ -580,7 +748,7 @@ class _PintorArmar extends CustomPainter {
     if (verde.length > 1) _linea(c, verde, _bien, 3.5);
     if (rojo.length > 1) _linea(c, rojo, _mal, 3.5);
     _avion(c, pos, ang, Colors.white, tam: 15);
-    if (t >= 1 && r.fallo == FalloRuta.corta) {
+    if (t >= 1 && corta) {
       _texto(c, '¿y después?', pos + const Offset(0, 26), color: _mal, tam: 13);
     }
   }
