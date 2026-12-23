@@ -193,6 +193,55 @@ const Map<String, String> _letrasVfr = {
   'charlie': 'C', 'charli': 'C', 'romeo': 'R', 'victor': 'V', 'bravo': 'B', 'papa': 'P', 'cr': 'CR', 'vb': 'VB', 'pv': 'PV',
 };
 
+/// «Hotel India» (HI) o «November» (N) al empezar la frase, también como lo
+/// junta o lo deforma el micrófono («telindia», «hotel indio»): el prefijo de
+/// la matrícula, dónde empieza y dónde sigue lo demás.
+(String, int, int)? _prefijoVfr(List<String> t) {
+  for (var i = 0; i < t.length && i <= 4; i++) {
+    final w = t[i], sig = i + 1 < t.length ? t[i + 1] : '';
+    if (w == 'november' || w == 'noviembre') return ('N', i, i + 1);
+    if (const {'hotel', 'otel', 'tel'}.contains(w)) {
+      if (sig.startsWith('indi') || sig.endsWith('india')) return ('HI', i, i + 2);
+      if (sig == 'en' && i + 2 < t.length && t[i + 2] == 'dia') return ('HI', i, i + 3);
+    }
+    if (w.length > 5 && w.endsWith('india')) return ('HI', i, i + 1); // «telindia»
+    if (w == 'hi') return ('HI', i, i + 1);
+  }
+  return null;
+}
+
+/// Los VFR a los que puede ir la frase por su prefijo, aunque el número no se
+/// haya oído todavía.
+List<TransitoVfr> vfrPorPrefijo(String texto, Iterable<TransitoVfr> activos) {
+  final p = _prefijoVfr(_tokensVfr(texto));
+  if (p == null) return const [];
+  return [for (final v in activos) if (v.id.replaceAll(RegExp(r'\d.*$'), '') == p.$1) v];
+}
+
+/// El número no se oyó bien («33», «3003», nada): vale el tránsito de ese
+/// prefijo que más se le parezca, si no hay duda de cuál es.
+(TransitoVfr, int)? _vfrParecido(List<String> t, String texto, List<TransitoVfr> lista) {
+  final p = _prefijoVfr(t);
+  if (p == null) return null;
+  final c = vfrPorPrefijo(texto, lista);
+  if (c.isEmpty) return null;
+  final sb = StringBuffer();
+  for (var j = p.$3; j < t.length && j < p.$3 + 4 && t[j] != 'qnh'; j++) {
+    if (!RegExp(r'^\d+$').hasMatch(t[j])) continue;
+    if (j + 1 < t.length && const {'pies', 'feet', 'millas', 'miles', 'grados'}.contains(t[j + 1])) break;
+    sb.write(t[j]);
+  }
+  var oido = sb.toString();
+  if (RegExp(r'^(29|30)\d\d$').hasMatch(oido)) oido = ''; // es el QNH
+  if (oido.isEmpty) return c.length == 1 ? (c.first, p.$2) : null;
+  String cifras(String id) => id.replaceAll(RegExp(r'[^0-9]'), '');
+  // El número exacto de otro tránsito que no está: no es para este.
+  if (indicativosVfr.any((x) => cifras(x.$1) == oido)) return null;
+  final d = [for (final v in c) (v, distanciaPalabras(oido, cifras(v.id), 2))]..sort((a, b) => a.$2.compareTo(b.$2));
+  if (d.first.$2 > 2 || (d.length > 1 && d[1].$2 == d.first.$2)) return null;
+  return (d.first.$1, p.$2);
+}
+
 /// El tránsito VFR nombrado en [texto] entre [activos] y la posición de la
 /// palabra donde empieza su indicativo, o null.
 (TransitoVfr, int)? vfrNombrado(String texto, Iterable<TransitoVfr> activos) {
@@ -217,11 +266,14 @@ const Map<String, String> _letrasVfr = {
       j++;
     }
     final grupo = sb.toString();
-    final conPrefijo = i > 0 && prefijos.contains(t[i - 1]);
+    final conPrefijo = i > 0 && (prefijos.contains(t[i - 1]) || t[i - 1].endsWith('india'));
     final malo = (j < t.length && despues.contains(t[j])) || (i > 0 && antes.contains(t[i - 1]));
     if (conPrefijo || !malo) {
       for (final v in lista) {
-        if (v.id.replaceAll(RegExp(r'[^0-9]'), '') != grupo) continue;
+        final n = v.id.replaceAll(RegExp(r'[^0-9]'), '');
+        // Con «Hotel India» delante pueden venir más cifras pegadas: el número
+        // repetido o el QNH («303 29 98»).
+        if (n != grupo && !(conPrefijo && grupo.length > 4 && grupo.startsWith(n))) continue;
         var ini = i;
         while (ini > 0 && prefijos.contains(t[ini - 1])) {
           ini--;
@@ -240,7 +292,7 @@ const Map<String, String> _letrasVfr = {
     final c = lista.where((v) => v.id.endsWith(letras)).toList();
     if (c.length == 1) return (c.first, k);
   }
-  return null;
+  return _vfrParecido(t, texto, lista);
 }
 
 /// Altitud en pies dicha en la orden («1500 pies», «one thousand feet»).

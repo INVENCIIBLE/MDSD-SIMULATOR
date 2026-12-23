@@ -2660,6 +2660,11 @@ class MotorTorre {
     if (!config.idiomaPorAerolinea && !siempre) return null;
     final nv = vfrNombrado(oido, vfr.where((v) => !v.fuera));
     if (nv != null && nv.$2 <= 2) return nv.$1.ingles;
+    // «Hotel India…»: basta para saber el idioma si todos los que hay hablan el mismo.
+    if (nv == null) {
+      final c = {for (final v in vfrPorPrefijo(oido, vfr.where((v) => !v.fuera))) v.ingles};
+      if (c.length == 1) return c.first;
+    }
     final o = interpretar(oido, activos);
     if (o.indicativo == null) return null;
     final a = avion(o.indicativo!);

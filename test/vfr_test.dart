@@ -248,6 +248,44 @@ void main() {
       expect(m.inglesPara('November 407'), isTrue);
     });
 
+    test('Hotel India 303 aunque el micrófono deforme el nombre o el número', () {
+      const resto = 'QNH de estación 29.98, notifique 3 millas al oeste';
+      TransitoVfr? va(String indicativo, List<String> hay, [String cola = resto]) {
+        final m = motor();
+        for (final id in hay) {
+          m.crearVfr(id: id, desdeOeste: true);
+        }
+        return vfrNombrado('$indicativo $cola', m.vfr)?.$1;
+      }
+
+      for (final f in [
+        'Hotel India 303', 'telindia 303', 'Hotel India 33', 'Hotel India 3003', 'Hotel India 313', 'Hotel India 300 3', 'Hotel India 303 303',
+        'Hotel India tres cerotes', 'Hotel India trece ro tres', 'Hotel Indio 33', 'Hotel en día 33', 'telindia', 'Hotel India',
+      ]) {
+        expect(va(f, ['HI303'])?.id, 'HI303', reason: f);
+      }
+      // Sin decir «QNH», las cifras quedan pegadas al número.
+      expect(va('Hotel India 303', ['HI303', 'HI565'], '29.98 notifique 3 millas al oeste')?.id, 'HI303');
+      // Con dos Hotel India: el que más se parece; sin número no se adivina.
+      expect(va('Hotel India 33', ['HI565', 'HI303'])?.id, 'HI303');
+      expect(va('Hotel India 1909', ['HI303', 'HI1099'])?.id, 'HI1099');
+      expect(va('Hotel India', ['HI303', 'HI565']), isNull);
+      // El número de otro tránsito que no está, o muy distinto, no vale.
+      expect(va('Hotel India 565', ['HI303']), isNull);
+      expect(va('Hotel India 7821', ['HI303']), isNull);
+      expect(va('Copa 242', ['HI303']), isNull);
+    });
+
+    test('«Hotel India» basta para que el micrófono pase al idioma del tránsito', () {
+      final m = motor(idioma: IdiomaPractica.mixto);
+      m.crearVfr(id: 'HI303', desdeOeste: true, ingles: false);
+      expect(m.inglesPara('hotel india'), isFalse);
+      m.crearVfr(id: 'HI565', desdeOeste: false, ingles: false);
+      expect(m.inglesPara('hotel india'), isFalse);
+      m.crearVfr(id: 'HI1099', desdeOeste: false, ingles: true);
+      expect(m.inglesPara('hotel india'), isNull, reason: 'uno habla inglés: hace falta el número');
+    });
+
     test('tira rosa vacía', () {
       final m = motor();
       final t = m.nuevaTiraVfr();
