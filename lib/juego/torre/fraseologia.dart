@@ -381,7 +381,7 @@ String _corregir(String p) {
 }
 
 /// Frases de varias palabras que se unen en una sola.
-const List<List<String>> _uniones = [
+final List<List<String>> _uniones = [
   // Backtrack por la pista (antes de que «por la pista» y «retroceso» se unan solos).
   ['back taxi', 'backtrack'], ['back taxiing', 'backtrack'], ['back taxing', 'backtrack'], ['back tracking', 'backtrack'], ['bak taxi', 'backtrack'], ['bac taxi', 'backtrack'], ['back taxis', 'backtrack'], ['back texi', 'backtrack'],
   ['retroceda por la pista', 'backtrack porpista'], ['retroceso por la pista', 'backtrack porpista'], ['retroceso en la pista', 'backtrack porpista'], ['regrese por la pista', 'backtrack porpista'],
@@ -394,6 +394,13 @@ const List<List<String>> _uniones = [
   ['retro seso', 'retroceso'], ['retro ceso', 'retroceso'], ['retro ceso', 'retroceso'], ['retro seco', 'retroceso'],
   // «long/short push back» = retroceso largo/corto.
   ['long push back', 'retroceso largo'], ['short push back', 'retroceso corto'], ['long pushback', 'retroceso largo'], ['short pushback', 'retroceso corto'],
+  // «make a long push» (sin «back») y lo que entiende el micrófono.
+  for (final (oidos, orden) in const [
+    (['long', 'longer', 'lung', 'along'], 'retroceso largo'),
+    (['short', 'shorter'], 'retroceso corto'),
+  ])
+    for (final o in oidos)
+      for (final p in const ['pushed back', 'pushed', 'push', 'bush']) ['$o $p', orden],
   ['push back', 'retroceso'], ['pus bac', 'retroceso'], ['pusbac', 'retroceso'], ['puch back', 'retroceso'],
   ['start up', 'encendido'], ['puesta en marcha', 'encendido'],
   ['ida al aire', 'frustrada'], ['ida al ire', 'frustrada'], ['vida al aire', 'frustrada'], ['idea al aire', 'frustrada'], ['haga motor y al aire', 'frustrada'], ['motor y al aire', 'frustrada'],

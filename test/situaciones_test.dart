@@ -44,6 +44,23 @@ void main() {
     expect(e.resultado!.puntaje, 100, reason: e.resultado!.motivo);
   });
 
+  test('«make a long push» y «make a short push», sin «back», valen igual', () {
+    String? retro(String fin) =>
+        interpretar('JetBlue 254, pushback and startup approved, runway 18, $fin.', ['JBU254', 'CMP242']).retroceso;
+    for (final f in ['make a long push', 'long push', 'make a longer push', 'make a lung push', 'make along push', 'make a long bush', 'make a long pushback', 'make a long push back']) {
+      expect(retro(f), 'L', reason: f);
+    }
+    for (final f in ['make a short push', 'short push', 'make a short bush', 'make a short push back']) {
+      expect(retro(f), 'C', reason: f);
+    }
+    expect(retro('facing north'), isNull);
+    final e = jugar('18', [
+      'JetBlue 254, pushback and startup approved, runway 18, make a long push',
+      'copa 242 tránsito próximo a rodar detrás, luego del tránsito retroceso y encendido aprobado pista 18 efectúe retroceso corto',
+    ]);
+    expect(e.resultado!.puntaje, 100, reason: e.resultado!.motivo);
+  });
+
   test('pista 18: el corto sin condición justo después del largo retrocede ya y choca', () {
     final e = jugar('18', [
       'jetblue 254 push back and start up approved runway 18 long push back',
