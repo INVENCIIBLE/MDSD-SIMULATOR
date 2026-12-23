@@ -78,7 +78,7 @@ void main() {
         }
         await tocar('armarComprobar');
         expect(find.byKey(const Key('armarResultado')), findsNothing);
-        await t.pump(const Duration(seconds: 7));
+        await t.pump(const Duration(milliseconds: 750));
         await t.pump();
       }
 
@@ -134,7 +134,7 @@ void main() {
     await tocar('armarPunto_KNAPS');
     await tocar('armarPunto_BACES');
     await tocar('armarComprobar');
-    await t.pump(const Duration(seconds: 7));
+    await t.pump(const Duration(milliseconds: 750));
     await t.pump();
     expect(find.textContaining('✓ Correcto'), findsOneWidget);
     expect(find.text('1 / 6'), findsOneWidget);
@@ -269,7 +269,7 @@ void main() {
           await tocar('viraje_${g.name}');
         }
         await tocar('virajesComprobar');
-        await t.pump(const Duration(seconds: 7));
+        await t.pump(const Duration(milliseconds: 750));
         await t.pump();
       }
 
@@ -357,7 +357,7 @@ void main() {
         }
 
         Future<void> volar() async {
-          await t.pump(const Duration(seconds: 7));
+          await t.pump(const Duration(milliseconds: 750));
           await t.pump();
           expect(find.textContaining('✓ Correcto'), findsOneWidget);
         }

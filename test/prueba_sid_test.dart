@@ -13,7 +13,7 @@ List<GiroSalida> giros(PreguntaSid q) {
 }
 
 void main() {
-  test('20 preguntas: 10 por pista, de los tres tipos, mezcladas y sin repetir', () {
+  test('20 preguntas: 10 por pista, los virajes de todas las salidas, mezcladas y sin repetir', () {
     var mezcladas = 0;
     for (var i = 0; i < 300; i++) {
       final l = armarPrueba(Random(i));
@@ -21,8 +21,9 @@ void main() {
       for (final pista in ['36', '18']) {
         final suyas = l.where((q) => q.pista == pista);
         expect(suyas.length, 10);
-        for (final t in TipoPregunta.values) {
-          expect(suyas.where((q) => q.tipo == t).length, inInclusiveRange(3, 4));
+        expect({for (final q in suyas) if (q.tipo == TipoPregunta.virajes) q.plan!.sid}, {for (final s in sidsDe(pista)) s.nombre});
+        for (final t in [TipoPregunta.puntos, TipoPregunta.rutas]) {
+          expect(suyas.where((q) => q.tipo == t).length, inInclusiveRange(2, 3));
         }
         for (final q in suyas) {
           expect(q.tipo == TipoPregunta.puntos ? puntosSid(pista).contains(q.punto) : q.plan!.salida.pista == pista, isTrue);
@@ -66,7 +67,7 @@ void main() {
   });
 
   for (final tam in [const Size(1280, 800), const Size(390, 844)]) {
-    testWidgets('examen completo (${tam.width.round()} px): no corrige hasta el final', (t) async {
+    testWidgets('examen completo (${tam.width.round()} px): corrige cada pregunta, la vuela y la cuenta', (t) async {
       t.view.physicalSize = tam;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
@@ -93,26 +94,35 @@ void main() {
       for (var i = 0; i < 20; i++) {
         final q = l[i];
         expect(find.text('${i + 1} / 20'), findsOneWidget);
-        if (i == 4) {
-          await tocar('pruebaBlanco');
-          malas.add(i);
-          continue;
-        }
-        final mal = i.isEven && i < 8;
+        final blanco = i == 4, mal = i.isEven && i < 8;
         if (mal) malas.add(i);
-        switch (q.tipo) {
-          case TipoPregunta.puntos:
-            await tocar('punto_${mal ? puntosSid(q.pista).firstWhere((n) => n != q.punto) : q.punto}');
-          case TipoPregunta.rutas:
-            for (final n in mal ? ['SERTI'] : [for (final p in q.plan!.salida.puntos) p.nombre]) {
-              await tocar('armarPunto_$n');
-            }
-          case TipoPregunta.virajes:
-            for (final g in mal ? [GiroSalida.derecha, GiroSalida.izquierda] : giros(q)) {
-              await tocar('viraje_${g.name}');
-            }
+        if (!blanco) {
+          switch (q.tipo) {
+            case TipoPregunta.puntos:
+              await tocar('punto_${mal ? puntosSid(q.pista).firstWhere((n) => n != q.punto) : q.punto}');
+            case TipoPregunta.rutas:
+              for (final n in mal ? ['SERTI'] : [for (final p in q.plan!.salida.puntos) p.nombre]) {
+                await tocar('armarPunto_$n');
+              }
+            case TipoPregunta.virajes:
+              for (final g in mal ? [GiroSalida.derecha, GiroSalida.izquierda] : giros(q)) {
+                await tocar('viraje_${g.name}');
+              }
+          }
         }
         expect(find.textContaining('orrecto'), findsNothing);
+        await tocar(blanco ? 'pruebaBlanco' : 'pruebaComprobar');
+        if (q.plan != null && !blanco) {
+          // Mientras vuela no corrige ni deja cambiar la respuesta.
+          await t.pump(const Duration(milliseconds: 100));
+          expect(find.textContaining('orrecto'), findsNothing);
+          expect(t.widget<ButtonStyleButton>(find.byKey(const Key('pruebaBorrar'))).onPressed, isNull);
+          await t.pump(const Duration(milliseconds: 700));
+          await t.pump();
+        }
+        expect(find.textContaining(mal ? '✗ Incorrecto' : '✓ Correcto'), findsOneWidget, reason: '$i');
+        expect(find.text('✓ ${i + 1 - malas.length}'), findsOneWidget);
+        expect(find.text('✗ ${malas.length}'), findsOneWidget);
         await tocar('pruebaSiguiente');
       }
       expect(find.text('${20 - malas.length} de 20 · ${(20 - malas.length) * 5} %'), findsOneWidget);
@@ -121,7 +131,9 @@ void main() {
         await tocar('pruebaRevisar_$i');
         expect(find.textContaining(malas.contains(i) ? '✗ Incorrecto' : '✓ Correcto'), findsOneWidget, reason: '$i');
       }
+      await t.pumpAndSettle();
       await tocar('pruebaOtra');
+      expect(find.byKey(const Key('pruebaComprobar')), findsOneWidget);
       expect(find.text('1 / 20'), findsOneWidget);
       expect(identical(estado().preguntas, l), isFalse);
       await t.tap(find.byType(BackButton));

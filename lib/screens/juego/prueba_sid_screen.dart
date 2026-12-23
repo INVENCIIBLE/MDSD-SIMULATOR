@@ -1,6 +1,7 @@
 // «Prueba definitiva» de las cartas de salida (ver lib/juego/torre/prueba_sid.dart).
-// Una pregunta a la vez, sin nombres en el mapa y sin decir si está bien. Al
-// final sale la nota y se repasa cada pregunta sobre el mapa.
+// Una pregunta a la vez, sin nombres en el mapa. Al comprobar, el avión vuela lo
+// contestado y queda marcada como buena o mala. Al final sale la nota y se
+// repasa cada pregunta sobre el mapa.
 
 part of 'ejercicios_salidas_screen.dart';
 
@@ -13,7 +14,7 @@ class PruebaSidScreen extends StatefulWidget {
   State<PruebaSidScreen> createState() => _PruebaSidScreenState();
 }
 
-class _PruebaSidScreenState extends State<PruebaSidScreen> {
+class _PruebaSidScreenState extends State<PruebaSidScreen> with SingleTickerProviderStateMixin {
   late final Random azar = Random(widget.semilla);
   late List<PreguntaSid> preguntas = armarPrueba(azar);
 
@@ -21,22 +22,77 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
   int actual = 0;
   bool terminada = false;
 
+  /// La pregunta en curso ya se contestó: no se puede cambiar.
+  bool revisada = false;
+  List<P> vuelo = const [];
+  late final AnimationController anim = AnimationController(vsync: this)
+    ..addStatusListener((e) {
+      if (e == AnimationStatus.completed) setState(() {});
+    });
+
+  @override
+  void dispose() {
+    anim.dispose();
+    super.dispose();
+  }
+
   PreguntaSid get q => preguntas[actual];
 
-  void _siguiente() => setState(() {
-        if (actual + 1 < preguntas.length) {
-          actual++;
-          return;
-        }
-        terminada = true;
-        actual = max(0, preguntas.indexWhere((p) => !p.correcta));
-      });
+  /// Se puede enseñar la corrección: ya se contestó y el avión terminó.
+  bool get listo => revisada && anim.isCompleted;
 
-  void _otra() => setState(() {
-        preguntas = armarPrueba(azar);
-        actual = 0;
-        terminada = false;
-      });
+  /// Preguntas ya corregidas.
+  Iterable<PreguntaSid> get _hechas => preguntas.take(terminada ? preguntas.length : actual + (listo ? 1 : 0));
+
+  void _comprobar() {
+    revisada = true;
+    _volar();
+  }
+
+  /// Vuela lo contestado en la pregunta actual, si es de un avión.
+  void _volar() {
+    final s = q.plan?.salida;
+    setState(() => vuelo = s == null || !q.contestada
+        ? const []
+        : q.tipo == TipoPregunta.rutas
+            ? vueloMarcado(s, q.marcada, revisarRuta(s, q.marcada))
+            : revisarVirajes(s, q.dichos).vuelo);
+    if (vuelo.isEmpty || MediaQuery.of(context).disableAnimations) {
+      anim.value = 1;
+    } else {
+      anim.duration = _duracionVuelo(vuelo);
+      anim.forward(from: 0);
+    }
+  }
+
+  void _siguiente() {
+    if (actual + 1 == preguntas.length) {
+      terminada = true;
+      _repasar(max(0, preguntas.indexWhere((p) => !p.correcta)));
+      return;
+    }
+    anim.reset();
+    setState(() {
+      actual++;
+      revisada = false;
+      vuelo = const [];
+    });
+  }
+
+  void _repasar(int i) {
+    actual = i;
+    _volar();
+  }
+
+  void _otra() {
+    anim.reset();
+    setState(() {
+      preguntas = armarPrueba(azar);
+      actual = 0;
+      terminada = revisada = false;
+      vuelo = const [];
+    });
+  }
 
   Future<void> _salir() async {
     final si = await showDialog<bool>(
@@ -67,22 +123,43 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
             title: const Text('Prueba definitiva'),
             actions: [
               if (!terminada)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 16),
-                    child: Text('${actual + 1} / ${preguntas.length}', key: const Key('pruebaAvance'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
-                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Row(children: [
+                    Text('✓ ${_hechas.where((p) => p.correcta).length}', key: const Key('pruebaBuenas'), style: const TextStyle(color: _bien, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 10),
+                    Text('✗ ${_hechas.where((p) => !p.correcta).length}', key: const Key('pruebaMalas'), style: const TextStyle(color: _mal, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 14),
+                    Text('${actual + 1} / ${preguntas.length}', key: const Key('pruebaAvance'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+                  ]),
                 ),
             ],
+            // Una marca por pregunta: verde la buena, roja la mala.
             bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(4),
-              child: LinearProgressIndicator(value: terminada ? 1 : actual / preguntas.length, color: _acento, backgroundColor: _fondo),
+              preferredSize: const Size.fromHeight(10),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Row(children: [
+                  for (final (i, p) in preguntas.indexed)
+                    Expanded(
+                      child: Container(
+                        height: 6,
+                        margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                        decoration: BoxDecoration(
+                          color: i < _hechas.length ? (p.correcta ? _bien : _mal) : (i == actual ? _acento : Colors.white24),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                ]),
+              ),
             ),
           ),
           body: SafeArea(
             child: LayoutBuilder(builder: (context, c) {
-              // La llave devuelve el panel arriba con cada pregunta, pero no al repasar.
-              final panel = SingleChildScrollView(key: ValueKey(terminada ? 'nota' : actual), child: terminada ? _nota() : _pregunta());
+              // La llave devuelve el panel arriba con cada pregunta y con su corrección,
+              // pero no al repasar.
+              final panel = SingleChildScrollView(key: ValueKey(terminada ? 'nota' : '$actual $listo'), child: terminada ? _nota() : _pregunta());
               if (c.maxWidth > 760) {
                 return Padding(
                   padding: const EdgeInsets.all(16),
@@ -109,7 +186,10 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
 
   Widget _mapa() => ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: LayoutBuilder(builder: (context, c) => CustomPaint(size: Size.infinite, painter: _pintor(_VistaSid(q.pista, c.biggest)))),
+        child: LayoutBuilder(builder: (context, c) {
+          final vista = _VistaSid(q.pista, c.biggest);
+          return AnimatedBuilder(animation: anim, builder: (_, _) => CustomPaint(size: Size.infinite, painter: _pintor(vista)));
+        }),
       );
 
   _PintorArmar _pintor(_VistaSid vista) {
@@ -118,20 +198,18 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
       return _PintorArmar(
         vista: vista,
         sid: s,
-        nombres: terminada,
+        nombres: listo,
         foco: q.punto,
-        resuelto: terminada,
-        fallado: terminada && !q.correcta ? q.nombre : null,
+        resuelto: listo,
+        fallado: listo && !q.correcta ? q.nombre : null,
         trazas: true,
       );
     }
-    if (!terminada || !q.contestada) return _PintorArmar(vista: vista, sid: s, nombres: terminada, verCarta: terminada);
-    if (q.tipo == TipoPregunta.rutas) {
-      final r = revisarRuta(s, q.marcada);
-      return _pintorRuta(vista, s, q.marcada, r, vuelo: vueloMarcado(s, q.marcada, r), t: 1, verCarta: !r.correcta);
-    }
-    final r = revisarVirajes(s, q.dichos);
-    return _pintorVirajes(vista, s, r, vuelo: r.vuelo, t: 1, verCarta: !r.correcta);
+    if (!revisada || !q.contestada) return _PintorArmar(vista: vista, sid: s, nombres: listo, pistas: false, verCarta: listo);
+    final corregir = listo && !q.correcta;
+    return q.tipo == TipoPregunta.rutas
+        ? _pintorRuta(vista, s, q.marcada, revisarRuta(s, q.marcada), vuelo: vuelo, t: anim.value, nombres: listo, verCarta: corregir)
+        : _pintorVirajes(vista, s, revisarVirajes(s, q.dichos), vuelo: vuelo, t: anim.value, nombres: listo, verCarta: corregir);
   }
 
   Widget _enunciado(String t) => Padding(
@@ -139,8 +217,44 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
         child: Text(t, style: const TextStyle(color: _acento, fontSize: 20, fontWeight: FontWeight.w800)),
       );
 
-  Widget _pregunta() {
+  Widget _correccion() => _aviso(const Key('pruebaExplicacion'), '${q.correcta ? '✓ Correcto' : '✗ Incorrecto'}. ${q.explicacion}', q.correcta ? _bien : _mal);
+
+  /// Ya contestada: la corrección va arriba, para que se vea sin bajar.
+  Widget _corregida() {
     final ultima = actual + 1 == preguntas.length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _titulo('${q.tipo.nombre} · pista ${q.pista}'),
+      _correccion(),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        key: const Key('pruebaSiguiente'),
+        onPressed: _siguiente,
+        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+        icon: Icon(ultima ? Icons.flag : Icons.arrow_forward),
+        label: Text(ultima ? 'Ver la nota' : 'Siguiente', style: const TextStyle(fontSize: 16)),
+      ),
+      const SizedBox(height: 16),
+      ...switch (q.tipo) {
+        TipoPregunta.puntos => const <Widget>[],
+        TipoPregunta.rutas => [
+            _titulo('Su ruta'),
+            _rutaMarcada(q.pista, q.marcada, revisarRuta(q.plan!.salida, q.marcada)),
+            const SizedBox(height: 16),
+            _fichaPlan(q.plan!, q.pista),
+          ],
+        TipoPregunta.virajes => [
+            _titulo('Lo que usted dijo'),
+            _virajesDichos(q.plan!.salida, q.dichos),
+            const SizedBox(height: 16),
+            _fichaAvion(q.plan!),
+          ],
+      },
+    ]);
+  }
+
+  Widget _pregunta() {
+    if (listo) return _corregida();
+    final libre = !revisada;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _titulo('${q.tipo.nombre} · pista ${q.pista}'),
       ...switch (q.tipo) {
@@ -148,7 +262,7 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
             _enunciado('¿Cómo se llama el punto señalado?'),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final n in puntosSid(q.pista))
-                ChoiceChip(key: Key('punto_$n'), label: Text(n), selected: q.nombre == n, showCheckmark: false, onSelected: (_) => setState(() => q.nombre = n)),
+                ChoiceChip(key: Key('punto_$n'), label: Text(n), selected: q.nombre == n, showCheckmark: false, onSelected: (_) => libre ? setState(() => q.nombre = n) : null),
             ]),
           ],
         TipoPregunta.rutas => [
@@ -157,7 +271,7 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
             _enunciado('Arme la salida, punto por punto'),
             _rutaMarcada(q.pista, q.marcada),
             const SizedBox(height: 12),
-            _chipsRuta(q.pista, q.marcada, (n) => setState(() => _alternar(q.marcada, n))),
+            _chipsRuta(q.pista, q.marcada, (n) => libre ? setState(() => _alternar(q.marcada, n)) : null),
           ],
         TipoPregunta.virajes => [
             _fichaAvion(q.plan!),
@@ -165,25 +279,25 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
             _enunciado('¿Qué hace después de despegar?'),
             _virajesDichos(q.plan!.salida, q.dichos),
             const SizedBox(height: 14),
-            _botonesGiro(q.dichos, (g) => setState(() => q.dichos.add(g))),
+            _botonesGiro(q.dichos, (g) => libre ? setState(() => q.dichos.add(g)) : null),
           ],
       },
       const SizedBox(height: 16),
       FilledButton.icon(
-        key: const Key('pruebaSiguiente'),
-        onPressed: q.contestada ? _siguiente : null,
+        key: const Key('pruebaComprobar'),
+        onPressed: libre && q.contestada ? _comprobar : null,
         style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-        icon: Icon(ultima ? Icons.flag : Icons.arrow_forward),
-        label: Text(ultima ? 'Terminar y ver la nota' : 'Siguiente', style: const TextStyle(fontSize: 16)),
+        icon: Icon(q.plan == null ? Icons.check : Icons.flight_takeoff),
+        label: const Text('Comprobar', style: TextStyle(fontSize: 16)),
       ),
       const SizedBox(height: 8),
       Row(children: [
-        Expanded(child: OutlinedButton(key: const Key('pruebaBorrar'), onPressed: q.contestada ? () => setState(q.borrar) : null, child: const Text('Borrar'))),
+        Expanded(child: OutlinedButton(key: const Key('pruebaBorrar'), onPressed: libre && q.contestada ? () => setState(q.borrar) : null, child: const Text('Borrar'))),
         const SizedBox(width: 8),
-        Expanded(child: OutlinedButton(key: const Key('pruebaBlanco'), onPressed: q.contestada ? null : _siguiente, child: const Text('Dejar en blanco'))),
+        Expanded(child: OutlinedButton(key: const Key('pruebaBlanco'), onPressed: q.contestada || !libre ? null : _comprobar, child: const Text('Dejar en blanco'))),
       ]),
       const SizedBox(height: 8),
-      const Text('No se puede volver atrás. Las correcciones salen al final.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+      const Text('Una sola respuesta: después de comprobar no se cambia. En blanco cuenta como mala.', style: TextStyle(color: Colors.white54, fontSize: 12)),
     ]);
   }
 
@@ -220,12 +334,12 @@ class _PruebaSidScreenState extends State<PruebaSidScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           leading: Icon(p.correcta ? Icons.check : Icons.close, color: p.correcta ? _bien : _mal, semanticLabel: p.correcta ? 'Correcta' : 'Incorrecta'),
           title: Text('${i + 1}. ${p.tipo.nombre} · pista ${p.pista} · ${p.plan?.salida.escrito ?? p.punto}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
-          onTap: () => setState(() => actual = i),
+          onTap: () => _repasar(i),
         ),
         if (i == actual)
           Padding(
             padding: const EdgeInsets.only(top: 6, bottom: 10),
-            child: _aviso(const Key('pruebaExplicacion'), '${p.correcta ? '✓ Correcto' : '✗ Incorrecto'}. ${p.explicacion}', p.correcta ? _bien : _mal),
+            child: _correccion(),
           ),
       ],
     ]);

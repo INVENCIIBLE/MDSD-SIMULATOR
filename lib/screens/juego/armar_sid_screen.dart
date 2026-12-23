@@ -141,15 +141,11 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   }
 
   void _volar(List<P> v) {
-    var largo = 0.0;
-    for (var i = 1; i < v.length; i++) {
-      largo += v[i].dist(v[i - 1]);
-    }
     setState(() => vuelo = v);
     if (MediaQuery.of(context).disableAnimations) {
       anim.value = 1;
     } else {
-      anim.duration = Duration(milliseconds: (largo / 1000 * 45).clamp(2000, 6000).round());
+      anim.duration = _duracionVuelo(v);
       anim.forward(from: 0);
     }
   }
@@ -479,6 +475,15 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
 // ---------------------------------------------------------------------------
 // Piezas que comparten la práctica y la prueba definitiva
 // ---------------------------------------------------------------------------
+
+/// Vuelo rápido: solo para ver por dónde va.
+Duration _duracionVuelo(List<P> v) {
+  var largo = 0.0;
+  for (var i = 1; i < v.length; i++) {
+    largo += v[i].dist(v[i - 1]);
+  }
+  return Duration(milliseconds: (largo / 1000 * 5).clamp(300, 700).round());
+}
 
 /// Marca un punto; tocar otra vez el último lo quita.
 void _alternar(List<String> marcada, String n) {

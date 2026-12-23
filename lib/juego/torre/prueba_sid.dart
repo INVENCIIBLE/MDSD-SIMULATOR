@@ -1,7 +1,8 @@
 // «Prueba definitiva» de las cartas de salida: 20 preguntas al azar, 10 de la
 // pista 36 y 10 de la 18, mezcladas. Son las mismas de los tres modos de
-// práctica (puntos, rutas y virajes), de memoria y con una sola respuesta. Se
-// corrige al final. La lógica de cada modo está en armar_sid.dart.
+// práctica (puntos, rutas y virajes), de memoria y con una sola respuesta. Más
+// de la mitad son de virajes, que es para lo que la torre usa la carta. La
+// lógica de cada modo está en armar_sid.dart.
 
 import 'dart:math';
 
@@ -53,7 +54,7 @@ class PreguntaSid {
         TipoPregunta.virajes => revisarVirajes(plan!.salida, dichos).correcta,
       };
 
-  /// Corrección que se lee al final: el error y la respuesta de la carta.
+  /// Corrección de la pregunta: el error y la respuesta de la carta.
   String get explicacion {
     final s = plan?.salida;
     final buena = switch (tipo) {
@@ -71,21 +72,19 @@ class PreguntaSid {
   }
 }
 
-/// Arma la prueba: por pista, tres preguntas de cada tipo y una más de un tipo
-/// al azar, sin repetir punto ni salida dentro del mismo tipo.
+/// Arma la prueba, 10 preguntas por pista: los virajes de todas sus salidas y el
+/// resto a medias entre rutas y puntos. No repite dentro del mismo tipo.
 List<PreguntaSid> armarPrueba([Random? azar]) {
   final r = azar ?? Random();
   final l = <PreguntaSid>[];
   for (final pista in const ['36', '18']) {
-    final extra = TipoPregunta.values[r.nextInt(TipoPregunta.values.length)];
-    for (final tipo in TipoPregunta.values) {
-      final n = tipo == extra ? 4 : 3;
-      if (tipo == TipoPregunta.puntos) {
-        l.addAll([for (final p in (puntosSid(pista)..shuffle(r)).take(n)) PreguntaSid.punto(pista, p)]);
-      } else {
-        l.addAll([for (final s in ([...sidsDe(pista)]..shuffle(r)).take(n)) PreguntaSid.avion(pista, tipo, avionAlAzar(s.nombre, r))]);
-      }
-    }
+    final sids = sidsDe(pista);
+    final resto = 10 - sids.length;
+    final rutas = (resto + r.nextInt(2)) ~/ 2; // si es impar, la que sobra va al azar
+    PreguntaSid avion(TipoPregunta t, Sid s) => PreguntaSid.avion(pista, t, avionAlAzar(s.nombre, r));
+    l.addAll([for (final s in sids) avion(TipoPregunta.virajes, s)]);
+    l.addAll([for (final s in ([...sids]..shuffle(r)).take(rutas)) avion(TipoPregunta.rutas, s)]);
+    l.addAll([for (final p in (puntosSid(pista)..shuffle(r)).take(resto - rutas)) PreguntaSid.punto(pista, p)]);
   }
   return l..shuffle(r);
 }
