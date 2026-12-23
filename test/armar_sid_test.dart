@@ -11,8 +11,8 @@ List<String> buena(String n) => [for (final p in sid(n).puntos) p.nombre];
 
 void main() {
   test('hay un plan por SID y su destino usa esa salida', () {
-    expect(planesSid.map((p) => p.sid).toSet(), sids36.map((s) => s.nombre).toSet());
-    for (final p in planesSid) {
+    expect(planesSid('36').map((p) => p.sid).toSet(), sids36.map((s) => s.nombre).toSet());
+    for (final p in planesSid('36')) {
       expect(sidPara(p.destino), p.sid);
     }
   });
@@ -48,11 +48,11 @@ void main() {
   });
 
   test('cualquier par de puntos se vuela y termina donde se marcó', () {
-    for (final a in puntosSid36) {
-      for (final b in puntosSid36.where((x) => x != a)) {
+    for (final a in puntosSid('36')) {
+      for (final b in puntosSid('36').where((x) => x != a)) {
         final v = vueloMarcado(sid('SERTI5L'), [a, b], const RevisionRuta(2, FalloRuta.corta, ''));
         expect(v.length, lessThan(3000), reason: '$a $b');
-        expect(v.last.dist(mapaSid36.puntos[b]!), lessThan(1), reason: '$a $b');
+        expect(v.last.dist(mapaSid('36').puntos[b]!), lessThan(1), reason: '$a $b');
       }
     }
   });
@@ -62,7 +62,7 @@ void main() {
       t.view.physicalSize = tam;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
-      await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(semilla: 1)));
+      await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(pista: '36', semilla: 1)));
 
       Future<void> tocar(String k) async {
         await t.scrollUntilVisible(find.byKey(Key(k)), 150, scrollable: find.byType(Scrollable).first);
@@ -103,7 +103,7 @@ void main() {
     t.view.physicalSize = const Size(1280, 1100);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(semilla: 1)));
+    await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(pista: '36', semilla: 1)));
     Future<void> tocar(String k) async {
       await t.ensureVisible(find.byKey(Key(k)));
       await t.tap(find.byKey(Key(k)));
@@ -143,9 +143,9 @@ void main() {
   });
 
   test('ronda de puntos: el que falla vuelve al final y todos salen a la primera', () {
-    final q = RondaPuntos(Random(2));
+    final q = RondaPuntos('36', Random(2));
     final primero = q.actual;
-    q.responder(puntosSid36.firstWhere((n) => n != primero));
+    q.responder(puntosSid('36').firstWhere((n) => n != primero));
     expect(q.resuelto, isFalse);
     q.siguiente(); // sin resolver no avanza
     expect(q.actual, primero);
@@ -161,8 +161,8 @@ void main() {
       q.siguiente();
       n++;
     }
-    expect(n, puntosSid36.length);
-    expect(q.sabidos, puntosSid36.toSet());
+    expect(n, puntosSid('36').length);
+    expect(q.sabidos, puntosSid('36').toSet());
   });
 
   for (final tam in [const Size(1280, 900), const Size(390, 844)]) {
@@ -170,7 +170,7 @@ void main() {
       t.view.physicalSize = tam;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
-      await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(semilla: 1)));
+      await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(pista: '36', semilla: 1)));
       expect(find.text('0 / 13'), findsOneWidget);
       RondaPuntos ronda() => (t.state(find.byType(ArmarSidScreen)) as dynamic).ronda as RondaPuntos;
       Future<void> tocar(String k) async {
@@ -182,7 +182,7 @@ void main() {
       }
 
       await tocar('armarMemoria');
-      final malo = puntosSid36.firstWhere((n) => n != ronda().actual);
+      final malo = puntosSid('36').firstWhere((n) => n != ronda().actual);
       await tocar('punto_$malo');
       expect(find.textContaining('No es $malo'), findsOneWidget);
       while (!ronda().terminada) {
@@ -250,7 +250,7 @@ void main() {
       t.view.physicalSize = tam;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
-      await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(semilla: 1)));
+      await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(pista: '36', semilla: 1)));
       await t.ensureVisible(find.text('Virajes'));
       await t.pump();
       await t.tap(find.text('Virajes'));
@@ -292,4 +292,108 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  group('pista 18', () {
+    const izq = GiroSalida.izquierda, der = GiroSalida.derecha;
+
+    test('un plan por SID, y las rutas de la tabla son correctas', () {
+      expect(planesSid('18').map((p) => p.sid).toSet(), sids18.map((s) => s.nombre).toSet());
+      for (final p in planesSid('18')) {
+        expect(sidPara(p.destino, pista: '18'), p.sid);
+        expect(revisarRuta(p.salida, buena(p.sid)).correcta, isTrue);
+      }
+      expect(puntosSid('18').length, 12);
+      // REXOL es obligatorio en todas.
+      expect(revisarRuta(sid('SERTI5J'), ['SERTI']).fallo, FalloRuta.punto);
+    });
+
+    test('derrotas y distancias dibujadas coinciden con la tabla (AD 2-27-2)', () {
+      const tabla = {
+        'REXOL>SD202': (54.23, 16.0), 'SD202>NUBIX': (54.30, 4.3), 'NUBIX>SD203': (338.31, 26.0), 'SD203>BACES': (279.31, 21.02),
+        'REXOL>SD204': (95.24, 12.0), 'SD204>SD205': (95.30, 5.0), 'SD205>SD215': (95.7, 4.22), 'SD215>TIBEK': (143.77, 5.0),
+        'REXOL>SERTI': (221.49, 33.62), 'REXOL>SD201': (264.66, 18.0), 'SD201>BRURY': (315.48, 7.52),
+      };
+      for (final e in tabla.entries) {
+        final [a, b] = e.key.split('>');
+        final v = mapaSid('18').puntos[b]! - mapaSid('18').puntos[a]!;
+        expect((atan2(v.x, v.y) * 180 / pi) % 360, closeTo(e.value.$1, 1), reason: e.key);
+        expect(v.largo / 1852, closeTo(e.value.$2, 0.15), reason: e.key);
+      }
+    });
+
+    test('virajes de cada SID según la carta', () {
+      final esperado = {
+        'BACES5J': [('REXOL', izq), ('NUBIX', izq), ('SD203', izq)],
+        'NUBIX5J': [('REXOL', izq)],
+        'TIBEK5J': [('REXOL', izq), ('SD215', der)],
+        'SERTI5J': [('REXOL', der)],
+        'BRURY5J': [('REXOL', der), ('SD201', der)],
+      };
+      final azar = Random(7);
+      for (final s in sids18) {
+        expect([for (final v in virajesDe(s)) (v.punto, v.giro)], esperado[s.nombre], reason: s.nombre);
+        for (final dichos in [[GiroSalida.rumboPista], [izq], [der], [izq, izq], [izq, der], [der, der], [izq, izq, izq], [izq, izq, izq, izq]]) {
+          final r = revisarVirajes(s, dichos);
+          expect(r.correcta, dichos.join() == [for (final v in virajesDe(s)) v.giro].join(), reason: '${s.nombre} $dichos');
+          expect(r.vuelo.length, inInclusiveRange(10, 3000));
+        }
+        expect(sidPara(avionAlAzar(s.nombre, azar).destino, pista: '18'), s.nombre);
+      }
+    });
+
+    for (final tam in [const Size(1280, 900), const Size(390, 844)]) {
+      testWidgets('pantalla (${tam.width.round()} px): los tres modos', (t) async {
+        t.view.physicalSize = tam;
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(pista: '18', semilla: 1)));
+        dynamic estado() => t.state(find.byType(ArmarSidScreen));
+        Future<void> tocar(String k) async {
+          await t.scrollUntilVisible(find.byKey(Key(k)), 150, scrollable: find.byType(Scrollable).first);
+          await t.ensureVisible(find.byKey(Key(k)));
+          await t.pump();
+          await t.tap(find.byKey(Key(k)));
+          await t.pump();
+        }
+
+        Future<void> volar() async {
+          await t.pump(const Duration(seconds: 7));
+          await t.pump();
+          expect(find.textContaining('✓ Correcto'), findsOneWidget);
+        }
+
+        expect(find.text('Puntos de la carta · pista 18'), findsOneWidget);
+        await tocar('armarMemoria');
+        while (!(estado().ronda as RondaPuntos).terminada) {
+          await tocar('punto_${estado().ronda.actual}');
+          await tocar('puntosSiguiente');
+        }
+        expect(find.text('12 / 12'), findsOneWidget);
+        await tocar('puntosARutas');
+        for (final s in sids18) {
+          await tocar('armarElegir_${s.nombre}');
+          for (final p in buena(s.nombre)) {
+            await tocar('armarPunto_$p');
+          }
+          await tocar('armarComprobar');
+          await volar();
+        }
+        expect(find.text('5 / 5'), findsOneWidget);
+        await t.ensureVisible(find.text('Virajes', skipOffstage: false));
+        await t.pump();
+        await t.tap(find.text('Virajes'));
+        await t.pump();
+        for (var i = 0; i < 5; i++) {
+          for (final v in virajesDe((estado().avion as PlanSid).salida)) {
+            await tocar('viraje_${v.giro.name}');
+          }
+          await tocar('virajesComprobar');
+          await volar();
+          await tocar('virajesOtro');
+        }
+        expect(find.text('Aciertos: 5 de 5'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
+  });
 }

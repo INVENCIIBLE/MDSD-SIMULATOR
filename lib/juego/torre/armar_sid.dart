@@ -1,11 +1,14 @@
 // Ejercicio «Arme la salida», en tres pasos: primero los puntos de la carta
 // (se señala uno y se dice su nombre) y después las rutas: el estudiante arma,
-// punto por punto, la SID de la pista 36 que trae el plan de vuelo, y el avión
+// punto por punto, la SID que trae el plan de vuelo, y el avión
 // la vuela. Por último, los virajes: sale un avión al azar y se dice hacia dónde
 // vira después de despegar, que es para lo que la torre usa la carta.
 //
-// Fuente: AIP República Dominicana, MDSD AD 2-27-4 a 2-27-7 (AIRAC 9-26). Los
-// puntos y las restricciones están en salidas_sid.dart.
+// Hay uno por pista en uso: la 36 (serie 5L) y la 18 (serie 5J).
+//
+// Fuente: AIP República Dominicana, AIRAC 9-26: MDSD AD 2-27-4 a 2-27-7 (RWY 36)
+// y 2-27-1 a 2-27-3 (RWY 18). Los puntos y las restricciones están en
+// salidas_sid.dart.
 
 import 'dart:math';
 
@@ -13,14 +16,16 @@ import 'fraseologia.dart' show Aerolinea, aerolineas;
 import 'motor_torre.dart' show P, destinosPorAerolinea, tipoPorAerolinea;
 import 'salidas_sid.dart';
 
-/// Geometría de la pista 36 con el umbral en (0,0): x al este, y al norte.
-final SalidasSid mapaSid36 = () {
-  final a = coordenadasSid['RW36']!, b = coordenadasSid['RW18']!;
-  return SalidasSid(const P(0, 0), P(-(b[1] - a[1]) * 60 * 1852 * cos(a[0] * pi / 180), (b[0] - a[0]) * 60 * 1852));
-}();
+final Map<String, SalidasSid> _mapas = {};
 
-/// Puntos que se pueden marcar: los de las seis SID, en orden alfabético.
-final List<String> puntosSid36 = {for (final s in sids36) for (final p in s.puntos) p.nombre}.toList()..sort();
+/// Geometría de una pista con su umbral en (0,0): x al este, y al norte.
+SalidasSid mapaSid(String pista) => _mapas[pista] ??= () {
+      final a = coordenadasSid['RW$pista']!, b = coordenadasSid[pista == '18' ? 'RW36' : 'RW18']!;
+      return SalidasSid(const P(0, 0), P(-(b[1] - a[1]) * 60 * 1852 * cos(a[0] * pi / 180), (b[0] - a[0]) * 60 * 1852), pista: pista);
+    }();
+
+/// Puntos que se pueden marcar: los de las SID de la pista, en orden alfabético.
+List<String> puntosSid(String pista) => {for (final s in sidsDe(pista)) for (final p in s.puntos) p.nombre}.toList()..sort();
 
 /// Costa de la carta, de oeste a este (latitud N, longitud W). Aproximada:
 /// medida sobre el dibujo, solo para orientarse.
@@ -33,8 +38,8 @@ const List<List<double>> costaSid = [
   [18.408, 69.138],
 ];
 
-/// Las SID de la 36 que pasan por un punto, según la tabla.
-List<Sid> sidsPor(String punto) => [for (final s in sids36) if (s.puntos.any((p) => p.nombre == punto)) s];
+/// Las SID de la pista que pasan por un punto, según la tabla.
+List<Sid> sidsPor(String punto, String pista) => [for (final s in sidsDe(pista)) if (s.puntos.any((p) => p.nombre == punto)) s];
 
 /// Ronda para aprenderse los puntos. El que no sale a la primera vuelve al
 /// final de la fila; termina cuando todos salieron a la primera.
@@ -49,7 +54,7 @@ class RondaPuntos {
   bool resuelto = false, visto = false;
   bool _aLaPrimera = true;
 
-  RondaPuntos([Random? azar]) : _fila = [...puntosSid36]..shuffle(azar ?? Random());
+  RondaPuntos(String pista, [Random? azar]) : _fila = puntosSid(pista)..shuffle(azar ?? Random());
 
   bool get terminada => _fila.isEmpty;
   String get actual => _fila.first;
@@ -90,7 +95,17 @@ class PlanSid {
 }
 
 /// Uno por SID; el destino usa la misma salida que en el simulador.
-const List<PlanSid> planesSid = [
+List<PlanSid> planesSid(String pista) => pista == '18' ? _planes18 : _planes36;
+
+const List<PlanSid> _planes18 = [
+  PlanSid('DAL1863', 'B739', 'KJFK', 'NUBIX5J'),
+  PlanSid('JBU1534', 'A320', 'TJSJ', 'TIBEK5J'),
+  PlanSid('DAL1905', 'B738', 'KATL', 'BACES5J'),
+  PlanSid('JBU106', 'A320', 'KMCO', 'BRURY5J'),
+  PlanSid('CMP820', 'B738', 'MPTO', 'SERTI5J'),
+];
+
+const List<PlanSid> _planes36 = [
   PlanSid('DAL1863', 'B739', 'KJFK', 'NUBIX5L'),
   PlanSid('JBU1534', 'A320', 'TJSJ', 'TIBEK5L'),
   PlanSid('DAL1905', 'B738', 'KATL', 'BACES5L'),
@@ -121,7 +136,7 @@ class RevisionRuta {
 /// Compara la ruta marcada con la SID y dice dónde está el primer error.
 ///
 /// COSCO antes de KNAPS vale igual que ir directo a KNAPS: el dibujo de la
-/// carta pasa por COSCO, pero la tabla solo lo lleva en NUBIX y TIBEK.
+/// carta de la 36 pasa por COSCO, pero la tabla solo lo lleva en NUBIX y TIBEK.
 RevisionRuta revisarRuta(Sid s, List<String> marcada) {
   final buena = [for (final p in s.puntos) p.nombre];
   if (buena.first == 'KNAPS' && marcada.isNotEmpty && marcada.first == 'COSCO') buena.insert(0, 'COSCO');
@@ -140,9 +155,9 @@ RevisionRuta revisarRuta(Sid s, List<String> marcada) {
   if (n == buena.length) {
     return RevisionRuta(n, FalloRuta.sobra, 'La ${s.escrito} termina en $desde. Sobra $mal.');
   }
-  final g = mapaSid36.puntos;
-  final aqui = n == 0 ? mapaSid36.finPista : g[marcada[n - 1]]!;
-  final antes = n == 0 ? mapaSid36.umbral : (n == 1 ? mapaSid36.finPista : g[marcada[n - 2]]!);
+  final mapa = mapaSid(s.pista), g = mapa.puntos;
+  final aqui = n == 0 ? mapa.finPista : g[marcada[n - 1]]!;
+  final antes = n == 0 ? mapa.umbral : (n == 1 ? mapa.finPista : g[marcada[n - 2]]!);
   final suyo = giroEn(antes, aqui, g[mal]!), carta = giroEn(antes, aqui, g[buena[n]]!);
   final String porque;
   if (buena.skip(n).contains(mal)) {
@@ -163,8 +178,8 @@ String _hace(GiroSalida g) => g == GiroSalida.rumboPista ? 'sigue recto' : 'vira
 List<P> vueloMarcado(Sid s, List<String> marcada, RevisionRuta r) {
   final hasta = marcada.take(r.fallo == FalloRuta.punto || r.fallo == FalloRuta.sobra ? r.bien + 1 : r.bien);
   if (hasta.isEmpty) return const [P(0, 0)];
-  final puntos = [for (final n in hasta) PuntoSid(n, '', sobrevuelo: n == 'COSCO')];
-  return trayectoriaSid(Sid('marcada', puntos, giro: s.giro), mapaSid36);
+  final puntos = [for (final n in hasta) PuntoSid(n, '', sobrevuelo: n == 'COSCO' || n == 'REXOL')];
+  return trayectoriaSid(Sid('marcada', puntos, pista: s.pista, giro: s.giro), mapaSid(s.pista));
 }
 
 /// Datos de la carta para llegar a un punto: derrota, distancia y altitud.
@@ -181,10 +196,11 @@ String datosTramo(PuntoSid p) {
 /// Avión al azar que sale por la SID [sid]: aerolínea y destino que en el
 /// simulador usan esa salida, con número de vuelo al azar.
 PlanSid avionAlAzar(String sid, Random azar) {
+  final pista = sidPorNombre(sid)!.pista;
   final vuelos = [
     for (final e in destinosPorAerolinea.entries)
       for (final d in e.value)
-        if (sidPara(d) == sid) (e.key, d),
+        if (sidPara(d, pista: pista) == sid) (e.key, d),
   ];
   final (codigo, destino) = vuelos[azar.nextInt(vuelos.length)];
   return PlanSid('$codigo${100 + azar.nextInt(2400)}', tipoPorAerolinea[codigo]!, destino, sid);
@@ -197,14 +213,14 @@ typedef VirajeSid = ({String punto, GiroSalida giro});
 
 /// Punto anterior a [n] en la SID (el final de la pista si es el primero).
 P _antesDe(Sid s, String n) {
-  final i = s.puntos.indexWhere((p) => p.nombre == n);
-  return i == 0 ? mapaSid36.finPista : mapaSid36.puntos[s.puntos[i - 1].nombre]!;
+  final i = s.puntos.indexWhere((p) => p.nombre == n), mapa = mapaSid(s.pista);
+  return i == 0 ? mapa.finPista : mapa.puntos[s.puntos[i - 1].nombre]!;
 }
 
 /// Virajes de una SID en orden y dónde se hacen. Vacío si sigue recto.
 List<VirajeSid> virajesDe(Sid s) => [
       for (var i = 0; i + 1 < s.puntos.length; i++)
-        if (giroEn(_antesDe(s, s.puntos[i].nombre), mapaSid36.puntos[s.puntos[i].nombre]!, mapaSid36.puntos[s.puntos[i + 1].nombre]!) case final g
+        if (giroEn(_antesDe(s, s.puntos[i].nombre), mapaSid(s.pista).puntos[s.puntos[i].nombre]!, mapaSid(s.pista).puntos[s.puntos[i + 1].nombre]!) case final g
             when g != GiroSalida.rumboPista)
           (punto: s.puntos[i].nombre, giro: g),
     ];
@@ -237,7 +253,7 @@ RevisionVirajes revisarVirajes(Sid s, List<GiroSalida> dichos) {
     k++;
   }
   if (k == buenos.length && k == dijo.length) {
-    return RevisionVirajes(null, 'La ${s.escrito} ${describirVirajes(s)}.', mapaSid36.vuelo(s));
+    return RevisionVirajes(null, 'La ${s.escrito} ${describirVirajes(s)}.', mapaSid(s.pista).vuelo(s));
   }
   final suyo = k < dijo.length ? dijo[k] : GiroSalida.rumboPista;
   final String punto, mensaje;
@@ -256,10 +272,10 @@ RevisionVirajes revisarVirajes(Sid s, List<GiroSalida> dichos) {
 
 /// Vuela la SID hasta [punto] y ahí hace [giro] (90° o recto) unas 8 NM.
 List<P> _vueloDesviado(Sid s, String punto, GiroSalida giro) {
-  final aqui = mapaSid36.puntos[punto]!;
+  final aqui = mapaSid(s.pista).puntos[punto]!;
   final v = aqui - _antesDe(s, punto);
   final u = v * (15000 / v.largo);
-  final g = SalidasSid(mapaSid36.umbral, mapaSid36.finPista);
+  final g = SalidasSid(mapaSid(s.pista).umbral, mapaSid(s.pista).finPista, pista: s.pista);
   g.puntos['DESVIO'] = aqui +
       switch (giro) {
         GiroSalida.izquierda => P(-u.y, u.x),
@@ -267,5 +283,5 @@ List<P> _vueloDesviado(Sid s, String punto, GiroSalida giro) {
         GiroSalida.rumboPista => u,
       };
   final hasta = s.puntos.indexWhere((p) => p.nombre == punto) + 1;
-  return trayectoriaSid(Sid('desviada', [...s.puntos.take(hasta), const PuntoSid('DESVIO', '')], giro: s.giro), g);
+  return trayectoriaSid(Sid('desviada', [...s.puntos.take(hasta), const PuntoSid('DESVIO', '')], pista: s.pista, giro: s.giro), g);
 }

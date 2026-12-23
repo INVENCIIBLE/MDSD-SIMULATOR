@@ -1,5 +1,5 @@
 // Ejercicio «Arme la salida» (ver lib/juego/torre/armar_sid.dart): mapa con la
-// pista 36 a la izquierda y el panel a la derecha. Empieza por los puntos: se
+// pista a la izquierda y el panel a la derecha. Empieza por los puntos: se
 // señala uno y se elige su nombre. En las rutas sale un plan de vuelo, se marcan
 // sus puntos en orden y, al comprobar, el avión vuela lo marcado. En los virajes
 // sale un avión al azar y se dice hacia dónde vira.
@@ -11,9 +11,12 @@ part of 'ejercicios_salidas_screen.dart';
 enum _Modo { puntos, rutas, virajes }
 
 class ArmarSidScreen extends StatefulWidget {
+  /// Pista en uso: '36' (SID 5L) o '18' (SID 5J).
+  final String pista;
+
   /// Semilla para las pruebas (null = al azar).
   final int? semilla;
-  const ArmarSidScreen({super.key, this.semilla});
+  const ArmarSidScreen({super.key, required this.pista, this.semilla});
 
   @override
   State<ArmarSidScreen> createState() => _ArmarSidScreenState();
@@ -21,11 +24,15 @@ class ArmarSidScreen extends StatefulWidget {
 
 class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProviderStateMixin {
   late final Random azar = Random(widget.semilla);
+  String get pista => widget.pista;
+  late final List<PlanSid> planes = planesSid(pista);
+  late final List<String> puntos = puntosSid(pista);
+  late final SalidasSid mapa = mapaSid(pista);
 
   _Modo modo = _Modo.puntos;
 
   // Puntos.
-  late RondaPuntos ronda = RondaPuntos(azar);
+  late RondaPuntos ronda = RondaPuntos(pista, azar);
 
   // Rutas.
   late PlanSid plan;
@@ -74,13 +81,13 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   bool get listo => vuelo.isNotEmpty && anim.isCompleted;
 
   PlanSid _alAzar([PlanSid? menos]) {
-    if (porSalir.isEmpty) porSalir.addAll([...planesSid]..shuffle(azar));
+    if (porSalir.isEmpty) porSalir.addAll([...planes]..shuffle(azar));
     if (porSalir.last == menos) porSalir.insert(0, porSalir.removeLast());
     return porSalir.removeLast();
   }
 
   PlanSid _otroAvion([String? menos]) {
-    if (_porVirar.isEmpty) _porVirar.addAll([for (final s in sids36) s.nombre]..shuffle(azar));
+    if (_porVirar.isEmpty) _porVirar.addAll([for (final s in sidsDe(pista)) s.nombre]..shuffle(azar));
     if (_porVirar.last == menos) _porVirar.insert(0, _porVirar.removeLast());
     return avionAlAzar(_porVirar.removeLast(), azar);
   }
@@ -163,9 +170,9 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         backgroundColor: _tarjeta,
         foregroundColor: Colors.white,
         title: Text(switch (modo) {
-          _Modo.puntos => 'Puntos de la carta · pista 36',
-          _Modo.rutas => 'Arme la salida · pista 36',
-          _Modo.virajes => 'Virajes de salida · pista 36',
+          _Modo.puntos => 'Puntos de la carta · pista $pista',
+          _Modo.rutas => 'Arme la salida · pista $pista',
+          _Modo.virajes => 'Virajes de salida · pista $pista',
         }),
         actions: [
           Center(
@@ -173,8 +180,8 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
               padding: const EdgeInsets.only(right: 16),
               child: Text(
                 switch (modo) {
-                  _Modo.puntos => '${ronda.sabidos.length} / ${puntosSid36.length}',
-                  _Modo.rutas => '${logradas.length} / ${planesSid.length}',
+                  _Modo.puntos => '${ronda.sabidos.length} / ${puntos.length}',
+                  _Modo.rutas => '${logradas.length} / ${planes.length}',
                   _Modo.virajes => 'Aciertos: $aciertos de $hechos',
                 },
                 key: const Key('armarProgreso'),
@@ -209,7 +216,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   Widget _mapa() => ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: LayoutBuilder(builder: (context, c) {
-          final vista = _VistaSid36(c.biggest);
+          final vista = _VistaSid(pista, c.biggest);
           return GestureDetector(
             key: const Key('armarMapa'),
             onTapUp: memoria || modo != _Modo.rutas
@@ -229,7 +236,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         }),
       );
 
-  _PintorArmar _pintor(_VistaSid36 vista) => switch (modo) {
+  _PintorArmar _pintor(_VistaSid vista) => switch (modo) {
         _Modo.puntos => _PintorArmar(
             vista: vista,
             sid: sid,
@@ -238,13 +245,14 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
             resuelto: ronda.resuelto,
             fallado: ronda.fallado,
             sabidos: {...ronda.sabidos},
+            trazas: true,
           ),
         _Modo.rutas => _PintorArmar(
             vista: vista,
             sid: sid,
             marcada: [...marcada],
             fallado: listo && _tramoMalo ? marcada[revision!.bien] : null,
-            quiebre: !_tramoMalo ? null : (revision!.bien == 0 ? mapaSid36.finPista : mapaSid36.puntos[marcada[revision!.bien - 1]]!),
+            quiebre: !_tramoMalo ? null : (revision!.bien == 0 ? mapa.finPista : mapa.puntos[marcada[revision!.bien - 1]]!),
             corta: revision?.fallo == FalloRuta.corta,
             vuelo: vuelo,
             t: anim.value,
@@ -257,7 +265,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
             sid: avion.salida,
             marcada: listo ? [for (final p in avion.salida.puntos) p.nombre] : const [],
             fallado: listo ? revisionVirajes?.punto : null,
-            quiebre: mapaSid36.puntos[revisionVirajes?.punto],
+            quiebre: mapa.puntos[revisionVirajes?.punto],
             vuelo: vuelo,
             t: anim.value,
             nombres: !memoria || listo,
@@ -310,7 +318,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
               : (v) => setState(() {
                     _siguienteAvion();
                     aciertos = hechos = 0;
-                    ronda = RondaPuntos(azar);
+                    ronda = RondaPuntos(pista, azar);
                     memoria = v;
                   }),
         ),
@@ -333,20 +341,20 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
     final q = ronda;
     if (q.terminada) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _aviso(const Key('puntosFin'), memoria ? '✓ Se sabe los ${puntosSid36.length} puntos de memoria.' : '✓ Completó los ${puntosSid36.length} puntos viendo los nombres. Ahora encienda «De memoria».', _bien),
+        _aviso(const Key('puntosFin'), memoria ? '✓ Se sabe los ${puntos.length} puntos de memoria.' : '✓ Completó los ${puntos.length} puntos viendo los nombres. Ahora encienda «De memoria».', _bien),
         const SizedBox(height: 12),
         if (memoria) ...[
           FilledButton.icon(key: const Key('puntosARutas'), onPressed: () => setState(() => modo = _Modo.rutas), icon: const Icon(Icons.route), label: const Text('Pasar a las rutas')),
           const SizedBox(height: 8),
         ],
-        OutlinedButton.icon(key: const Key('puntosOtraRonda'), onPressed: () => setState(() => ronda = RondaPuntos(azar)), icon: const Icon(Icons.replay, size: 18), label: const Text('Otra ronda')),
+        OutlinedButton.icon(key: const Key('puntosOtraRonda'), onPressed: () => setState(() => ronda = RondaPuntos(pista, azar)), icon: const Icon(Icons.replay, size: 18), label: const Text('Otra ronda')),
       ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Text('¿Cómo se llama el punto señalado?', style: TextStyle(color: _acento, fontSize: 20, fontWeight: FontWeight.w800)),
       const SizedBox(height: 12),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final n in puntosSid36)
+        for (final n in puntos)
           ActionChip(
             key: Key('punto_$n'),
             label: Text(n),
@@ -357,7 +365,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
       if (q.resuelto) ...[
         _aviso(
           const Key('puntosResultado'),
-          '${q.visto ? 'Es' : '✓ Correcto: es'} ${q.actual}. En la tabla de la carta lo llevan: ${sidsPor(q.actual).map((s) => s.escrito).join(', ')}.',
+          '${q.visto ? 'Es' : '✓ Correcto: es'} ${q.actual}. En la tabla de la carta lo llevan: ${sidsPor(q.actual, pista).map((s) => s.escrito).join(', ')}.',
           q.visto ? _acento : _bien,
         ),
         const SizedBox(height: 12),
@@ -386,7 +394,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           const SizedBox(height: 6),
           _dato('Indicativo', plan.indicativo),
           _dato('Tipo', plan.tipo),
-          _dato('Salida', 'MDSD, pista 36'),
+          _dato('Salida', 'MDSD, pista $pista'),
           _dato('Destino', plan.destino),
           _dato('Ruta', plan.ruta),
         ]),
@@ -399,7 +407,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
       const SizedBox(height: 20),
       _titulo('Elegir otra salida'),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final p in planesSid)
+        for (final p in planes)
           ChoiceChip(
             key: Key('armarElegir_${p.sid}'),
             label: Text('${p.salida.escrito}${logradas.contains(p.sid) ? ' ✓' : ''}'),
@@ -493,7 +501,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   Widget _ruta() {
     final r = listo ? revision : null;
     return Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-      const Text('Pista 36', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      Text('Pista $pista', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
       for (final (i, n) in marcada.indexed) ...[
         const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
         Text(
@@ -514,7 +522,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         Text(memoria ? 'Elija los nombres de los puntos en orden, hasta el final de la salida.' : 'Marque los puntos en orden, en el mapa o aquí, hasta el final de la salida.', style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.3)),
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final n in puntosSid36)
+          for (final n in puntos)
             FilterChip(
               key: Key('armarPunto_$n'),
               label: Text(n),
@@ -568,12 +576,15 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
 }
 
 /// Encaje del mapa de la carta en la pantalla, con el norte arriba.
-class _VistaSid36 {
+class _VistaSid {
+  final String pista;
   final Size size;
+  late final List<String> puntos = puntosSid(pista);
+  late final SalidasSid mapa = mapaSid(pista);
   late final double _esc, _x, _y;
 
-  _VistaSid36(this.size) {
-    final ps = [for (final n in puntosSid36) mapaSid36.puntos[n]!];
+  _VistaSid(this.pista, this.size) {
+    final ps = [for (final n in puntos) mapa.puntos[n]!];
     final x0 = ps.map((p) => p.x).reduce(min), x1 = ps.map((p) => p.x).reduce(max);
     final y0 = ps.map((p) => p.y).reduce(min), y1 = ps.map((p) => p.y).reduce(max);
     // Márgenes para los nombres: a la derecha van más anchos.
@@ -584,21 +595,21 @@ class _VistaSid36 {
   }
 
   Offset aPantalla(P p) => Offset(_x + p.x * _esc, _y - p.y * _esc);
-  Offset punto(String n) => aPantalla(mapaSid36.puntos[n]!);
+  Offset punto(String n) => aPantalla(mapa.puntos[n]!);
   Offset geo(List<double> c) {
-    final ref = coordenadasSid['RW36']!;
+    final ref = coordenadasSid['RW$pista']!;
     return aPantalla(P(-(c[1] - ref[1]) * 60 * 1852 * cos(ref[0] * pi / 180), (c[0] - ref[0]) * 60 * 1852));
   }
 
   /// Punto de la carta más cercano al toque (null si queda lejos).
   String? cercano(Offset o) {
-    final n = puntosSid36.reduce((a, b) => (punto(a) - o).distance <= (punto(b) - o).distance ? a : b);
+    final n = puntos.reduce((a, b) => (punto(a) - o).distance <= (punto(b) - o).distance ? a : b);
     return (punto(n) - o).distance <= 30 ? n : null;
   }
 }
 
 class _PintorArmar extends CustomPainter {
-  final _VistaSid36 vista;
+  final _VistaSid vista;
   final Sid sid;
   final List<String> marcada;
   final List<P> vuelo;
@@ -618,6 +629,9 @@ class _PintorArmar extends CustomPainter {
   final String? foco, fallado;
   final bool resuelto;
   final Set<String> sabidos;
+
+  /// Dibujar las rutas de todas las SID de la pista, como en la carta.
+  final bool trazas;
   _PintorArmar({
     required this.vista,
     required this.sid,
@@ -628,6 +642,7 @@ class _PintorArmar extends CustomPainter {
     this.fallado,
     this.resuelto = false,
     this.sabidos = const {},
+    this.trazas = false,
     this.vuelo = const [],
     this.t = 0,
     required this.nombres,
@@ -670,15 +685,28 @@ class _PintorArmar extends CustomPainter {
     c.drawPath(mar, Paint()..color = const Color(0xFF17394A));
     _texto(c, 'Norte arriba · costa aproximada', Offset(size.width / 2, 14), color: Colors.white54, tam: 12);
 
+    if (trazas) {
+      // En un solo trazo: así los tramos que comparten varias SID no se ven más fuertes.
+      final todas = Path();
+      for (final s in vista.mapa.lista) {
+        todas.addPolygon([for (final p in vista.mapa.vuelo(s)) vista.aPantalla(p)], false);
+      }
+      c.drawPath(todas, Paint()
+        ..color = const Color(0xFF7F9A9C)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round);
+    }
+
     // Pista: al menos 22 px para que se vea.
-    final umbral = vista.aPantalla(mapaSid36.umbral);
-    final finReal = vista.aPantalla(mapaSid36.finPista);
+    final umbral = vista.aPantalla(vista.mapa.umbral);
+    final finReal = vista.aPantalla(vista.mapa.finPista);
     final dir = (finReal - umbral) / (finReal - umbral).distance;
     final fin = umbral + dir * max(22, (finReal - umbral).distance);
     c.drawLine(umbral, fin, Paint()
       ..color = const Color(0xFF9E9E9E)
       ..strokeWidth = 7);
-    _texto(c, '36', umbral + const Offset(8, 24), tam: 12);
+    _texto(c, vista.pista, umbral - dir * 25, tam: 12);
 
     if (verCarta) _punteada(c, [umbral, for (final p in sid.puntos) vista.punto(p.nombre)], _acento);
 
@@ -687,7 +715,7 @@ class _PintorArmar extends CustomPainter {
     }
 
     // Puntos: estrella de la carta, nombre y orden en que se marcó.
-    for (final n in puntosSid36) {
+    for (final n in vista.puntos) {
       final o = vista.punto(n);
       final i = pistas ? marcada.indexOf(n) : -1;
       final mal = n == fallado;
@@ -760,7 +788,11 @@ class _PintorArmar extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(c, switch (n) {
-      'OVUNA' || 'NUBIX' => o + Offset(-tp.width / 2, -12 - tp.height),
+      'BACES' when vista.pista == '18' => o + Offset(-tp.width - 18, -tp.height / 2),
+      'NUBIX' when vista.pista == '18' => o + Offset(18, -tp.height / 2),
+      'REXOL' => o + Offset(-tp.width - 18, -tp.height / 2),
+      'SD201' || 'SD204' => o + Offset(-tp.width / 2, 11),
+      'OVUNA' || 'NUBIX' || 'BRURY' || 'SD205' => o + Offset(-tp.width / 2, -12 - tp.height),
       'SD216' => o + Offset(-tp.width / 2, 11),
       'SD214' => o + Offset(-tp.width * 0.75, 10),
       _ => o + Offset(18, -tp.height / 2),
