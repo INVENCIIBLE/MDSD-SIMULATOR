@@ -12,11 +12,13 @@ import 'package:flutter/services.dart';
 import '../../juego/torre/armar_sid.dart';
 import '../../juego/torre/destinos_sid.dart';
 import '../../juego/torre/ejercicios_salidas.dart';
+import '../../juego/torre/mapa_fir.dart';
 import '../../juego/torre/motor_torre.dart' show P;
 import '../../juego/torre/prueba_sid.dart';
 import '../../juego/torre/salidas_sid.dart';
 
 part 'armar_sid_screen.dart';
+part 'mapa_fir_vista.dart';
 part 'prueba_sid_screen.dart';
 
 const _fondo = Color(0xFF0E1A1F);

@@ -38,7 +38,7 @@ void main() {
     expect(chuma.explicacion({'NUBIX5L'}), contains('NUBIX 5L o la TIBEK 5L'));
     const malvn = PreguntaDestino.salida('36', 'MALVN');
     expect(malvn.correcta({'OVUNA5L'}), isFalse);
-    expect(malvn.explicacion({'OVUNA5L'}), 'La OVUNA 5L va a ONPAD, DCR, ETBOD. Con la pista 36, MALVN sale por la IPSIX 5L.');
+    expect(malvn.explicacion({'OVUNA5L'}), 'La OVUNA 5L va a ONPAD, DCR, ETBOD. Con la pista 36, MALVN sale por la IPSIX 5L y queda a 155 NM al noroeste de Las Américas.');
     final ipsix = PreguntaDestino.puntos('36', sidPorNombre('IPSIX5L')!);
     expect(ipsix.correcta({'RETAK', 'MALVN'}), isTrue);
     expect(ipsix.correcta({'MALVN'}), isFalse);
@@ -120,4 +120,58 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('se contesta tocando el mapa y el recuadro enseña cada salida', (t) async {
+    t.view.physicalSize = const Size(1280, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: ArmarSidScreen(semilla: 2)));
+    dynamic e() => t.state(find.byType(ArmarSidScreen));
+    await t.tap(find.text('Destinos'));
+    await t.pump();
+    await t.ensureVisible(find.byKey(const Key('destinosVer_TIBEK5L')));
+    await t.tap(find.byKey(const Key('destinosVer_TIBEK5L')));
+    await t.pump();
+    expect((e().elegidas as Set).isEmpty && !(e().destinoRevisado as bool), isTrue);
+
+    final m = t.getRect(find.byKey(const Key('destinosMapa')));
+    Future<Set<String>> tocarTodo(bool Function() basta) async {
+      final vistos = <String>{};
+      for (var y = m.top + 10; y < m.bottom && !basta(); y += 30) {
+        for (var x = m.left + 10; x < m.right && !basta(); x += 30) {
+          await t.tapAt(Offset(x, y));
+          await t.pump();
+          vistos.addAll((e().elegidas as Set<String>));
+        }
+      }
+      return vistos;
+    }
+
+    var salida = false, puntos = false;
+    for (var i = 0; i < 60 && !(salida && puntos); i++) {
+      final q = e().rondaDestinos.actual as PreguntaDestino;
+      if (q.punto != null) {
+        // Un toque en el final de una SID la elige y la vuela.
+        await tocarTodo(() => e().destinoRevisado as bool);
+        expect(sidPorNombre((e().elegidas as Set<String>).single)!.pista, '36');
+        salida = true;
+      } else {
+        // Se alcanzan los 12 puntos desde el mapa.
+        expect(await tocarTodo(() => false), puntosDestino.toSet());
+        if ((e().elegidas as Set).isEmpty) await t.tap(find.byKey(Key('destino_${puntosDestino.first}')));
+        await t.pump();
+        await t.ensureVisible(find.byKey(const Key('destinosComprobar')));
+        await t.tap(find.byKey(const Key('destinosComprobar')));
+        puntos = true;
+      }
+      await t.pump(const Duration(milliseconds: 10));
+      await t.pump(const Duration(milliseconds: 750));
+      await t.pump();
+      await t.ensureVisible(find.byKey(const Key('destinosSiguiente')));
+      await t.tap(find.byKey(const Key('destinosSiguiente')));
+      await t.pump();
+    }
+    expect(salida && puntos, isTrue);
+    expect(t.takeException(), isNull);
+  });
 }

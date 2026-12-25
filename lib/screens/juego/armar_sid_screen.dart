@@ -56,6 +56,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   RondaDestinos get rondaDestinos => _rondasDestinos[pista] ??= RondaDestinos(pista, azar);
   final Set<String> elegidas = {};
   bool destinoRevisado = false;
+  String? _explorada; // SID del recuadro que se enseña en el mapa
 
   List<P> vuelo = const [];
 
@@ -112,6 +113,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
     if (destinoRevisado) rondaDestinos.siguiente(bien: rondaDestinos.actual.correcta(elegidas));
     destinoRevisado = false;
     elegidas.clear();
+    _explorada = null;
     anim.reset();
     marcada.clear();
     revision = null;
@@ -152,11 +154,25 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
     _volar(r.vuelo);
   }
 
-  /// Vuela la SID elegida o, si se preguntan los puntos, la de la pregunta.
+  /// Vuela la SID y, si es la buena, sigue hasta el punto. Si se preguntan los
+  /// puntos, vuela la SID de la pregunta.
   void _comprobarDestino() {
     final q = rondaDestinos.actual;
     destinoRevisado = true;
-    _volar(mapaSid(pista).vuelo(q.sid ?? sidPorNombre(elegidas.first)!));
+    _explorada = null;
+    final s = q.sid ?? sidPorNombre(elegidas.first)!;
+    _volar(vueloHasta(s, q.punto != null && q.correcta(elegidas) ? q.punto : null));
+  }
+
+  /// Marca o quita un punto; si se pregunta la salida, la elige y comprueba.
+  void _elegirDestino(String n) {
+    if (destinoRevisado || rondaDestinos.terminada) return;
+    if (rondaDestinos.actual.punto != null) {
+      elegidas.add(n);
+      _comprobarDestino();
+    } else {
+      setState(() => elegidas.contains(n) ? elegidas.remove(n) : elegidas.add(n));
+    }
   }
 
   void _volar(List<P> v) {
@@ -222,6 +238,17 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
               ]),
             );
           }
+          if (modo == _Modo.destinos) {
+            // Se contesta y se explora sobre el mapa: se queda fijo arriba.
+            return Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                SizedBox(height: c.maxHeight * 0.45, child: _mapa()),
+                const SizedBox(height: 14),
+                Expanded(child: SingleChildScrollView(child: _panel())),
+              ]),
+            );
+          }
           return ListView(padding: const EdgeInsets.all(14), children: [
             SizedBox(height: 440, child: _mapa()),
             const SizedBox(height: 14),
@@ -235,6 +262,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   Widget _mapa() => ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: LayoutBuilder(builder: (context, c) {
+          if (modo == _Modo.destinos) return _mapaFir(_VistaFir(pista, c.biggest));
           final vista = _VistaSid(pista, c.biggest);
           return GestureDetector(
             key: const Key('armarMapa'),
@@ -269,25 +297,81 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         _Modo.rutas => _pintorRuta(vista, sid, marcada, revision,
             vuelo: vuelo, t: anim.value, nombres: !memoria || listo, pistas: !memoria || revision != null, verCarta: verCarta),
         _Modo.virajes => _pintorVirajes(vista, avion.salida, revisionVirajes, vuelo: vuelo, t: anim.value, nombres: !memoria || listo, verCarta: verCarta),
-        _Modo.destinos => _pintorDestino(vista),
+        _Modo.destinos => throw StateError('usa _mapaFir'),
       };
 
-  _PintorArmar _pintorDestino(_VistaSid vista) {
+  /// Mapa de la FIR: se toca el final de una SID o los puntos, según la pregunta.
+  Widget _mapaFir(_VistaFir vista) => GestureDetector(
+        key: const Key('destinosMapa'),
+        onTapUp: (d) {
+          if (rondaDestinos.terminada) return;
+          final n = rondaDestinos.actual.punto != null
+              ? vista.cercano(d.localPosition, {for (final s in sidsDe(pista)) s.nombre: vista.finDe(s)})
+              : vista.cercano(d.localPosition, {for (final p in puntosDestino) p: vista.fir(p)});
+          if (n != null) _elegirDestino(n);
+        },
+        child: AnimatedBuilder(animation: anim, builder: (_, _) => CustomPaint(size: Size.infinite, painter: _pintorFir(vista))),
+      );
+
+  _PintorFir _pintorFir(_VistaFir vista) {
     final q = rondaDestinos.terminada ? null : rondaDestinos.actual;
-    // Eligió otra SID: va en rojo y la buena, punteada.
-    final otra = destinoRevisado && q!.punto != null && !q.correcta(elegidas);
-    final s = q?.salida ?? sidsDe(pista).first;
-    final volada = destinoRevisado && q!.punto != null ? sidPorNombre(elegidas.first)! : s;
-    return _PintorArmar(
+    final nombres = !memoria || listo || q == null;
+    List<_TramoFir> abanico(Sid s, Iterable<String> puntos, Color col, {bool punteado = true}) => [
+          for (final p in puntos) (camino: [mapaSid(pista).puntos[s.fin]!, firEnMapa(p, pista)], color: col, punteado: punteado),
+        ];
+
+    if (!destinoRevisado) {
+      final x = _explorada == null ? null : sidPorNombre(_explorada!);
+      final verPunto = q?.punto != null && !memoria && x == null; // de memoria no se enseña dónde queda
+      return _PintorFir(
+        vista: vista,
+        nombres: nombres,
+        foco: verPunto ? q!.punto : null,
+        puntos: {
+          if (verPunto) q!.punto!: _acento,
+          for (final p in x == null ? elegidas : destinosSid[x.nombre]!) p: _acento,
+        },
+        salidas: {if (x != null) x.nombre: _acento},
+        tramos: x == null ? const [] : [(camino: mapaSid(pista).vuelo(x), color: _acento, punteado: false), ...abanico(x, destinosSid[x.nombre]!, _acento)],
+      );
+    }
+
+    final bien = q!.correcta(elegidas);
+    if (q.punto case final punto?) {
+      final elegida = sidPorNombre(elegidas.first)!;
+      final buenas = bien ? [elegida] : sidsHacia(punto, pista);
+      return _PintorFir(
+        vista: vista,
+        nombres: nombres,
+        foco: listo ? punto : null,
+        puntos: {if (listo) punto: bien ? _bien : _acento},
+        salidas: {
+          if (listo && !bien) elegida.nombre: _mal,
+          if (listo) for (final s in buenas) s.nombre: bien ? _bien : _acento,
+        },
+        tramos: [if (listo && !bien) for (final s in buenas) (camino: vueloHasta(s, punto), color: _acento, punteado: true)],
+        vuelo: vuelo,
+        colorVuelo: bien ? _bien : _mal,
+        t: anim.value,
+      );
+    }
+    // Se preguntaron los puntos: verde el que dijo bien, punteado el que faltó.
+    final s = q.sid!, suyos = destinosSid[s.nombre]!;
+    return _PintorFir(
       vista: vista,
-      sid: s,
-      marcada: listo ? [for (final p in (otra ? s : volada).puntos) p.nombre] : const [],
-      quiebre: otra ? vista.mapa.umbral : null,
+      nombres: nombres,
+      puntos: {
+        if (listo) for (final p in {...suyos, ...elegidas}) p: !suyos.contains(p) ? _mal : (elegidas.contains(p) ? _bien : _acento),
+      },
+      salidas: {s.nombre: _bien},
+      tramos: [
+        if (listo) ...[
+          ...abanico(s, suyos.where(elegidas.contains), _bien, punteado: false),
+          ...abanico(s, suyos.where((p) => !elegidas.contains(p)), _acento),
+        ],
+      ],
       vuelo: vuelo,
       t: anim.value,
-      nombres: !memoria || listo || q == null,
-      trazas: !destinoRevisado,
-      verCarta: listo && otra,
     );
   }
 
@@ -335,7 +419,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           key: const Key('armarMemoria'),
           contentPadding: EdgeInsets.zero,
           title: const Text('De memoria', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-          subtitle: Text('Oculta ${modo == _Modo.destinos ? 'el recuadro' : 'los nombres del mapa'} y empieza de nuevo', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+          subtitle: Text('Oculta ${modo == _Modo.destinos ? 'nombres y recuadro' : 'los nombres del mapa'} y empieza de nuevo', style: const TextStyle(color: Colors.white54, fontSize: 12)),
           value: memoria,
           onChanged: volando
               ? null
@@ -494,12 +578,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
             ActionChip(
               key: Key('destino_${s.nombre}'),
               label: Text(s.escrito),
-              onPressed: destinoRevisado
-                  ? null
-                  : () {
-                      elegidas.add(s.nombre);
-                      _comprobarDestino();
-                    },
+              onPressed: destinoRevisado ? null : () => _elegirDestino(s.nombre),
             ),
         ])
       else ...[
@@ -510,7 +589,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
               label: Text(p),
               selected: elegidas.contains(p),
               showCheckmark: false,
-              onSelected: destinoRevisado ? null : (v) => setState(() => v ? elegidas.add(p) : elegidas.remove(p)),
+              onSelected: destinoRevisado ? null : (_) => _elegirDestino(p),
             ),
         ]),
         const SizedBox(height: 12),
@@ -521,10 +600,10 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           label: const Text('Comprobar'),
         ),
         const SizedBox(height: 8),
-        const Text('Marque todos los puntos de esa salida.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+        const Text('Marque todos los puntos de esa salida, aquí o en el mapa.', style: TextStyle(color: Colors.white54, fontSize: 12)),
       ],
       const SizedBox(height: 8),
-      const Text('La que falle vuelve a salir al final.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+      Text(q.punto != null && !listo ? 'También puede tocar en el mapa el final de la salida. La que falle vuelve al final.' : 'La que falle vuelve a salir al final.', style: const TextStyle(color: Colors.white54, fontSize: 12)),
       if (!memoria) ...[
         const SizedBox(height: 16),
         Container(
@@ -533,7 +612,19 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(12)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _titulo('Puntos a los que se dirige · pista $pista'),
-            for (final s in sidsDe(pista)) _dato(s.escrito, destinosSid[s.nombre]!.join(' · ')),
+            const Text('Toque una salida para verla en el mapa.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+            const SizedBox(height: 4),
+            for (final s in sidsDe(pista))
+              InkWell(
+                key: Key('destinosVer_${s.nombre}'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: destinoRevisado ? null : () => setState(() => _explorada = _explorada == s.nombre ? null : s.nombre),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                  decoration: BoxDecoration(color: _explorada == s.nombre ? _acento.withValues(alpha: 0.18) : null, borderRadius: BorderRadius.circular(8)),
+                  child: _dato(s.escrito, destinosSid[s.nombre]!.join(' · ')),
+                ),
+              ),
             const SizedBox(height: 8),
             const Text('$notaChuma\n$notaPalas Sale por SERTI.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.35)),
           ]),

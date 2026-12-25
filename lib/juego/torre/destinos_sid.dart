@@ -8,6 +8,7 @@
 
 import 'dart:math';
 
+import 'mapa_fir.dart';
 import 'salidas_sid.dart';
 
 /// Puntos a los que se dirige cada SID. PALAS va aparte: ver [notaPalas].
@@ -67,7 +68,7 @@ class PreguntaDestino {
     if (punto case final p?) {
       final dijo = sidPorNombre(elegidas.first)!;
       antes = correcta(elegidas) ? '' : 'La ${_vaA(dijo)}. ';
-      buena = 'Con la pista $pista, $p sale por la ${sidsHacia(p, pista).map((s) => s.escrito).join(' o la ')}.';
+      buena = 'Con la pista $pista, $p sale por la ${sidsHacia(p, pista).map((s) => s.escrito).join(' o la ')} y queda ${dondeQueda(p)}.';
     } else {
       final suyos = destinosSid[sid!.nombre]!;
       final falta = suyos.where((p) => !elegidas.contains(p)), sobra = elegidas.where((p) => !suyos.contains(p));
