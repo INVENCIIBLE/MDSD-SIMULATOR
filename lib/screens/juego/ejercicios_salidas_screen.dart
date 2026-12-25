@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../juego/torre/armar_sid.dart';
+import '../../juego/torre/destinos_sid.dart';
 import '../../juego/torre/ejercicios_salidas.dart';
 import '../../juego/torre/motor_torre.dart' show P;
 import '../../juego/torre/prueba_sid.dart';

@@ -1254,7 +1254,7 @@ class _TorreScreenState extends State<TorreScreen> {
           imagen: 'assets/situaciones/armar_sid.png',
           icono: Icons.route,
           titulo: 'Cartas de salida normalizada (SID)',
-          texto: 'Pista 36 o 18: apréndase los puntos, arme la ruta del plan de vuelo y diga hacia dónde vira cada avión. Al final, haga la prueba definitiva: 20 preguntas de memoria.',
+          texto: 'Pista 36 o 18: apréndase los puntos, arme la ruta, diga hacia dónde vira cada avión y qué salida le toca según su destino. Al final, la prueba definitiva: 20 preguntas de memoria.',
           clave: const Key('ejercicio_armar_sid'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ArmarSidScreen())),
         ),

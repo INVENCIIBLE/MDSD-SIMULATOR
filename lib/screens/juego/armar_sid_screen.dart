@@ -3,13 +3,14 @@
 // se entra a la prueba definitiva (prueba_sid_screen.dart). Empieza por los puntos: se
 // señala uno y se elige su nombre. En las rutas sale un plan de vuelo, se marcan
 // sus puntos en orden y, al comprobar, el avión vuela lo marcado. En los virajes
-// sale un avión al azar y se dice hacia dónde vira.
+// sale un avión al azar y se dice hacia dónde vira. En los destinos se dice qué
+// SID lleva a cada punto y al revés (lib/juego/torre/destinos_sid.dart).
 //
 // El mapa va con el norte arriba, como la carta que se está aprendiendo.
 
 part of 'ejercicios_salidas_screen.dart';
 
-enum _Modo { puntos, rutas, virajes }
+enum _Modo { puntos, rutas, virajes, destinos }
 
 class ArmarSidScreen extends StatefulWidget {
   /// Pista con la que abre: '36' (SID 5L) o '18' (SID 5J).
@@ -49,6 +50,12 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   RevisionVirajes? revisionVirajes;
   final Map<String, int> _aciertos = {}, _hechos = {}; // por pista
   bool _contado = false; // solo cuenta el primer intento con cada avión
+
+  // Destinos: una ronda por pista. [elegidas] es la SID o los puntos que se marcan.
+  final Map<String, RondaDestinos> _rondasDestinos = {};
+  RondaDestinos get rondaDestinos => _rondasDestinos[pista] ??= RondaDestinos(pista, azar);
+  final Set<String> elegidas = {};
+  bool destinoRevisado = false;
 
   List<P> vuelo = const [];
 
@@ -101,6 +108,10 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
   }
 
   void _limpiar() {
+    // Una pregunta ya corregida no se vuelve a contestar: pasa a la siguiente.
+    if (destinoRevisado) rondaDestinos.siguiente(bien: rondaDestinos.actual.correcta(elegidas));
+    destinoRevisado = false;
+    elegidas.clear();
     anim.reset();
     marcada.clear();
     revision = null;
@@ -117,6 +128,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
       });
 
   void _cambiarPista(String p) => setState(() {
+        _limpiar(); // antes de cambiar: cierra la pregunta de la pista que deja
         pista = p;
         porSalir.clear();
         _porVirar.clear();
@@ -138,6 +150,13 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
     final r = revisarVirajes(avion.salida, dichos);
     revisionVirajes = r;
     _volar(r.vuelo);
+  }
+
+  /// Vuela la SID elegida o, si se preguntan los puntos, la de la pregunta.
+  void _comprobarDestino() {
+    final q = rondaDestinos.actual;
+    destinoRevisado = true;
+    _volar(mapaSid(pista).vuelo(q.sid ?? sidPorNombre(elegidas.first)!));
   }
 
   void _volar(List<P> v) {
@@ -171,6 +190,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           _Modo.puntos => 'Puntos de la carta · pista $pista',
           _Modo.rutas => 'Arme la salida · pista $pista',
           _Modo.virajes => 'Virajes de salida · pista $pista',
+          _Modo.destinos => 'Destinos · pista $pista',
         }),
         actions: [
           Center(
@@ -181,6 +201,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
                   _Modo.puntos => '${ronda.sabidos.length} / ${puntos.length}',
                   _Modo.rutas => '$_cuantas / ${planes.length}',
                   _Modo.virajes => 'Aciertos: ${_aciertos[pista] ?? 0} de ${_hechos[pista] ?? 0}',
+                  _Modo.destinos => '${rondaDestinos.hechas} / ${rondaDestinos.total}',
                 },
                 key: const Key('armarProgreso'),
                 style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700),
@@ -248,7 +269,27 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         _Modo.rutas => _pintorRuta(vista, sid, marcada, revision,
             vuelo: vuelo, t: anim.value, nombres: !memoria || listo, pistas: !memoria || revision != null, verCarta: verCarta),
         _Modo.virajes => _pintorVirajes(vista, avion.salida, revisionVirajes, vuelo: vuelo, t: anim.value, nombres: !memoria || listo, verCarta: verCarta),
+        _Modo.destinos => _pintorDestino(vista),
       };
+
+  _PintorArmar _pintorDestino(_VistaSid vista) {
+    final q = rondaDestinos.terminada ? null : rondaDestinos.actual;
+    // Eligió otra SID: va en rojo y la buena, punteada.
+    final otra = destinoRevisado && q!.punto != null && !q.correcta(elegidas);
+    final s = q?.salida ?? sidsDe(pista).first;
+    final volada = destinoRevisado && q!.punto != null ? sidPorNombre(elegidas.first)! : s;
+    return _PintorArmar(
+      vista: vista,
+      sid: s,
+      marcada: listo ? [for (final p in (otra ? s : volada).puntos) p.nombre] : const [],
+      quiebre: otra ? vista.mapa.umbral : null,
+      vuelo: vuelo,
+      t: anim.value,
+      nombres: !memoria || listo || q == null,
+      trazas: !destinoRevisado,
+      verCarta: listo && otra,
+    );
+  }
 
   Widget _panel() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         OutlinedButton.icon(
@@ -273,10 +314,13 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
         SegmentedButton<_Modo>(
           key: const Key('armarModo'),
           showSelectedIcon: false,
+          // Cuatro nombres sin icono: así caben en el teléfono.
+          style: const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6))),
           segments: const [
-            ButtonSegment(value: _Modo.puntos, label: Text('Puntos'), icon: Icon(Icons.place_outlined)),
-            ButtonSegment(value: _Modo.rutas, label: Text('Rutas'), icon: Icon(Icons.route)),
-            ButtonSegment(value: _Modo.virajes, label: Text('Virajes'), icon: Icon(Icons.turn_right)),
+            ButtonSegment(value: _Modo.puntos, label: Text('Puntos')),
+            ButtonSegment(value: _Modo.rutas, label: Text('Rutas')),
+            ButtonSegment(value: _Modo.virajes, label: Text('Virajes')),
+            ButtonSegment(value: _Modo.destinos, label: Text('Destinos')),
           ],
           selected: {modo},
           onSelectionChanged: volando
@@ -291,7 +335,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           key: const Key('armarMemoria'),
           contentPadding: EdgeInsets.zero,
           title: const Text('De memoria', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-          subtitle: const Text('Oculta los nombres del mapa y empieza de nuevo', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          subtitle: Text('Oculta ${modo == _Modo.destinos ? 'el recuadro' : 'los nombres del mapa'} y empieza de nuevo', style: const TextStyle(color: Colors.white54, fontSize: 12)),
           value: memoria,
           onChanged: volando
               ? null
@@ -300,6 +344,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
                     _aciertos.clear();
                     _hechos.clear();
                     _rondas.clear();
+                    _rondasDestinos.clear();
                     memoria = v;
                   }),
         ),
@@ -308,6 +353,7 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
           _Modo.puntos => _panelPuntos(),
           _Modo.rutas => _panelRutas(),
           _Modo.virajes => _panelVirajes(),
+          _Modo.destinos => _panelDestinos(),
         },
       ]);
 
@@ -420,6 +466,78 @@ class _ArmarSidScreenState extends State<ArmarSidScreen> with SingleTickerProvid
             Expanded(child: OutlinedButton(key: const Key('virajesVer'), onPressed: () => setState(() => verCarta = true), child: const Text('Ver la correcta'))),
           ],
         ]),
+      ],
+    ]);
+  }
+
+  Widget _panelDestinos() {
+    final ronda = rondaDestinos;
+    if (ronda.terminada) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _aviso(const Key('destinosFin'), memoria ? '✓ Se sabe los destinos de la pista $pista de memoria.' : '✓ Completó la ronda viendo el recuadro. Ahora encienda «De memoria».', _bien),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(key: const Key('destinosOtraRonda'), onPressed: () => setState(() => _rondasDestinos.remove(pista)), icon: const Icon(Icons.replay, size: 18), label: const Text('Otra ronda')),
+      ]);
+    }
+    final q = ronda.actual;
+    final bien = q.correcta(elegidas);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(q.enunciado, key: const Key('destinosPregunta'), style: const TextStyle(color: _acento, fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 12),
+      if (listo) ...[
+        _aviso(const Key('destinosResultado'), '${bien ? '✓ Correcto' : '✗ Incorrecto'}. ${q.explicacion(elegidas)}', bien ? _bien : _mal),
+        const SizedBox(height: 12),
+        FilledButton.icon(key: const Key('destinosSiguiente'), onPressed: () => setState(_limpiar), icon: const Icon(Icons.arrow_forward), label: const Text('Siguiente')),
+      ] else if (q.punto != null)
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final s in sidsDe(pista))
+            ActionChip(
+              key: Key('destino_${s.nombre}'),
+              label: Text(s.escrito),
+              onPressed: destinoRevisado
+                  ? null
+                  : () {
+                      elegidas.add(s.nombre);
+                      _comprobarDestino();
+                    },
+            ),
+        ])
+      else ...[
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final p in puntosDestino)
+            FilterChip(
+              key: Key('destino_$p'),
+              label: Text(p),
+              selected: elegidas.contains(p),
+              showCheckmark: false,
+              onSelected: destinoRevisado ? null : (v) => setState(() => v ? elegidas.add(p) : elegidas.remove(p)),
+            ),
+        ]),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          key: const Key('destinosComprobar'),
+          onPressed: elegidas.isEmpty || destinoRevisado ? null : _comprobarDestino,
+          icon: const Icon(Icons.check),
+          label: const Text('Comprobar'),
+        ),
+        const SizedBox(height: 8),
+        const Text('Marque todos los puntos de esa salida.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+      ],
+      const SizedBox(height: 8),
+      const Text('La que falle vuelve a salir al final.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+      if (!memoria) ...[
+        const SizedBox(height: 16),
+        Container(
+          key: const Key('destinosRecuadro'),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: _tarjeta, borderRadius: BorderRadius.circular(12)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _titulo('Puntos a los que se dirige · pista $pista'),
+            for (final s in sidsDe(pista)) _dato(s.escrito, destinosSid[s.nombre]!.join(' · ')),
+            const SizedBox(height: 8),
+            const Text('$notaChuma\n$notaPalas Sale por SERTI.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.35)),
+          ]),
+        ),
       ],
     ]);
   }
