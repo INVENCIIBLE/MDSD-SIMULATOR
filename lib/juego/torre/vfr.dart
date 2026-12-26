@@ -47,8 +47,14 @@ const List<TipoVfr> tiposVfr = [
   TipoVfr('B407', 'Bravo 407', true, 120),
 ];
 
+/// Los del ejercicio «Planes de vuelo visuales» que no salen en el turno libre.
+const List<TipoVfr> tiposVfrPlanes = [
+  TipoVfr('CH2T', 'Charlie Hotel 2 Tango', false, 95),
+  TipoVfr('SR22', 'Sierra Romeo 22', false, 150),
+];
+
 TipoVfr? tipoVfrPorCodigo(String c) {
-  for (final t in tiposVfr) {
+  for (final t in [...tiposVfr, ...tiposVfrPlanes]) {
     if (t.codigo == c) return t;
   }
   return null;
@@ -64,6 +70,34 @@ const List<(String, String, String)> indicativosVfr = [
   ('HI303', 'Hotel India 303', 'Hotel India tres cero tres'),
   ('N407PV', 'November 407 Papa Victor', 'November cuatro cero siete Papa Victor'),
 ];
+
+/// Matrículas del ejercicio «Planes de vuelo visuales» (dictadas por
+/// wellington). No salen al azar en el turno libre: solo si se piden.
+const List<(String, String, String)> indicativosPlanesVfr = [
+  ('N512VB', 'November 512 Victor Bravo', 'November cinco uno dos Victor Bravo'),
+  ('N130CR', 'November 130 Charlie Romeo', 'November uno tres cero Charlie Romeo'),
+  ('HI1097', 'Hotel India 1097', 'Hotel India uno cero nueve siete'),
+  ('N7PZ', 'November 7 Papa Zulu', 'November siete Papa Zulu'),
+  ('N403LV', 'November 403 Lima Victor', 'November cuatro cero tres Lima Victor'),
+  ('HI595', 'Hotel India 595', 'Hotel India cinco nueve cinco'),
+];
+
+/// Información de tránsito dada a un VFR sobre otro VFR: qué partes se dijeron
+/// bien («tránsito Bravo 407, 10 millas al este de la estación, manteniendo
+/// 1500 pies, sentido opuesto»).
+class InfoTransito {
+  final bool tipo, posicion, altitud, sentido;
+  const InfoTransito({required this.tipo, required this.posicion, required this.altitud, required this.sentido});
+  bool get completa => tipo && posicion && altitud && sentido;
+  int get buenas => [tipo, posicion, altitud, sentido].where((x) => x).length;
+
+  /// Suma lo que cada una tiene bien.
+  InfoTransito mas(InfoTransito o) =>
+      InfoTransito(tipo: tipo || o.tipo, posicion: posicion || o.posicion, altitud: altitud || o.altitud, sentido: sentido || o.sentido);
+}
+
+/// Millas de más o de menos que se aceptan en la posición del tránsito.
+const double toleranciaInfoVfr = 2;
 
 enum FaseVfr {
   entrando, // todavía no ha llamado
@@ -109,6 +143,14 @@ class TransitoVfr {
   bool sinContacto = false;
   bool fuera = false;
 
+  /// Lo que dice al llamar a 10 millas (texto y hablado), si no es la llamada
+  /// de siempre: en «Planes de vuelo visuales» da su plan completo.
+  (String, String)? llamada;
+  /// De dónde viene y adónde va, si no es entre El Higüero y La Romana.
+  String? desdeLugar, haciaLugar;
+  /// La información de tránsito que la torre le dio sobre cada uno de los otros.
+  final Map<TransitoVfr, InfoTransito> infoDada = Map.identity();
+
   /// Ejercicio guiado: lo lleva el instructor (vector y espera visual).
   bool manual = false;
   /// Punto hacia el que vuela con el vector del instructor; al pasarlo sigue
@@ -131,8 +173,8 @@ class TransitoVfr {
 
   /// -1 si viene del oeste (x negativa), +1 si viene del este.
   double get lado => desdeOeste ? -1 : 1;
-  String get origen => desdeOeste ? 'El Higüero' : 'La Romana';
-  String get destino => desdeOeste ? 'La Romana' : 'El Higüero';
+  String get origen => desdeLugar ?? (desdeOeste ? 'El Higüero' : 'La Romana');
+  String get destino => haciaLugar ?? (desdeOeste ? 'La Romana' : 'El Higüero');
   String get ladoEs => desdeOeste ? 'oeste' : 'este';
   String get otroLadoEs => desdeOeste ? 'este' : 'oeste';
   String get ladoEn => desdeOeste ? 'west' : 'east';
@@ -191,6 +233,7 @@ String? idiomaVfr(String texto) {
 
 const Map<String, String> _letrasVfr = {
   'charlie': 'C', 'charli': 'C', 'romeo': 'R', 'victor': 'V', 'bravo': 'B', 'papa': 'P', 'cr': 'CR', 'vb': 'VB', 'pv': 'PV',
+  'zulu': 'Z', 'sulu': 'Z', 'lima': 'L', 'pz': 'PZ', 'lv': 'LV',
 };
 
 /// «Hotel India» (HI) o «November» (N) al empezar la frase, también como lo
@@ -379,6 +422,45 @@ const Map<String, String> _palabraRumboVfr = {
   return null;
 }
 
+bool _dijoOpuesto(String texto) =>
+    RegExp(r'opuest|contrari|opposite|de frente|encontrad|converg', caseSensitive: false).hasMatch(texto);
+
+/// ¿Se nombró el tipo [codigo] («Bravo 407», «B407», «Bell 407»)?
+bool dijoTipoVfr(String texto, String codigo) {
+  final t = palabrasConCifras(texto);
+  if (t.join().contains(codigo.toLowerCase())) return true;
+  bool hay(Iterable<String> ws) => ws.any(t.contains);
+  // El modelo no puede ser la distancia ni la altitud.
+  bool numero(String n) {
+    for (var i = 0; i < t.length; i++) {
+      if (t[i] == n && !(i + 1 < t.length && const {'millas', 'milla', 'miles', 'nm', 'pies', 'feet'}.contains(t[i + 1]))) return true;
+    }
+    return false;
+  }
+
+  return switch (codigo) {
+    'CH2T' => (hay(const ['tango']) && hay(const ['hotel', 'otel', 'h', 'ch'])) || hay(const ['zenair', 'zenith']),
+    'C208' => numero('208') || hay(const ['caravan']),
+    'PA32' => numero('32'),
+    _ => numero(codigo.replaceAll(RegExp(r'[^0-9]'), '')),
+  };
+}
+
+/// Qué partes de la información sobre [otro] están bien en [texto]. La
+/// posición se compara con la de ahora mismo ([toleranciaInfoVfr] millas).
+InfoTransito revisarInfoTransito(String texto, TransitoVfr otro) {
+  final punto = puntoEsperaVfr(texto);
+  final millas = otro.pos.largo / nm;
+  final lado = otro.pos.x >= 0 ? 'E' : 'W';
+  final alt = altitudVfr(texto);
+  return InfoTransito(
+    tipo: dijoTipoVfr(texto, otro.tipo.codigo),
+    posicion: punto != null && punto.$2.contains(lado) && (punto.$1 - millas).abs() <= toleranciaInfoVfr,
+    altitud: alt != null && (alt - otro.altitud).abs() <= 100,
+    sentido: _dijoOpuesto(texto),
+  );
+}
+
 String _millasTexto(double n) => n == n.roundToDouble() ? n.round().toString() : n.toStringAsFixed(1);
 
 String _altEn(int ft) {
@@ -412,7 +494,10 @@ extension _MotorVfr on MotorTorre {
 
   TransitoVfr? _crearVfr({String? id, String? tipo, bool? desdeOeste, bool? ingles, int? altitud, double distancia = distAparicionVfr}) {
     final usados = vfr.where((v) => !v.fuera).map((v) => v.id).toSet();
-    final libres = indicativosVfr.where((c) => !usados.contains(c.$1) && (id == null || c.$1 == id)).toList();
+    final libres = [
+      ...indicativosVfr,
+      if (id != null && !indicativosVfr.any((c) => c.$1 == id)) ...indicativosPlanesVfr,
+    ].where((c) => !usados.contains(c.$1) && (id == null || c.$1 == id)).toList();
     if (libres.isEmpty) return null;
     final c = libres[_rndVfr.nextInt(libres.length)];
     final tp = (tipo == null ? null : tipoVfrPorCodigo(tipo)) ?? tiposVfr[_rndVfr.nextInt(tiposVfr.length)];
@@ -576,6 +661,11 @@ extension _MotorVfr on MotorTorre {
           _faseVfr(v, FaseVfr.llamando);
           v.tLlamada = tiempo;
           final alt = v.altObjetivo;
+          final propia = v.llamada;
+          if (propia != null) {
+            _cola.add(Transmision(quien: v.id, texto: propia.$1, hablado: propia.$2, t: tiempo));
+            break;
+          }
           _vozVfr(
             v,
             'Torre Américas, ${v.nombre}, ${v.tipo.hablado}, en transición desde ${v.origen} hacia ${v.destino}, $alt pies.',
@@ -644,6 +734,7 @@ extension _MotorVfr on MotorTorre {
   /// Orden de la torre a un tránsito VFR. Devuelve true si se entendió.
   /// ¿La frase es una instrucción que [_ordenVfr] sabe cumplir? (sin ejecutarla)
   bool _vfrEntiende(TransitoVfr v, String texto) {
+    if (_infoEntreVfr(v, texto) != null) return true;
     final p = _palabrasVfr(texto);
     bool hay(Iterable<String> ws) => ws.any(p.contains);
     if (v.fase == FaseVfr.despedida) return true;
@@ -681,8 +772,46 @@ extension _MotorVfr on MotorTorre {
     return 'tránsito VFR, $que ${v.tipo.codigo}, de ${v.origen} a ${v.destino}, ${v.altitud.round()} pies, $fase$espera';
   }
 
+  /// Información de tránsito para [v] sobre otro VFR en el aire: de cuál
+  /// habla, lo que se dijo de él y el resto de la frase (otras órdenes). null
+  /// si no es eso: con «final» o «detrás» es el avión que viene a aterrizar.
+  (TransitoVfr, String, String)? _infoEntreVfr(TransitoVfr v, String texto) {
+    final corte = RegExp(r'\b(tr[aá]nsitos?|traffic)(?![a-záéíóú])', caseSensitive: false).firstMatch(texto);
+    if (corte == null) return null;
+    final p = _palabrasVfr(texto);
+    if (const ['final', 'detras', 'behind'].any(p.contains)) return null;
+    final otros = [for (final o in vfr) if (!identical(o, v) && !o.fuera) o];
+    if (otros.isEmpty) return null;
+    // Lo que venga después de la información («…, notifique 3 millas…»).
+    var info = texto.substring(corte.end);
+    final sigue = RegExp(r'\b(prevea|notifi\w+|reporte|report|expect|cruce|cross|ascienda|descienda|climb|descend|qnh|recibido|roger)\b', caseSensitive: false).firstMatch(info);
+    var resto = texto.substring(0, corte.start);
+    if (sigue != null) {
+      resto = '$resto ${info.substring(sigue.start)}';
+      info = info.substring(0, sigue.start);
+    }
+    final opuesto = _dijoOpuesto(info);
+    final tipos = [for (final o in otros) if (dijoTipoVfr(info, o.tipo.codigo)) o];
+    if (tipos.isEmpty && !opuesto && puntoEsperaVfr(info) == null) return null;
+    // De los que cuadran, el que viene de frente; si no, el más cercano.
+    final candidatos = (tipos.isEmpty ? otros : tipos)
+      ..sort((a, b) {
+        final fa = a.desdeOeste != v.desdeOeste ? 0 : 1, fb = b.desdeOeste != v.desdeOeste ? 0 : 1;
+        return fa != fb ? fa - fb : a.pos.dist(v.pos).compareTo(b.pos.dist(v.pos));
+      });
+    return (candidatos.first, info, resto);
+  }
+
   bool _ordenVfr(TransitoVfr v, String texto, String? idioma) {
     texto = sinRazonVfr(texto);
+    final deTransito = _infoEntreVfr(v, texto);
+    var pideVista = false;
+    if (deTransito != null) {
+      texto = deTransito.$3;
+      final vista = RegExp(r'\b(notifi\w+|reporte|report)\b[^,.;]*\b(vista|sight)\b', caseSensitive: false);
+      pideVista = vista.hasMatch(texto);
+      texto = texto.replaceAll(vista, ' ');
+    }
     final p = _palabrasVfr(texto);
     bool hay(Iterable<String> ws) => ws.any(p.contains);
     _ingles = idioma == 'en';
@@ -823,6 +952,26 @@ extension _MotorVfr on MotorTorre {
       v.puntoEspera = null;
       es.add('Continuamos');
       en.add('Continuing');
+    }
+
+    if (deTransito != null) {
+      final (otro, dicho, _) = deTransito;
+      final info = revisarInfoTransito(dicho, otro);
+      v.infoDada[otro] = v.infoDada[otro]?.mas(info) ?? info;
+      ultimaInfoVfr = (v, otro);
+      v.sinContacto = false;
+      if (v.pos.dist(otro.pos) <= 4 * nm) {
+        es.add('tránsito a la vista');
+        en.add('traffic in sight');
+      } else {
+        es.add(pideVista ? 'notificaremos el tránsito a la vista' : 'buscando el tránsito');
+        en.add(pideVista ? 'will report traffic in sight' : 'looking out for the traffic');
+        if (pideVista) {
+          v.vistaPendiente = true;
+          v.vistaNotificada = false;
+          v.tVista = tiempo + 12 + _rndVfr.nextDouble() * 10;
+        }
+      }
     }
 
     if (es.isEmpty) {

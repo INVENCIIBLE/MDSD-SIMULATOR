@@ -21,6 +21,7 @@ import '../../juego/torre/mdsd_datos.dart';
 import '../../juego/torre/medidor.dart';
 import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
+import '../../juego/torre/personal_pista.dart';
 import '../../juego/torre/pizarra.dart';
 import '../../juego/torre/plan_vuelo.dart';
 import '../../juego/torre/salidas_sid.dart';
@@ -33,6 +34,9 @@ import 'autorizaciones_screen.dart';
 import 'cambio_pista_screen.dart';
 import 'reautorizaciones_screen.dart';
 import 'ejercicios_salidas_screen.dart';
+import 'errores_fpl_screen.dart';
+import 'personal_pista_screen.dart';
+import 'planes_vfr_screen.dart';
 import 'examen_ingles_screen.dart';
 
 part 'cursores.dart';
@@ -40,6 +44,8 @@ part 'diagnostico_voz.dart';
 part 'dibujo.dart';
 part 'en_vivo.dart';
 part 'instructor_screen.dart';
+part 'mapa_personal.dart';
+part 'mapa_vfr.dart';
 part 'medidor_mapa.dart';
 part 'ventanas_fpl.dart';
 
@@ -1257,6 +1263,30 @@ class _TorreScreenState extends State<TorreScreen> {
           texto: 'Pista 36 o 18: apréndase los puntos, arme la ruta, diga hacia dónde vira cada avión y qué salida le toca según su destino. Al final, la prueba definitiva: 20 preguntas de memoria.',
           clave: const Key('ejercicio_armar_sid'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ArmarSidScreen())),
+        ),
+        (
+          imagen: 'assets/situaciones/errores_fpl.png',
+          icono: Icons.print_outlined,
+          titulo: 'Errores en planes de vuelo',
+          texto: 'Diez planes que no imprimen. Ábralos en la Planning Window, busque el error (ruta, DOF o tirilla trabada) y corríjalo con EDIT o COPY hasta que salga la tirilla.',
+          clave: const Key('ejercicio_errores_fpl'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ErroresFplScreen(voz: voz))),
+        ),
+        (
+          imagen: 'assets/situaciones/planes_vfr.png',
+          icono: Icons.edit_note,
+          titulo: 'Planes de vuelo visuales',
+          texto: 'Un piloto VFR le da su plan por la radio: abra la Planning Window vacía con F3 y llénela. Solo las tiras, o además dando información de tránsito a dos aviones.',
+          clave: const Key('ejercicio_planes_vfr'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PlanesVfrScreen(voz: voz, ops: ops))),
+        ),
+        (
+          imagen: 'assets/situaciones/personal_pista.png',
+          icono: Icons.agriculture,
+          titulo: 'Personal en pista',
+          texto: 'Juliet Tango, Vigilancia, tractores y Mantenimiento piden entrar. Marque la pista ocupada, lleve sus apuntes y sáquelos antes de que use la pista un avión.',
+          clave: const Key('ejercicio_personal_pista'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PersonalPistaScreen(voz: voz, ops: ops))),
         ),
       ];
 
