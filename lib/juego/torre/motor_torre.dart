@@ -559,6 +559,11 @@ class MotorTorre {
   /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
   bool barraDelta = false;
 
+  /// Ejercicio de personal en pista: quiénes están dentro del área de
+  /// seguridad. Con alguien, nadie entra a la pista ni aterriza.
+  List<String> Function()? personalEnPista;
+  List<String> get _personal => personalEnPista?.call() ?? const [];
+
   /// Aproximaciones RNAV (GNSS) pistas 18 y 36: lo que se dibuja y por dónde
   /// entran las llegadas. Todo encendido por defecto.
   late final AproximacionRnav rnav = AproximacionRnav(cartaRnav18, grafo.nodos['T18']!);
@@ -866,6 +871,13 @@ class MotorTorre {
     return true;
   }
 
+  /// Quiso meter a [a] en la pista con personal dentro.
+  bool _pistaConPersonal(Avion a) {
+    _falta('autorizó a ${_ind(a)} a entrar a la pista con ${_personal.join(' y ')} dentro');
+    _colacion(a, 'Negativo, hay vehículos en la pista', null, 'Negative, vehicles on the runway');
+    return true;
+  }
+
   String _pistaTxt(Pista p) => 'pista ${p.nombre}';
   String _pistaH(Pista p) => 'pista ${pistaHablada(p.nombre)}';
   String _pistaEn(Pista p) => 'runway ${p.nombre}';
@@ -1121,6 +1133,32 @@ class MotorTorre {
     } else {
       _pedirRetroceso(a);
     }
+    return a;
+  }
+
+  /// Una salida que ya va rodando desde detrás de [puesto] al punto de espera
+  /// de la pista en uso, sin decir nada (ejercicio de personal en pista).
+  Avion? ponerRodando({required Aerolinea aerolinea, required String puesto}) {
+    final desde = 'C_$puesto', espera = enUso.esperaDefecto;
+    final ruta = grafo.ruta(desde, espera);
+    if (ruta == null || ruta.length < 2) return null;
+    final p0 = grafo.nodos[ruta[0]]!, p1 = grafo.nodos[ruta[1]]!;
+    final a = Avion(
+      id: _idNuevo(aerolinea),
+      aerolinea: aerolinea,
+      pesada: aerolinea.pesada,
+      esLlegada: false,
+      orden: _orden++,
+      fase: Fase.rodandoSalida,
+      pos: p0,
+      rumbo: atan2(p1.y - p0.y, p1.x - p0.x),
+      puesto: puesto,
+      pista: enUso,
+    )
+      ..ruta = ruta
+      ..nodoEspera = espera;
+    aviones.add(a);
+    _crearTira(aerolinea, a.id, puesto, false);
     return a;
   }
 
@@ -1459,6 +1497,10 @@ class MotorTorre {
           }
           if (!guiado && pistaOcupada(a)) {
             _frustrar(a, 'pista ocupada con ${_ind(a)} en final corto');
+            return;
+          }
+          if (_personal.isNotEmpty) {
+            _frustrar(a, '${_personal.join(' y ')} en la pista con ${_ind(a)} en final corto');
             return;
           }
         }
@@ -3003,6 +3045,7 @@ class MotorTorre {
           _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme', 'Negative, we are planned for ${_pistaEn(p)}, confirm');
           return true;
         }
+        if (_personal.isNotEmpty) return _pistaConPersonal(a);
         if (_entraPorDelta(a) && _barraEncendidaPara(a)) return true;
         a.mantener = false;
         final bt = _necesitaBacktrack(a);
@@ -3047,6 +3090,7 @@ class MotorTorre {
           _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme', 'Negative, we are planned for ${_pistaEn(p)}, confirm');
           return true;
         }
+        if (_personal.isNotEmpty) return _pistaConPersonal(a);
         if (a.fase == Fase.alineado && pistaOcupada(a)) {
           _colacion(a, 'Negativo, pista ocupada', null, 'Negative, runway occupied');
           _falta('autorizó el despegue de ${_ind(a)} con la pista ocupada');
