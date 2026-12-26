@@ -615,6 +615,8 @@ class MotorTorre {
   /// Tránsitos VFR en el aire y tiras rosas del panel (ver vfr.dart).
   final List<TransitoVfr> vfr = [];
   final List<TiraVfr> tirasVfr = [];
+  /// La última orden fue información de tránsito: a quién y sobre quién.
+  (TransitoVfr, TransitoVfr)? ultimaInfoVfr;
   int _nTiraVfr = 0;
   late final Random _rndVfr;
   double _proximoVfr = 0;
@@ -2730,6 +2732,7 @@ class MotorTorre {
   bool ejecutar(String texto, {String? oido}) {
     if (terminado) return false;
     _negada = false;
+    ultimaInfoVfr = null;
     _qnhColacionado = false;
     _ultimaOrden = null;
     _ultimaAccion = null;

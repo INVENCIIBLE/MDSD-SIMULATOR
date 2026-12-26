@@ -34,6 +34,7 @@ import 'cambio_pista_screen.dart';
 import 'reautorizaciones_screen.dart';
 import 'ejercicios_salidas_screen.dart';
 import 'errores_fpl_screen.dart';
+import 'planes_vfr_screen.dart';
 import 'examen_ingles_screen.dart';
 
 part 'cursores.dart';
@@ -41,6 +42,7 @@ part 'diagnostico_voz.dart';
 part 'dibujo.dart';
 part 'en_vivo.dart';
 part 'instructor_screen.dart';
+part 'mapa_vfr.dart';
 part 'medidor_mapa.dart';
 part 'ventanas_fpl.dart';
 
@@ -1266,6 +1268,14 @@ class _TorreScreenState extends State<TorreScreen> {
           texto: 'Diez planes que no imprimen. Ábralos en la Planning Window, busque el error (ruta, DOF o tirilla trabada) y corríjalo con EDIT o COPY hasta que salga la tirilla.',
           clave: const Key('ejercicio_errores_fpl'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ErroresFplScreen(voz: voz))),
+        ),
+        (
+          imagen: 'assets/situaciones/planes_vfr.png',
+          icono: Icons.edit_note,
+          titulo: 'Planes de vuelo visuales',
+          texto: 'Un piloto VFR le da su plan por la radio: abra la Planning Window vacía con F3 y llénela. Solo las tiras, o además dando información de tránsito a dos aviones.',
+          clave: const Key('ejercicio_planes_vfr'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PlanesVfrScreen(voz: voz, ops: ops))),
         ),
       ];
 
