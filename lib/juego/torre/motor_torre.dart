@@ -351,7 +351,7 @@ class Avion {
 // Transmisiones y configuración
 // ---------------------------------------------------------------------------
 
-enum Sonido { ninguno, alerta, mareo, completado }
+enum Sonido { ninguno, alerta, mareo, completado, impresora }
 
 class Transmision {
   final String quien; // indicativo, 'TORRE' o 'SISTEMA'
