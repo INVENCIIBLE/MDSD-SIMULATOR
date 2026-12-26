@@ -28,8 +28,14 @@ const Map<String, String> _eetPorDestino = {
   'KCLT': '0330', 'KPHL': '0345', 'KATL': '0320', 'KIAD': '0340', 'KSDF': '0400', 'KMEM': '0400',
   'MPTO': '0220', 'SKBO': '0300', 'SKRG': '0300', 'MMMX': '0430', 'SPJC': '0530', 'MGGT': '0300',
   'SEQM': '0400', 'TNCC': '0110', 'TNCA': '0115', 'TNCM': '0115', 'MKJP': '0130', 'TJSJ': '0055',
-  'LEMD': '0815',
+  'LEMD': '0815', 'CYUL': '0430',
 };
+
+/// Tiempo de vuelo aproximado (HHMM) desde MDSD, o vacío si no se conoce.
+String eetPara(String destino) => _eetPorDestino[destino] ?? '';
+
+/// Velocidad de crucero aproximada (formato FPL) de ese tipo de avión.
+String tasPara(String tipo, {bool pesada = false}) => _tasPorTipo[tipo] ?? (pesada ? 'M082' : 'N0450');
 
 String _hhmm(int minutos) {
   final m = ((minutos % 1440) + 1440) % 1440;
@@ -74,7 +80,7 @@ class PlanVuelo {
 }
 
 PlanVuelo planDe(MotorTorre m, Tira t) {
-  final eet = _eetPorDestino[t.destino] ?? '';
+  final eet = eetPara(t.destino);
   final etd = t.impresa && t.hora.length == 4 ? t.hora : '';
   final eta = etd.isNotEmpty && eet.isNotEmpty ? _hhmm(_minutos(etd) + _minutos(eet)) : '';
   final eobt = etd.isNotEmpty ? _hhmm(_minutos(etd) - 10) : '';
@@ -85,7 +91,7 @@ PlanVuelo planDe(MotorTorre m, Tira t) {
     wtc: t.categoria,
     adep: t.origen,
     ades: t.destino,
-    tas: _tasPorTipo[t.tipo] ?? (t.pesada ? 'M082' : 'N0450'),
+    tas: tasPara(t.tipo, pesada: t.pesada),
     eet: eet,
     rfl: d.nivel,
     drw: m.enUso.nombre,
