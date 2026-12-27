@@ -286,6 +286,10 @@ const Map<String, String> gruposPersonal = {
 /// Segundos de margen para poner y para quitar el marcador de pista ocupada.
 const double margenMarcar = 25, margenDesmarcar = 40;
 
+/// Segundos que el que aterrizó espera a que le digan el gate antes de rodar
+/// solo a uno libre.
+const double esperaGate = 40;
+
 /// Un avión en final a menos de esto no deja entrar a nadie a la pista.
 const double finalCerca = 4 * nm;
 
@@ -316,6 +320,15 @@ class EjercicioPersonal {
   /// El marcador de «pista ocupada» que pone el alumno.
   bool marcada = false;
   double _tDesajuste = 0;
+
+  /// Cuántas veces más rápido que el reloj corre el ejercicio (1 a 4). Los
+  /// plazos del alumno (marcador, reclamos) se cuentan en tiempo real.
+  double velocidad = 1;
+  static const velocidadMaxima = 4;
+
+  /// Por qué estuvo mal la última autorización a aterrizar (null = nada que
+  /// explicar). La pantalla la muestra encima del mapa.
+  String? explicacion;
   bool _desajusteAnotado = false;
 
   bool sinTrafico = false; // pruebas: que no aparezcan aviones solos
@@ -325,6 +338,7 @@ class EjercicioPersonal {
   bool? _ultimoFueLlegada;
   final Set<String> _incursiones = {};
   final Set<String> _enVuelo = {};
+  final Set<String> _esperanFuera = {}; // la torre les dijo que mantengan
 
   EjercicioPersonal._(this.nivel, this.m, this._rnd, this._mixto);
 
@@ -344,6 +358,7 @@ class EjercicioPersonal {
     m.sids18.visibles.clear();
     m.sids.visibles.clear();
     m.barraDelta = false;
+    m.gateLibre = true;
     m.tomarTransmisiones();
     final e = EjercicioPersonal._(nivel, m, r, mixto);
     m.personalEnPista = () => [for (final p in e.gente) if (e.dentro(p)) p.nombre];
@@ -482,7 +497,7 @@ class EjercicioPersonal {
     final yo = _y(l.map((x) => x.nombre));
     final varios = l.length > 1;
     for (final x in l) {
-      x.tReclamo = tiempo + (x.estado == EstadoPersonal.enVerde ? 90 : 60);
+      x.tReclamo = tiempo + (x.estado == EstadoPersonal.enVerde ? 90 : 60) * velocidad;
     }
     switch (p.estado) {
       case EstadoPersonal.porLlamar:
@@ -610,8 +625,21 @@ class EjercicioPersonal {
     final ind = m.ultimaOrden?.indicativo;
     if (ok && ind != null && m.avion(ind) != null) {
       _revisarMotor();
+      if (acc == Accion.continuarAprox) explicacion = null;
+      if (m.avion(ind)!.fueraRampa || acc == Accion.mantener) {
+        _esperanFuera.add(ind);
+      } else if (acc != null) {
+        _esperanFuera.remove(ind);
+      }
       if (acc == Accion.aterrizar && ocupada && m.avion(ind)!.autAterrizar) {
-        _falta('autorizó a aterrizar a ${indicativoEscrito(ind)} con personal en la pista');
+        // La autorización no vale: el avión sigue en final sin ella.
+        m.avion(ind)!.autAterrizar = false;
+        final av = indicativoEscrito(ind);
+        _falta('autorizó a aterrizar a $av con personal en la pista: debía instruirlo a continuar la aproximación');
+        explicacion = 'No autorice a aterrizar con personal todavía en la pista. Instruya al avión a continuar la aproximación: «${fraseContinue(av)}». '
+            'El personal de tierra está oyendo y puede entender que mandó a aterrizar el avión con ellos aún en la pista. '
+            'La autorización quedó anulada: désela de nuevo cuando la pista esté libre.';
+        _sistema(explicacion!);
       } else if ((acc == Accion.despegar || acc == Accion.alinear) && ocupada && m.avion(ind)!.autPista) {
         _falta('autorizó a ${indicativoEscrito(ind)} a entrar a la pista con personal que ya tenía aprobado el ingreso');
       } else if ((acc == Accion.aterrizar || acc == Accion.despegar) && marcada && !ocupada) {
@@ -620,6 +648,9 @@ class EjercicioPersonal {
     }
     return ok;
   }
+
+  /// Lo que se le dice al que llega mientras la pista está ocupada.
+  String fraseContinue(String avion) => '$avion, continúe aproximación pista $pista, viento ${m.vientoDir.toString().padLeft(3, '0')} grados ${m.vientoVel} nudos, QNH ${m.qnhTexto.replaceAll('.', ' decimal ')}';
 
   /// ¿Aprobarles la entrada es un error? Lo dicen ellos y queda la falta.
   bool _entradaMala(List<Persona> l) {
@@ -642,7 +673,7 @@ class EjercicioPersonal {
     final varios = l.length > 1;
     void aLaEscucha(double seg) {
       for (final x in l) {
-        x.tReclamo = tiempo + seg;
+        x.tReclamo = tiempo + seg * velocidad;
       }
     }
 
@@ -765,7 +796,7 @@ class EjercicioPersonal {
     };
     if (caminos.values.any((c) => c.any(terreno.enFranja)) && _entradaMala(l)) {
       for (final x in l) {
-        x.tReclamo = tiempo + 90;
+        x.tReclamo = tiempo + 90 * velocidad;
       }
       return;
     }
@@ -850,7 +881,7 @@ class EjercicioPersonal {
     _dice(l, 'Negativo, Torre, hay un tránsito en ${_calleTxt(calle)}, ¿por dónde abandono?, $yo.');
     _falta('mandó a $yo a salir por ${_calleTxt(calle)} con ${indicativoEscrito(a.id)} rodando o esperando ahí');
     for (final x in l) {
-      if (x.estado == EstadoPersonal.pideSalir) x.tReclamo = tiempo + 60;
+      if (x.estado == EstadoPersonal.pideSalir) x.tReclamo = tiempo + 60 * velocidad;
     }
     return true;
   }
@@ -889,7 +920,7 @@ class EjercicioPersonal {
     final cruza = [for (final x in l) if (x.tipo == TipoPersonal.tractor && (x.ladoTrabajo > 0) != oeste) x];
     if (cruza.isNotEmpty && _entradaMala(cruza)) {
       for (final x in l) {
-        x.tReclamo = tiempo + 60;
+        x.tReclamo = tiempo + 60 * velocidad;
       }
       return;
     }
@@ -943,7 +974,7 @@ class EjercicioPersonal {
 
   void tick(double dt) {
     if (m.terminado) return;
-    var resto = dt;
+    var resto = dt * velocidad;
     while (resto > 1e-9) {
       final paso = min(resto, 0.25);
       _paso(paso);
@@ -1044,7 +1075,7 @@ class EjercicioPersonal {
         p
           ..estado = p.tipo == TipoPersonal.tractor && p.resto <= 0 ? EstadoPersonal.pideSalir : EstadoPersonal.enVerde
           ..expedite = false
-          ..tReclamo = tiempo + 90;
+          ..tReclamo = tiempo + 90 * velocidad;
         _dice([p], 'Torre, ${p.nombre}, pista libre, en el área verde${p.verdeEn == null ? '' : ' próximo a ${_calleTxt(p.verdeEn!)}'}, a la escucha.');
       case EstadoPersonal.saliendo:
         p.estado = EstadoPersonal.fuera;
@@ -1082,6 +1113,8 @@ class EjercicioPersonal {
         if (a.tFase > 60) a.fuera = true;
       }
       if (a.fase == Fase.estacionado && a.tFase > 30) a.fuera = true;
+      // Libró la pista y nadie le dice a qué gate: al rato rueda a uno.
+      if (a.fase == Fase.pistaLibre && a.tFase > esperaGate * velocidad && !_esperanFuera.contains(a.id)) m.rodarSola(a);
       // Tocó o corre por la pista con gente dentro.
       final corre = (a.fase == Fase.enPista && a.vel > 30) || a.fase == Fase.despegando;
       if (corre && gente.any(dentro) && _incursiones.add(a.id)) {
@@ -1132,8 +1165,7 @@ class EjercicioPersonal {
       if (llegada) {
         final a = m.crearLlegada(aerolinea: al, puesto: p, distancia: (12 + _rnd.nextInt(3)) * nm);
         if (a == null) return false;
-        // Abandona y rueda solo: lo que se practica es sacar al personal.
-        a.tieneRodaje = true;
+        // Abandona solo y espera un momento a que la torre le diga el gate.
         if (p18) a.giroVia = 'D';
         return true;
       }
@@ -1152,7 +1184,7 @@ class EjercicioPersonal {
       _desajusteAnotado = false;
       return;
     }
-    _tDesajuste += dt;
+    _tDesajuste += dt / velocidad;
     if (_desajusteAnotado || _tDesajuste < (marcada ? margenDesmarcar : margenMarcar)) return;
     _desajusteAnotado = true;
     _falta(marcada ? 'la pista ya está libre y sigue marcada como ocupada' : 'hay personal en la pista y no puso el marcador de pista ocupada', grave: false);

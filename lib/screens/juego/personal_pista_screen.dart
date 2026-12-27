@@ -37,6 +37,8 @@ class _PersonalPistaScreenState extends State<PersonalPistaScreen> with VozEjerc
   String? pista; // null = al azar
   String? grupo; // en fácil, quién llama; null = al azar
   bool mixto = false;
+  int velocidad = 1;
+  bool verNombres = true;
 
   EjercicioPersonal? ej;
   bool verResumen = false, verHoja = true, verFrases = false, interpretando = false;
@@ -85,6 +87,8 @@ class _PersonalPistaScreenState extends State<PersonalPistaScreen> with VozEjerc
     _ultimo = ahora;
     final e = ej;
     if (e == null || verResumen) return;
+    // Mientras se habla (o Haiku lee) corre normal: la frase dura lo que dura.
+    e.velocidad = hablando || voz.transcribiendo || interpretando ? 1 : velocidad.toDouble();
     e.tick(dt);
     _vaciar();
     setState(() {
@@ -217,7 +221,7 @@ class _PersonalPistaScreenState extends State<PersonalPistaScreen> with VozEjerc
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _barra(e),
               const SizedBox(height: 8),
-              Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: MapaPersonal(e))),
+              Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: _mapa(e))),
               const SizedBox(height: 8),
               SizedBox(height: 190, child: _radio()),
             ]),
@@ -239,11 +243,42 @@ class _PersonalPistaScreenState extends State<PersonalPistaScreen> with VozEjerc
   Widget _angosto(EjercicioPersonal e) => ListView(padding: const EdgeInsets.fromLTRB(8, 0, 8, 24), children: [
         _barra(e),
         const SizedBox(height: 8),
-        SizedBox(height: 380, child: ClipRRect(borderRadius: BorderRadius.circular(8), child: MapaPersonal(e))),
+        SizedBox(height: 380, child: ClipRRect(borderRadius: BorderRadius.circular(8), child: _mapa(e))),
         const SizedBox(height: 8),
         SizedBox(height: 210, child: _radio()),
         if (verHoja) ...[const SizedBox(height: 8), SizedBox(height: 330, child: HojaApuntes(apuntes, alPlegar: () => setState(() => verHoja = false)))],
         if (verFrases) ...[const SizedBox(height: 8), SizedBox(height: 300, child: _frases(e))],
+      ]);
+
+  /// El mapa y, encima, por qué estuvo mal autorizar el aterrizaje.
+  Widget _mapa(EjercicioPersonal e) => Stack(children: [
+        Positioned.fill(child: MapaPersonal(e, nombres: verNombres)),
+        if (e.explicacion != null)
+          Positioned(
+            left: 8,
+            right: 8,
+            top: 8,
+            child: Center(
+              child: Container(
+                key: const Key('explicacionAterrizar'),
+                constraints: const BoxConstraints(maxWidth: 620),
+                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                decoration: BoxDecoration(color: const Color(0xF23B1518), borderRadius: BorderRadius.circular(8), border: Border.all(color: colorMalEj)),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Padding(padding: EdgeInsets.only(top: 2), child: Icon(Icons.error_outline, color: colorMalEj, size: 20)),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(e.explicacion!, style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35))),
+                  IconButton(
+                    key: const Key('cerrarExplicacion'),
+                    tooltip: 'Cerrar',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => e.explicacion = null),
+                    icon: const Icon(Icons.close, color: Colors.white70, size: 18),
+                  ),
+                ]),
+              ),
+            ),
+          ),
       ]);
 
   /// Pista en uso, viento, el marcador de pista ocupada y lo que se despliega.
@@ -266,6 +301,7 @@ class _PersonalPistaScreenState extends State<PersonalPistaScreen> with VozEjerc
       child: Wrap(spacing: 18, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         dato('Pista en uso', e.pista, key: const Key('pistaEnUso')),
         dato('Viento', '${e.m.vientoDir.toString().padLeft(3, '0')}/${e.m.vientoVel.toString().padLeft(2, '0')}'),
+        dato('QNH', e.m.qnhTexto),
         dato('Tiempo', '$min:${seg.toString().padLeft(2, '0')}'),
         FilledButton.icon(
           key: const Key('marcarOcupada'),
@@ -278,6 +314,28 @@ class _PersonalPistaScreenState extends State<PersonalPistaScreen> with VozEjerc
           icon: Icon(e.marcada ? Icons.block : Icons.check_box_outline_blank, size: 20),
           label: Text(e.marcada ? 'PISTA OCUPADA' : 'Marcar pista ocupada', style: const TextStyle(fontWeight: FontWeight.w700)),
         ),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Velocidad ', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          for (var v = 1; v <= EjercicioPersonal.velocidadMaxima; v++)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: InkWell(
+                key: Key('velocidad$v'),
+                onTap: () => setState(() => velocidad = v),
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: velocidad == v ? Colors.amberAccent : Colors.transparent,
+                    border: Border.all(color: velocidad == v ? Colors.amberAccent : Colors.white24),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text('x$v', style: TextStyle(color: velocidad == v ? Colors.black : Colors.white70, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ),
+        ]),
+        desplegar(verNombres ? 'Ocultar nombres' : 'Mostrar nombres', verNombres ? Icons.label : Icons.label_off, verNombres, const Key('verNombres'), () => verNombres = !verNombres),
         desplegar('Hoja de apuntes', Icons.edit_note, verHoja, const Key('verHoja'), () => verHoja = !verHoja),
         desplegar('Frases', Icons.menu_book, verFrases, const Key('verFrases'), () => verFrases = !verFrases),
       ]),
@@ -370,7 +428,9 @@ class _PersonalPistaScreenState extends State<PersonalPistaScreen> with VozEjerc
         _parrafo('Al terminar.', '«Juliet Tango recibido, aprobado como solicitado», o «abandone pista vía ${p18 ? 'bravo' : 'charlie'}, tránsito rodando al punto de espera ${p18 ? 'alfa' : 'delta'}».'),
         _parrafo('Que espere.', '«Mantenimiento, mantenga fuera de pista, tránsito en final».'),
         _parrafo('Dónde está.', '«Vigilancia, notifique posición».'),
-        _parrafo('Aviones.', '«Copa 242, continúe aproximación», «pista ${e.pista}, autorizado para aterrizar», «pista ${e.pista}, autorizado a despegar».'),
+        _parrafo('Avión en final con personal en la pista.', '«${e.fraseContinue('Copa 242')}».'),
+        _parrafo('Con la pista libre.', '«Copa 242, pista ${e.pista}, autorizado para aterrizar», «pista ${e.pista}, autorizado a despegar».'),
+        _parrafo('Al que aterrizó.', '«Copa 242, ruede a posición Lima 5», o el gate que quiera.'),
       ]),
     );
   }
@@ -414,8 +474,9 @@ class _PersonalPistaScreenState extends State<PersonalPistaScreen> with VozEjerc
         _elegir<bool>('Aviones', const [(false, 'Solo en español'), (true, 'Español e inglés')], mixto, (v) => mixto = v, 'idioma'),
         const SizedBox(height: 14),
         _parrafo('El área de seguridad', 'es la franja de líneas blancas a los lados de la pista. Quien esté dentro la ocupa, aunque sea un solo tractor.'),
-        _parrafo('Los aviones.', 'Continúe, autorice el aterrizaje o el despegue con la pista libre. Después de aterrizar abandonan y ruedan solos.'),
+        _parrafo('Los aviones.', 'Con personal en la pista, al que llega dígale que continúe la aproximación, con viento y QNH; autorice a aterrizar o a despegar solo con la pista libre. Al que aterrizó puede mandarlo a cualquier gate; si no le dice nada, al rato rueda solo.'),
         _parrafo('La hoja de apuntes.', 'Toque en cualquier lado y escriba; Enter baja un renglón. X = ocupa la pista; X en un círculo = la abandonó. Toque una X para cambiarla y arrástrela para moverla.'),
+        _parrafo('Velocidad y nombres.', 'Arriba del mapa puede acelerar hasta x4 (mientras habla corre normal) y ocultar los nombres del personal, para llevarlo solo con sus apuntes.'),
         _parrafo('La nota', 'empieza en 100: −15 por cada falta de seguridad y −5 por el marcador mal puesto.'),
         const SizedBox(height: 14),
         selectorMotor(),

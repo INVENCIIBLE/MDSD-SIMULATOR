@@ -312,6 +312,125 @@ void main() {
     });
   });
 
+  group('el avión que llega', () {
+    late EjercicioPersonal e;
+    late Persona p;
+    late Avion a;
+    late String av;
+    List<String> di(String t) {
+      e.ejecutar(t);
+      return [for (final x in e.tomarTransmisiones()) '${x.quien}: ${x.texto}'];
+    }
+
+    void llegar(String pista) {
+      e = uno('JT', pista: pista);
+      sinAviones(e);
+      p = e.gente.single;
+      hasta(e, () => p.estado == EstadoPersonal.pidePista);
+      e.ponerAvion(llegada: true);
+      a = e.m.aviones.single;
+      av = indicativoEscrito(a.id);
+      e.tomarTransmisiones();
+    }
+
+    void entrar() {
+      a.distFinal = 14 * nm;
+      e.ejecutar('Juliet Tango pista en uso ${e.pista}, ingreso aprobado');
+      e.marcar(true);
+      expect(hasta(e, () => e.dentro(p), max: 200), isTrue);
+    }
+
+    test('continúe aproximación con viento y QNH: lo colaciona y no hay falta', () {
+      llegar('18');
+      entrar();
+      e.m.qnh = 2998;
+      for (final f in [
+        '$av, continúe aproximación pista 18, viento 180 grados 5 nudos, QNH 29 decimal 98',
+        '$av continúe aproximación pista uno ocho viento uno ocho cero grados cinco nudos QNH dos nueve decimal nueve ocho',
+        e.fraseContinue(av),
+      ]) {
+        final d = di(f).join('\n');
+        expect(e.m.ultimaAccion, Accion.continuarAprox, reason: f);
+        expect(d, contains('Continúo aproximación pista 18, QNH 2998'), reason: d);
+        expect(d, isNot(contains('Ojo')));
+      }
+      expect(e.faltas, isEmpty);
+      expect(a.autAterrizar, isFalse);
+      expect(di('$av continúe aproximación pista 36').join(), contains('Negativo, estamos en final pista 18'));
+    });
+
+    test('autorizar con personal: falta, lo explica y no vale hasta repetirla', () {
+      llegar('18');
+      entrar();
+      final d = di('$av, pista 18, autorizado para aterrizar').join('\n');
+      expect(e.faltas.single.grave, isTrue);
+      expect(d, contains('continuar la aproximación'));
+      expect(e.explicacion, contains('puede entender'));
+      expect(a.autAterrizar, isFalse);
+      di('$av, continúe aproximación pista 18');
+      expect(e.explicacion, isNull);
+      di('Juliet Tango abandone pista vía delta, tránsito en final');
+      hasta(e, () => !e.ocupada, max: 300);
+      e.marcar(false);
+      di('$av, pista 18, autorizado para aterrizar');
+      expect(a.autAterrizar, isTrue);
+      expect(hasta(e, () => a.fase == Fase.enPista, max: 500), isTrue);
+      expect(e.faltas.length, 1);
+    });
+
+    for (final pista in ['18', '36']) {
+      test('pista $pista: al que aterrizó, al gate que diga la torre', () {
+        for (final (cuando, frase, gate) in [
+          (Fase.pistaLibre, 'ruede a posición Lima 5', 'L5'),
+          (Fase.pistaLibre, 'proceda al gate 14', 'P14'),
+          (Fase.enPista, 'ruede a posición papa 16', 'P16'),
+          (Fase.enPista, 'abandone pista vía charlie, ruede a posición lima 2', 'L2'),
+          (Fase.rodandoLlegada, 'vaya al gate 7', 'L7'),
+        ]) {
+          llegar(pista);
+          a.distFinal = 3 * nm;
+          di('$av, pista $pista, autorizado para aterrizar');
+          expect(hasta(e, () => a.fase == cuando, max: 600), isTrue, reason: '$cuando');
+          final d = di('$av, $frase').join('\n');
+          expect(a.puesto, gate, reason: d);
+          expect(d, isNot(contains('Negativo')));
+          expect(hasta(e, () => a.fase == Fase.estacionado, max: 900), isTrue, reason: '$frase ${a.fase} $d');
+          expect(a.pos.dist(e.m.grafo.nodos['P_$gate']!), lessThan(5));
+          expect(e.faltas, isEmpty, reason: '${e.faltas.map((f) => f.texto)}');
+        }
+      });
+    }
+
+    test('gate que no existe u ocupado: el piloto lo dice; si no le dicen nada, rueda solo', () {
+      llegar('18');
+      a.distFinal = 3 * nm;
+      di('$av, pista 18, autorizado para aterrizar');
+      hasta(e, () => a.fase == Fase.pistaLibre, max: 600);
+      e.m.estacionarEn('L6');
+      e.tomarTransmisiones();
+      expect(di('$av, ruede a posición lima 6').join(), contains('está ocupada'));
+      expect(di('$av, ruede a posición papa 30').join(), contains('no existe'));
+      expect(hasta(e, () => a.fase == Fase.rodandoLlegada, max: esperaGate + 5), isTrue);
+    });
+
+    test('a x4 corre cuatro veces y el plazo del marcador sigue en tiempo real', () {
+      llegar('18');
+      a.fuera = true;
+      e.ejecutar('Juliet Tango pista en uso 18, ingreso aprobado');
+      e.velocidad = 4;
+      final t0 = e.tiempo;
+      for (var i = 0; i < 40; i++) {
+        e.tick(0.5);
+      }
+      expect(e.tiempo - t0, closeTo(80, 0.01));
+      expect(e.faltas, isEmpty);
+      for (var i = 0; i < 20; i++) {
+        e.tick(0.5);
+      }
+      expect(e.faltas.single.grave, isFalse);
+    });
+  });
+
   test('un avión en la pista: el aprobado espera fuera hasta que quede libre', () {
     final e = uno('JT');
     sinAviones(e);
@@ -369,6 +488,12 @@ void main() {
         await t.tap(find.byKey(const Key('marcarOcupada')));
         await t.pump();
         expect(find.text('PISTA OCUPADA'), findsOneWidget);
+        for (final k in ['velocidad4', 'verNombres']) {
+          await t.ensureVisible(find.byKey(Key(k)));
+          await t.tap(find.byKey(Key(k)));
+          await t.pump();
+        }
+        expect(find.text('Mostrar nombres'), findsOneWidget);
         await t.ensureVisible(find.byKey(const Key('escribirPersonal')));
         await t.enterText(find.byKey(const Key('escribirPersonal')), 'Copa 9 autorizado');
         await t.testTextInput.receiveAction(TextInputAction.done);
