@@ -29,6 +29,45 @@ const _nombresMujer = [
   'zira', 'aria', 'jenny', 'samantha', 'karen', 'susan', 'hazel', 'libby', 'sonia', 'emma', 'michelle', 'allison', 'victoria', 'moira', 'tessa', 'fiona',
 ];
 
+/// Lo que tarda en decirse, en letras: una cifra se lee como una palabra.
+int _largoDicho(String t) => t.length + 5 * RegExp(r'\d').allMatches(t).length;
+
+/// Parte una transmisión larga en trozos cortos, por las comas y los puntos.
+///
+/// Chrome corta las locuciones de más de unos 15 segundos y el resto no se
+/// oye nunca: dicho por trozos, el piloto llega siempre hasta el final.
+List<String> trozosDeVoz(String texto, {int maximo = 90}) {
+  final limpio = texto.trim();
+  if (limpio.isEmpty) return const [];
+  if (_largoDicho(limpio) <= maximo) return [limpio];
+  final r = <String>[];
+  var actual = '';
+  void poner(String parte) {
+    final junto = actual.isEmpty ? parte : '$actual $parte';
+    if (actual.isEmpty || _largoDicho(junto) <= maximo) {
+      actual = junto;
+    } else {
+      r.add(actual);
+      actual = parte;
+    }
+  }
+
+  for (final frase in limpio.split(RegExp(r'(?<=[,.;:?!])\s+'))) {
+    if (_largoDicho(frase) <= maximo) {
+      poner(frase);
+    } else {
+      frase.split(RegExp(r'\s+')).forEach(poner); // sin comas: por palabras
+    }
+  }
+  if (actual.isNotEmpty) r.add(actual);
+  return r;
+}
+
+/// Tiempo que se le da a un trozo antes de darlo por trabado.
+Duration esperaDeVoz(String trozo) => Duration(milliseconds: 8000 + 200 * _largoDicho(trozo));
+
+enum _Dicho { entero, error, trabado, callado }
+
 class VozTorre {
   final SpeechToText _stt = SpeechToText();
   final FlutterTts _tts = FlutterTts();
@@ -96,6 +135,7 @@ class VozTorre {
   Future<void> iniciar() async {
     if (!activa) return;
     try {
+      _tts.setErrorHandler((_) => _soltar(_Dicho.error));
       await _tts.setLanguage('es-ES');
       await _tts.awaitSpeakCompletion(true);
       await _tts.setSpeechRate(kIsWeb ? 1.05 : 0.55);
@@ -258,9 +298,7 @@ class VozTorre {
     _pttAcum = '';
     _corte?.cancel();
     await _cancelarEscucha();
-    try {
-      await _tts.stop();
-    } catch (_) {}
+    await _callar();
     parcial = '';
     escuchando = false;
     _pttWhisper = _conWhisper;
@@ -374,18 +412,62 @@ class VozTorre {
         final t = _cola.removeAt(0);
         if (_respuestas > 0) _respuestas--;
         await _prepararVoz(t.quien, ingles: t.ingles);
-        // Chrome a veces deja la voz trabada («hablando» sin sonar) y todo lo
-        // que sigue queda en cola detrás: al pasarse del tiempo se cancela
-        // para que la próxima transmisión sí suene.
-        var trabada = false;
-        await _tts.speak(t.hablado).timeout(const Duration(seconds: 14), onTimeout: () => trabada = true);
-        if (trabada) await _tts.stop();
+        await _decir(t.hablado);
       }
     } catch (_) {}
     hablando = false;
     alCambiar?.call();
     _escuchar();
     if (_cola.isNotEmpty) Timer(const Duration(milliseconds: 500), _procesarCola);
+  }
+
+  Completer<_Dicho>? _enCurso; // el trozo que está sonando
+
+  void _soltar(_Dicho d) {
+    final c = _enCurso;
+    if (c != null && !c.isCompleted) c.complete(d);
+  }
+
+  /// Corta lo que esté sonando (habla el controlador, pausa o salida).
+  Future<void> _callar() async {
+    try {
+      await _tts.stop();
+    } catch (_) {}
+    _soltar(_Dicho.callado);
+  }
+
+  /// Dice una transmisión entera, trozo a trozo. Si uno falla o se traba, se
+  /// intenta otra vez; solo se deja a medias si habla el controlador o la voz
+  /// del navegador no responde.
+  Future<void> _decir(String texto) async {
+    for (final trozo in trozosDeVoz(texto)) {
+      for (var intento = 0; ; intento++) {
+        if (_controladorHablando || _pausado || _cerrado || !vocesActivas) return;
+        final d = await _decirTrozo(trozo);
+        if (d == _Dicho.entero) break;
+        if (d == _Dicho.callado) return;
+        // Chrome a veces deja la voz trabada («hablando» sin sonar) y todo lo
+        // que sigue queda en cola detrás: hay que cancelarla.
+        try {
+          await _tts.stop();
+        } catch (_) {}
+        if (intento == 1) return;
+        // El aviso de cancelado llega un momento después; antes de eso el
+        // plugin descarta lo que se le mande decir.
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+    }
+  }
+
+  Future<_Dicho> _decirTrozo(String trozo) {
+    final c = _enCurso = Completer<_Dicho>();
+    void acabar(_Dicho d) {
+      if (!c.isCompleted) c.complete(d);
+    }
+
+    final limite = Timer(esperaDeVoz(trozo), () => acabar(_Dicho.trabado));
+    _tts.speak(trozo).then((_) => acabar(_Dicho.entero), onError: (_) => acabar(_Dicho.error));
+    return c.future.whenComplete(limite.cancel);
   }
 
   // ------------------------------------------------------------ micrófono
@@ -648,7 +730,7 @@ class VozTorre {
       parcial = '';
       await _cancelarEscucha();
       try {
-        await _tts.stop();
+        await _callar();
       } catch (_) {}
       escuchando = false;
       alCambiar?.call();
@@ -666,7 +748,7 @@ class VozTorre {
     await _medidor.parar();
     try {
       await _stt.cancel();
-      await _tts.stop();
+      await _callar();
       for (final p in _reproductores.values) {
         await p.dispose();
       }

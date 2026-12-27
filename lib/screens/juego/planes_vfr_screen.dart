@@ -48,6 +48,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   EjercicioPlanesVfr? ej;
   bool verResumen = false;
   Timer? _tic;
+  final barraPlanning = ScrollController();
   DateTime _ultimo = DateTime.now();
 
   _Ventana ventana = _Ventana.cerrada;
@@ -88,6 +89,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   @override
   void dispose() {
     _tic?.cancel();
+    barraPlanning.dispose();
     HardwareKeyboard.instance.removeHandler(_teclas);
     for (final c in campos.values) {
       c.dispose();
@@ -379,7 +381,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   Widget _ancho(EjercicioPlanesVfr e, Size tam) {
     const lateral = 300.0;
     final anchoCentro = tam.width - lateral - 30;
-    final anchoVentana = min(720.0, anchoCentro - 16);
+    final anchoVentana = min(780.0, anchoCentro - 16);
     final centro = LayoutBuilder(builder: (_, c) {
       final tope = Offset(max(0, c.maxWidth - 80), max(0, c.maxHeight - 40));
       final lugar = lugarVentana ?? Offset((c.maxWidth - anchoVentana) / 2, 6);
@@ -630,55 +632,115 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         alMover == null ? titulo : GestureDetector(onPanUpdate: (d) => alMover(d.delta), child: MouseRegion(cursor: SystemMouseCursors.move, child: titulo)),
         Flexible(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Wrap(children: [
-                for (final b in ['CREATE', 'EDIT', 'TERM', 'ESTIM', 'RESET', 'VALID', 'COPY', 'SPLIT', 'FIND', 'F RPL', 'STEREO', 'PREV', 'NEXT'])
-                  b == 'CREATE' ? _boton(b, key: const Key('fplCreate'), alPulsar: e.terminado ? null : _crear, activo: creando) : _boton(b),
+          child: Scrollbar(
+            controller: barraPlanning,
+            thumbVisibility: true, // que se note que hay más campos abajo
+            child: SingleChildScrollView(
+              controller: barraPlanning,
+              padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(children: [
+                  for (final b in ['CREATE', 'EDIT', 'TERM', 'ESTIM', 'RESET', 'VALID', 'COPY', 'SPLIT', 'FIND', 'F RPL', 'STEREO', 'PREV', 'NEXT'])
+                    b == 'CREATE' ? _boton(b, key: const Key('fplCreate'), alPulsar: e.terminado ? null : _crear, activo: creando) : _boton(b),
+                ]),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
+                  _caja('ORIG', 'FPL', 44),
+                  _casilla(CasillaVfr.callsign, 'CALLSIGN', 100, largo: 8),
+                  _caja('SSR', creando ? '' : (visto?.ssr ?? ''), 54, key: const Key('ssrVfr')),
+                  _casilla(CasillaVfr.fr, 'FR', 26, largo: 1),
+                  _casilla(CasillaVfr.ft, 'FT', 26, largo: 1),
+                  _caja('NR', '', 32),
+                  _casilla(CasillaVfr.type, 'TYPE', 62, largo: 4),
+                  _casilla(CasillaVfr.wtc, 'WTC', 28, largo: 1),
+                ]),
+                _caja('COMMS/APP/NAV EQUIP', '', 380),
+                _caja('SURV EQUIP', '', 180),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
+                  // Con el nombre de un helipuerto la casilla crece para verlo entero.
+                  ListenableBuilder(
+                    listenable: campos[CasillaVfr.adep]!,
+                    builder: (_, _) {
+                      final v = ventana == _Ventana.ejemplo ? (visto?.adep ?? '') : campos[CasillaVfr.adep]!.text;
+                      return _casilla(CasillaVfr.adep, 'ADEP', (v.length * 9.0 + 20).clamp(56, 260));
+                    },
+                  ),
+                  _caja('EOBT', '', 48),
+                  _caja('ETD', '', 60),
+                  _caja('ATD', '', 48),
+                  _casilla(CasillaVfr.ades, 'ADES', 56),
+                  _caja('EET', '', 48),
+                  _caja('ALTN', '', 52),
+                  _casilla(CasillaVfr.tas, 'TAS', 62, largo: 5),
+                  _casilla(CasillaVfr.rfl, 'RFL', 42, largo: 4),
+                ]),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
+                  _caja('SID', '', 80),
+                  _caja('DRW', '', 34),
+                  _caja('GND-DEP', '', 110),
+                  _caja('DSEQ', '', 30),
+                  _caja('EOBT', '', 48),
+                ]),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
+                  _caja('STAR', '', 80),
+                  _caja('ARW', '', 34),
+                  _caja('GND-ARR', '', 110),
+                  _caja('ASEQ', '', 30),
+                  _caja('ETA', '', 48),
+                ]),
+                _casilla(CasillaVfr.ruta, 'ROUTE', null, alto: 52),
+                _casilla(CasillaVfr.otra, 'OTHER INFORMATION', null, alto: 52),
+                _marco('SUPPLEMENTARY INFORMATION', null, const Text('', style: _letra), alto: 36),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
+                  _caja('BPN', '', 50),
+                  _caja('ETB', '', 44),
+                  _caja('EFL', '', 38),
+                  _caja('CFL', '', 38),
+                  _caja('BPX', '', 60),
+                  _caja('ETX', '', 48),
+                  _caja('XFL', '', 38),
+                  _caja('COORD/LAM', '', 90),
+                ]),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
+                  _caja('SECTORS', '', 80),
+                  _caja('STATUS', '', 90),
+                  _caja('U-FIR', '', 44),
+                  _caja('D-FIR', '', 44),
+                  _caja('COORD', '', 90),
+                  _caja('OP TEXT', '', 90),
+                  _caja('FMT', 'NEW', 40),
+                ]),
               ]),
-              Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
-                _caja('ORIG', 'FPL', 44),
-                _casilla(CasillaVfr.callsign, 'CALLSIGN', 100, largo: 8),
-                _caja('SSR', creando ? '' : (visto?.ssr ?? ''), 54, key: const Key('ssrVfr')),
-                _casilla(CasillaVfr.fr, 'FR', 26, largo: 1),
-                _casilla(CasillaVfr.ft, 'FT', 26, largo: 1),
-                _caja('NR', '', 32),
-                _casilla(CasillaVfr.type, 'TYPE', 62, largo: 4),
-                _casilla(CasillaVfr.wtc, 'WTC', 28, largo: 1),
-              ]),
-              Wrap(children: [_caja('COMMS/APP/NAV EQUIP', '', 260), _caja('SURV EQUIP', '', 120)]),
-              Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
-                _casilla(CasillaVfr.adep, 'ADEP', 190),
-                _caja('EOBT', '', 48),
-                _caja('ETD', '', 48),
-                _casilla(CasillaVfr.ades, 'ADES', 56),
-                _caja('EET', '', 48),
-                _casilla(CasillaVfr.tas, 'TAS', 62, largo: 5),
-                _casilla(CasillaVfr.rfl, 'RFL', 42, largo: 4),
-              ]),
-              _casilla(CasillaVfr.ruta, 'ROUTE', null, alto: 40),
-              _casilla(CasillaVfr.otra, 'OTHER INFORMATION', null, alto: 52),
-              const SizedBox(height: 6),
-              if (mensaje.isNotEmpty) Text(mensaje, key: const Key('mensajeVfr'), style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
-              if (faltan.isNotEmpty && creando)
-                Text.rich(
-                  key: const Key('faltanVfr'),
-                  TextSpan(children: [
-                    for (final (i, k) in faltan.indexed) ...[
-                      TextSpan(text: '${i == 0 ? '' : '\n'}${k.nombre}: ', style: const TextStyle(color: Color(0xFFFFE082), fontWeight: FontWeight.w700)),
-                      TextSpan(text: revision!.motivos[k]),
-                    ],
-                  ]),
-                  style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
-                ),
-              const SizedBox(height: 6),
-              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                if (creando) _boton('ENTER', key: const Key('enterVfr'), alPulsar: revisando ? null : _enter),
-                if (!creando) _boton('CERRAR', key: const Key('cerrarVfr'), alPulsar: _cerrar),
-              ]),
-            ]),
+            ),
           ),
+        ),
+        // Fuera de lo que se desliza: los avisos y ENTER siempre a la vista.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const SizedBox(height: 6),
+            if (mensaje.isNotEmpty) Text(mensaje, key: const Key('mensajeVfr'), style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
+            if (faltan.isNotEmpty && creando)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 130),
+                child: SingleChildScrollView(
+                  child: Text.rich(
+                    key: const Key('faltanVfr'),
+                    TextSpan(children: [
+                      for (final (i, k) in faltan.indexed) ...[
+                        TextSpan(text: '${i == 0 ? '' : '\n'}${k.nombre}: ', style: const TextStyle(color: Color(0xFFFFE082), fontWeight: FontWeight.w700)),
+                        TextSpan(text: revision!.motivos[k]),
+                      ],
+                    ]),
+                    style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 6),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              if (creando) _boton('ENTER', key: const Key('enterVfr'), alPulsar: revisando ? null : _enter),
+              if (!creando) _boton('CERRAR', key: const Key('cerrarVfr'), alPulsar: _cerrar),
+            ]),
+          ]),
         ),
       ]),
     );

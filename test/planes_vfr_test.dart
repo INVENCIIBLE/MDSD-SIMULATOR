@@ -194,6 +194,16 @@ void main() {
     }
     expect(ssr(t), isEmpty);
     expect(find.text('FPL'), findsOneWidget);
+    // Todos los campos de la Planning Window del simulador, aunque no se llenen.
+    for (final c in const [
+      'ORIG', 'CALLSIGN', 'SSR', 'FR', 'FT', 'NR', 'TYPE', 'WTC', 'COMMS/APP/NAV EQUIP', 'SURV EQUIP', //
+      'ADEP', 'ETD', 'ATD', 'ADES', 'EET', 'ALTN', 'TAS', 'RFL', 'SID', 'DRW', 'GND-DEP', 'DSEQ',
+      'STAR', 'ARW', 'GND-ARR', 'ASEQ', 'ETA', 'ROUTE', 'OTHER INFORMATION', 'SUPPLEMENTARY INFORMATION',
+      'BPN', 'ETB', 'EFL', 'CFL', 'BPX', 'ETX', 'XFL', 'COORD/LAM', 'SECTORS', 'STATUS', 'U-FIR', 'D-FIR', 'COORD', 'OP TEXT', 'FMT',
+    ]) {
+      expect(find.descendant(of: find.byKey(const Key('planningVfr')), matching: find.text(c)), findsOneWidget, reason: c);
+    }
+    expect(find.descendant(of: find.byKey(const Key('planningVfr')), matching: find.text('EOBT')), findsNWidgets(2));
     await t.enterText(find.byKey(const ValueKey('casilla_rfl')), '015');
     await t.tap(find.byKey(const Key('cerrarPlanning')));
     await t.pump();
@@ -236,6 +246,7 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.f3);
       await t.pump();
       // Escribiendo, la barra es un espacio; con Ctrl habla.
+      await t.ensureVisible(find.byKey(const ValueKey('casilla_ruta')));
       await t.tap(find.byKey(const ValueKey('casilla_ruta')));
       await t.pump();
       final s = t.state(find.byType(PlanesVfrScreen)) as dynamic;
