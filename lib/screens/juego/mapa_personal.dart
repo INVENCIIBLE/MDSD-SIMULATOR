@@ -4,7 +4,8 @@ part of 'torre_screen.dart';
 /// seguridad de la 18/36 y la pista en rojo cuando el alumno la marca ocupada.
 class MapaPersonal extends StatefulWidget {
   final EjercicioPersonal e;
-  const MapaPersonal(this.e, {super.key});
+  final bool nombres; // el rótulo de cada vehículo
+  const MapaPersonal(this.e, {super.key, this.nombres = true});
   @override
   State<MapaPersonal> createState() => _MapaPersonalState();
 }
@@ -56,7 +57,7 @@ class _MapaPersonalState extends State<MapaPersonal> {
                 child: CustomPaint(
                   key: const Key('mapaPersonal'),
                   painter: _MapaPainter(widget.e.m, k, giro, _c, null, etiquetas),
-                  foregroundPainter: _PersonalPainter(widget.e, k, giro, _c),
+                  foregroundPainter: _PersonalPainter(widget.e, k, giro, _c, widget.nombres),
                   size: tam,
                 ),
               ),
@@ -82,7 +83,8 @@ class _PersonalPainter extends CustomPainter {
   final EjercicioPersonal e;
   final double k, giro;
   final Offset centro;
-  _PersonalPainter(this.e, this.k, this.giro, this.centro);
+  final bool nombres;
+  _PersonalPainter(this.e, this.k, this.giro, this.centro, this.nombres);
 
   @override
   void paint(Canvas c, Size s) {
@@ -157,8 +159,10 @@ class _PersonalPainter extends CustomPainter {
       c.translate(o.dx, o.dy);
       c.rotate(-p.rumbo + giro);
       c.scale((k * 1.6).clamp(0.9, 2.2));
-      _vehiculo(c, color, p.tipo == TipoPersonal.tractor);
+      // Sin nombres, todos del mismo color: el color también los delata.
+      _vehiculo(c, nombres ? color : const Color(0xFFFFEB3B), p.tipo == TipoPersonal.tractor);
       c.restore();
+      if (!nombres) continue;
       final tp = TextPainter(text: TextSpan(text: rotulo, style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w700)), textDirection: TextDirection.ltr)..layout();
       var r = Rect.zero;
       for (final d in const [Offset(0, 22), Offset(0, -22), Offset(0, 40), Offset(0, -40), Offset(0, 58)]) {
