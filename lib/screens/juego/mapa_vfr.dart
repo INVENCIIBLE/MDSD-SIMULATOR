@@ -97,7 +97,7 @@ class _CirculosVfr extends CustomPainter {
         texto('$n', o + Offset(cos(a), sin(a)) * r);
       }
     }
-    texto('OESTE · El Higüero, Santo Domingo', Offset(118, s.height - 58), tam: 12);
+    texto('OESTE · El Higüero, Santiago', Offset(118, s.height - 58), tam: 12);
     texto('ESTE · La Romana, Punta Cana', Offset(s.width - 100, s.height - 58), tam: 12);
   }
 
