@@ -25,7 +25,7 @@ const _etiqueta = TextStyle(color: Color(0xFF1E272B), fontFamily: 'monospace', f
 const _letra = TextStyle(color: Colors.white, fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 13, letterSpacing: 1);
 
 /// Qué muestra la Planning Window.
-enum _Ventana { cerrada, ejemplo, creando, creado }
+enum _Ventana { cerrada, viendo, creando, creado }
 
 class PlanesVfrScreen extends StatefulWidget {
   final VozTorre voz;
@@ -44,7 +44,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   @override
   Operaciones get ops => widget.ops;
 
-  bool conTransito = false; // elegido en el inicio
+  ModoPlanes modo = ModoPlanes.tiras; // elegido en el inicio
   EjercicioPlanesVfr? ej;
   bool verResumen = false;
   Timer? _tic;
@@ -52,7 +52,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   DateTime _ultimo = DateTime.now();
 
   _Ventana ventana = _Ventana.cerrada;
-  PlanVfr? visto; // el ejemplo abierto o el que se acaba de crear
+  PlanCreado? visto; // uno ya creado que se abrió, o el que se acaba de crear
   final Map<CasillaVfr, TextEditingController> campos = {for (final c in CasillaVfr.values) c: TextEditingController()};
   final Map<CasillaVfr, FocusNode> focos = {for (final c in CasillaVfr.values) c: FocusNode()};
   RevisionPartes<ParteVfr>? revision;
@@ -60,7 +60,8 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   bool revisando = false;
   Offset? lugarVentana; // donde la dejaron, en la pantalla ancha
 
-  final List<PlanVfr> impresas = [];
+  final List<PlanCreado> creados = []; // el último primero
+  final Stopwatch crono = Stopwatch(); // corre con la ventana abierta para llenar
   final Set<String> aLaVista = {}; // llamadas que se están viendo escritas
   final List<Transmision> registro = [];
   bool interpretando = false;
@@ -68,7 +69,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   MotorTorre? get motor => ej?.motor;
 
   @override
-  bool get puedeHablar => motor != null && !verResumen && !interpretando;
+  bool get puedeHablar => ej != null && !ej!.libre && !verResumen && !interpretando;
   @override
   bool get escucharEnIngles => false;
   @override
@@ -139,22 +140,24 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   }
 
   void _empezar() {
-    final e = EjercicioPlanesVfr(conTransito: conTransito, azar: widget.semilla == null ? null : Random(widget.semilla));
+    final e = EjercicioPlanesVfr(modo: modo, azar: widget.semilla == null ? null : Random(widget.semilla));
     e.alLlamar = _llama;
     setState(() {
+      aviso = '';
       ej = e;
       verResumen = false;
-      ventana = _Ventana.cerrada;
+      _ver(_Ventana.cerrada);
       visto = null;
-      impresas.clear();
+      creados.clear();
       aLaVista.clear();
       registro.clear();
       _borrar();
     });
-    if (!conTransito) e.llamarSiguiente();
+    if (modo == ModoPlanes.tiras) e.llamarSiguiente();
   }
 
   void _llama(PlanVfr p) {
+    aviso = '';
     final (t, h) = p.llamada;
     _anotar(Transmision(quien: p.id, texto: t, hablado: h));
   }
@@ -180,6 +183,13 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
     }
     revision = null;
     mensaje = '';
+    crono.reset();
+  }
+
+  /// Cambia lo que se ve; el tiempo solo cuenta mientras se llena.
+  void _ver(_Ventana v) {
+    ventana = v;
+    v == _Ventana.creando ? crono.start() : crono.stop();
   }
 
   void _enfocar(CasillaVfr c) => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -193,13 +203,13 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
       return;
     }
     if (ventana == _Ventana.creado) return _crear();
-    setState(() => ventana = _Ventana.creando);
+    setState(() => _ver(_Ventana.creando));
     _enfocar(CasillaVfr.callsign);
   }
 
-  void _abrirEjemplo(PlanVfr p) => setState(() {
+  void _abrirCreado(PlanCreado p) => setState(() {
         if (ventana == _Ventana.creado) _pasarAlSiguiente();
-        ventana = _Ventana.ejemplo;
+        _ver(_Ventana.viendo);
         visto = p;
         FocusManager.instance.primaryFocus?.unfocus();
       });
@@ -208,7 +218,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   void _crear() {
     setState(() {
       if (ventana == _Ventana.creado) _pasarAlSiguiente();
-      ventana = _Ventana.creando;
+      _ver(_Ventana.creando);
       visto = null;
       _borrar();
     });
@@ -219,7 +229,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       if (ventana == _Ventana.creado) _pasarAlSiguiente();
-      ventana = _Ventana.cerrada;
+      _ver(_Ventana.cerrada);
       visto = null;
     });
   }
@@ -228,22 +238,27 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   void _pasarAlSiguiente() {
     final e = ej!;
     _borrar();
-    if (!e.conTransito && e.pendientes.isEmpty) e.llamarSiguiente();
+    if (e.modo == ModoPlanes.tiras && e.pendientes.isEmpty) e.llamarSiguiente();
   }
 
   Future<void> _enter() async {
     final e = ej;
     if (e == null || ventana != _Ventana.creando || revisando) return;
-    final p = e.planPara(campos[CasillaVfr.callsign]!.text);
+    final escrito = {for (final x in campos.entries) x.key: x.value.text.trim()};
+    if (e.libre) {
+      final r = revisarPlanLibre(escrito, usados: {for (final x in creados) x.id});
+      return _trasRevisar(r, escrito, otroSsrVfr([for (final x in creados) x.ssr], Random()));
+    }
+    final p = e.planPara(escrito[CasillaVfr.callsign]!);
     if (p == null) {
       setState(() => mensaje = 'Todavía no ha llamado ningún piloto con un plan nuevo.');
       return;
     }
-    final escrito = {for (final x in campos.entries) x.key: x.value.text};
     var r = revisarPlanVfr(p, escrito);
     final dudas = partesParaHaiku(p, r);
-    final otra = escrito[CasillaVfr.otra]!.trim();
+    final otra = escrito[CasillaVfr.otra]!;
     if (dudas.isNotEmpty && otra.isNotEmpty && ops.conHaiku) {
+      crono.stop(); // esperar a Haiku no cuenta
       setState(() {
         revisando = true;
         mensaje = 'Haiku está leyendo OTHER INFORMATION…';
@@ -251,20 +266,34 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
       final h = await ops.revisarPartes(otra, ejercicio: 'Casilla OTHER INFORMATION de un plan de vuelo visual, escrita a mano', partes: dudas, escrito: true);
       if (!mounted || ej != e) return;
       revisando = false;
+      if (ventana == _Ventana.creando) crono.start();
       if (h != null) r = r.conHaiku(h, noHaiku: {for (final k in ParteVfr.values) if (!partesHaikuVfr.contains(k)) k});
     }
+    if (r.completa) {
+      e.crear(p);
+    } else {
+      e.avances[p.id]!.faltas++;
+    }
+    _trasRevisar(r, escrito, p.ssr);
+  }
+
+  /// Con todo bien, crea el plan con su SSR, lo imprime y dice el tiempo.
+  void _trasRevisar(RevisionPartes<ParteVfr> r, Map<CasillaVfr, String> escrito, String ssr) {
+    final e = ej!;
     setState(() {
       revision = r;
-      if (r.completa) {
-        e.crear(p);
-        impresas.insert(0, p);
-        ventana = _Ventana.creado;
-        visto = p;
-        mensaje = e.terminado ? 'Plan creado, SSR ${p.ssr}. Era el último.' : 'Plan creado, SSR ${p.ssr}. Cierre la ventana para seguir con el siguiente.';
-      } else {
-        e.avances[p.id]!.faltas++;
-        mensaje = '';
-      }
+      mensaje = '';
+      if (!r.completa) return;
+      _ver(_Ventana.creado);
+      final hecho = PlanCreado(escrito, ssr, crono.elapsed);
+      creados.insert(0, hecho);
+      visto = hecho;
+      final sigue = e.libre
+          ? 'Pulse F3 o CREATE para hacer otro.'
+          : e.terminado
+              ? 'Era el último.'
+              : 'Cierre la ventana para seguir con el siguiente.';
+      mensaje = 'Plan creado en ${tiempoDicho(hecho.tiempo)}, SSR $ssr. $sigue';
     });
     if (r.completa) {
       FocusManager.instance.primaryFocus?.unfocus();
@@ -279,8 +308,14 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   @override
   Future<void> alOir(String texto) async {
     final e = ej, m = motor;
-    if (e == null || m == null) return;
+    if (e == null) return;
     escrito.clear();
+    final p = e.aQuienRepetir(texto);
+    if (p != null) return _repetir(e, p, texto);
+    if (m == null) {
+      setState(() => aviso = e.pendientes.isEmpty ? 'Ahora no hay ningún piloto con un plan por crear.' : 'Se oyó «$texto». Diga «repita» y la parte: $_partesRepita.');
+      return;
+    }
     var frase = texto;
     if (ops.conHaiku && !m.entiende(texto)) {
       setState(() => interpretando = true);
@@ -299,6 +334,34 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
     if (mounted) setState(() {});
     final dada = m.ultimaInfoVfr;
     if (dada != null) await _revisarInfo(e, dada.$1, dada.$2, frase);
+  }
+
+  static const _partesRepita = 'destino, altitud, tipo de aeronave, distintivo de llamada, personas a bordo o combustible';
+
+  /// «Repita destino»: el piloto dice solo esa parte de su plan.
+  Future<void> _repetir(EjercicioPlanesVfr e, PlanVfr p, String frase) async {
+    var datos = datosPedidos(frase);
+    if (datos.isEmpty && ops.conHaiku) {
+      setState(() => interpretando = true);
+      final h = await ops.revisarPartes(
+        frase,
+        ejercicio: 'El controlador le pide a un piloto que repita una parte de su plan de vuelo; se busca qué parte le pidió',
+        partes: {for (final d in DatoVfr.values) d.name: 'le pide que repita: ${d.nombre}'},
+      );
+      if (!mounted) return;
+      setState(() => interpretando = false);
+      if (ej != e) return;
+      datos = {for (final d in DatoVfr.values) if (h?[d.name] ?? false) d};
+    }
+    setState(() {
+      if (datos.isEmpty) {
+        aviso = 'Se oyó «$frase». Diga qué parte: $_partesRepita.';
+        return;
+      }
+      aviso = '${p.nombre} repite: ${[for (final d in DatoVfr.values) if (datos.contains(d)) d.nombre].join(', ')}.';
+      final (t, h) = respuestaRepita(p, datos);
+      _anotar(Transmision(quien: p.id, texto: t, hablado: h), respuesta: true);
+    });
   }
 
   /// Dice qué le faltó a la información de tránsito; si el simulador no
@@ -404,7 +467,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(
           width: lateral,
-          child: ListView(children: [_reloj(e), _llamadas(e), _nonActive(e), const SizedBox(height: 8), _impresora()]),
+          child: ListView(children: [_reloj(e), if (!e.libre) _llamadas(e), _planesCreados(e), const SizedBox(height: 8), _impresora()]),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -419,7 +482,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
 
   Widget _angosto(EjercicioPlanesVfr e) => ListView(padding: const EdgeInsets.fromLTRB(8, 0, 8, 24), children: [
         _reloj(e),
-        _llamadas(e),
+        if (!e.libre) _llamadas(e),
         if (ventana != _Ventana.cerrada) _planning(e) else _boton('F3 · PLAN VACÍO', key: const Key('abrirVacia'), alPulsar: _abrirVacia),
         const SizedBox(height: 8),
         if (e.conTransito) ...[
@@ -428,7 +491,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
           SizedBox(height: 190, child: _radio(e)),
           const SizedBox(height: 8),
         ],
-        _nonActive(e),
+        _planesCreados(e),
         const SizedBox(height: 8),
         _impresora(),
       ]);
@@ -437,7 +500,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.keyboard_alt_outlined, color: Colors.white24, size: 54),
           const SizedBox(height: 10),
-          Text(e.terminado ? 'Creó los ${e.planes.length} planes.' : 'Oiga al piloto y pulse F3 para abrir un plan vacío.', style: const TextStyle(color: Colors.white54, fontSize: 15)),
+          Text(e.libre ? 'Pulse F3 y cree el plan que quiera.' : (e.terminado ? 'Creó los ${e.planes.length} planes.' : 'Oiga al piloto y pulse F3 para abrir un plan vacío.'), style: const TextStyle(color: Colors.white54, fontSize: 15)),
           const SizedBox(height: 12),
           if (!e.terminado) _boton('F3 · PLAN VACÍO', key: const Key('abrirVacia'), alPulsar: _abrirVacia),
         ]),
@@ -457,7 +520,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         dato('Hora', '${dos(n.hour)}${dos(n.minute)}'),
         if (e.motor != null) dato('QNH', e.motor!.qnhTexto, key: const Key('qnhPlanes')),
-        dato('Planes', '${impresas.length}/${e.planes.length}', key: const Key('cuentaPlanes')),
+        dato('Planes', e.libre ? '${creados.length}' : '${creados.length}/${e.planes.length}', key: const Key('cuentaPlanes')),
       ]),
     );
   }
@@ -497,26 +560,43 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
           ]),
           if (aLaVista.contains(p.id)) Text(p.llamada.$1, style: const TextStyle(color: Colors.white70, fontSize: 13, fontStyle: FontStyle.italic, height: 1.3)),
         ],
+        // Con el mapa se habla en la radio de abajo.
+        if (e.motor == null && l.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _botonHablar(44),
+            const SizedBox(width: 10),
+            Expanded(child: _estadoRadio('Mantenga la barra y diga «repita destino» (Ctrl + barra si está escribiendo).', lineas: 4)),
+          ]),
+          const SizedBox(height: 8),
+          _campoRadio(),
+        ],
       ]),
     );
   }
 
-  Widget _nonActive(EjercicioPlanesVfr e) {
+  /// Los planes que se han creado; al tocar uno se abre.
+  Widget _planesCreados(EjercicioPlanesVfr e) {
     Widget linea(String t) => Text(t, maxLines: 1, overflow: TextOverflow.clip, softWrap: false, style: _letra);
     return Container(
-      key: const Key('nonActiveVfr'),
+      key: const Key('planesCreadosVfr'),
       decoration: BoxDecoration(color: _fondo, border: Border.all(color: const Color(0xFFD5DADC), width: 2)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
           color: const Color(0xFFB9C0C3),
           padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text('Non Active FPL (${e.ejemplos.length})',
+          child: Text('Planes de vuelo creados (${creados.length})',
               textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFEEF1F2), fontSize: 15, fontFamily: 'serif', shadows: [Shadow(color: Colors.black45, offset: Offset(1, 1))])),
         ),
-        for (final p in e.ejemplos)
+        if (creados.isEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(10, 8, 10, 4),
+            child: Text('Aquí salen los planes que vaya creando.', style: TextStyle(color: Colors.white70, fontSize: 13)),
+          ),
+        for (final p in creados)
           GestureDetector(
-            key: ValueKey('ejemplo_${p.id}'),
-            onTap: () => _abrirEjemplo(p),
+            key: ValueKey('creado_${p.id}'),
+            onTap: () => _abrirCreado(p),
             child: Container(
               margin: const EdgeInsets.fromLTRB(4, 3, 4, 1),
               padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
@@ -525,8 +605,8 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
                 border: Border.all(color: visto == p ? Colors.white : const Color(0xFFCDD3D6), width: visto == p ? 2 : 1),
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [linea(p.id), const Spacer(), linea(p.rfl)]),
-                Padding(padding: const EdgeInsets.only(left: 12, top: 2), child: linea('N0150 V ${p.adep} ${p.ades}')),
+                Row(children: [linea(p.id), const Spacer(), linea(p.valor(CasillaVfr.rfl))]),
+                Padding(padding: const EdgeInsets.only(left: 12, top: 2), child: linea([for (final c in const [CasillaVfr.tas, CasillaVfr.fr, CasillaVfr.adep, CasillaVfr.ades]) p.valor(c)].join(' '))),
               ]),
             ),
           ),
@@ -579,8 +659,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
 
   Widget _casilla(CasillaVfr c, String etiqueta, double? ancho, {double alto = 26, int? largo}) {
     if (ventana != _Ventana.creando) {
-      final p = visto;
-      final v = p == null ? '' : (ventana == _Ventana.creado ? campos[c]!.text : p.valor(c));
+      final v = visto?.valor(c) ?? '';
       return _marco(etiqueta, ancho, Text(v, key: ValueKey('texto_${c.name}'), maxLines: ancho == null ? null : 1, softWrap: ancho == null, overflow: TextOverflow.clip, style: _letra), alto: alto);
     }
     return _marco(
@@ -656,18 +735,11 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
                 _caja('COMMS/APP/NAV EQUIP', '', 380),
                 _caja('SURV EQUIP', '', 180),
                 Wrap(crossAxisAlignment: WrapCrossAlignment.end, children: [
-                  // Con el nombre de un helipuerto la casilla crece para verlo entero.
-                  ListenableBuilder(
-                    listenable: campos[CasillaVfr.adep]!,
-                    builder: (_, _) {
-                      final v = ventana == _Ventana.ejemplo ? (visto?.adep ?? '') : campos[CasillaVfr.adep]!.text;
-                      return _casilla(CasillaVfr.adep, 'ADEP', (v.length * 9.0 + 20).clamp(56, 260));
-                    },
-                  ),
+                  _casilla(CasillaVfr.adep, 'ADEP', 56, largo: 4),
                   _caja('EOBT', '', 48),
                   _caja('ETD', '', 60),
                   _caja('ATD', '', 48),
-                  _casilla(CasillaVfr.ades, 'ADES', 56),
+                  _casilla(CasillaVfr.ades, 'ADES', 56, largo: 4),
                   _caja('EET', '', 48),
                   _caja('ALTN', '', 52),
                   _casilla(CasillaVfr.tas, 'TAS', 62, largo: 5),
@@ -736,7 +808,13 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
                 ),
               ),
             const SizedBox(height: 6),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            Row(children: [
+              Text(
+                creando || visto != null ? 'Tiempo: ${tiempoDicho(creando ? crono.elapsed : visto!.tiempo)}' : '',
+                key: const Key('tiempoVfr'),
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+              const Spacer(),
               if (creando) _boton('ENTER', key: const Key('enterVfr'), alPulsar: revisando ? null : _enter),
               if (!creando) _boton('CERRAR', key: const Key('cerrarVfr'), alPulsar: _cerrar),
             ]),
@@ -746,9 +824,56 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
     );
   }
 
+  Widget _botonHablar(double lado) {
+    final enCurso = hablando || voz.transcribiendo;
+    return Listener(
+      onPointerDown: (_) => pttAbajo(),
+      onPointerUp: (_) => pttArriba(),
+      onPointerCancel: (_) => pttArriba(),
+      child: Container(
+        key: const Key('botonHablar'),
+        width: lado,
+        height: lado,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: enCurso ? const Color(0xFFE53935) : colorAcentoEj.withValues(alpha: 0.25), border: Border.all(color: Colors.white24, width: 2)),
+        child: Icon(enCurso ? Icons.mic : Icons.mic_none, color: Colors.white, size: lado * 0.47),
+      ),
+    );
+  }
+
+  /// Lo que se está oyendo, el último aviso o la [indicacion].
+  Widget _estadoRadio(String indicacion, {int lineas = 2}) => Text(
+        hablando
+            ? (voz.parcial.isEmpty ? 'Escuchando…' : '«${voz.parcial}»')
+            : interpretando
+                ? 'Haiku está leyendo lo que se oyó…'
+                : aviso.isNotEmpty
+                    ? aviso
+                    : indicacion,
+        key: const Key('estadoRadio'),
+        maxLines: lineas,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: Colors.white54, fontSize: 12),
+      );
+
+  Widget _campoRadio() => TextField(
+        key: const Key('escribirVfr'),
+        controller: escrito,
+        focusNode: focoEscrito,
+        style: const TextStyle(color: Colors.white, fontSize: 13),
+        decoration: const InputDecoration(
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          hintText: 'O escríbalo aquí y pulse Enter',
+          hintStyle: TextStyle(color: Colors.white30),
+          border: OutlineInputBorder(),
+        ),
+        onSubmitted: (t) {
+          if (t.trim().isNotEmpty && puedeHablar) alOir(t.trim());
+        },
+      );
+
   /// Hablar con los aviones del mapa y lo que se va oyendo.
   Widget _radio(EjercicioPlanesVfr e) {
-    final enCurso = hablando || voz.transcribiendo;
     // La llamada con el plan se oye; leerla aquí sería la respuesta.
     String texto(Transmision t) => e.plan(t.quien)?.llamada.$1 == t.texto ? 'llamó con su plan de vuelo (vuelva a oírlo en «Planes por crear»).' : t.texto;
     return Container(
@@ -756,19 +881,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
       decoration: BoxDecoration(color: colorTarjetaEj, borderRadius: BorderRadius.circular(8)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Center(
-          child: Listener(
-            onPointerDown: (_) => pttAbajo(),
-            onPointerUp: (_) => pttArriba(),
-            onPointerCancel: (_) => pttArriba(),
-            child: Container(
-              key: const Key('botonHablar'),
-              width: 64,
-              height: 64,
-              decoration:
-                  BoxDecoration(shape: BoxShape.circle, color: enCurso ? const Color(0xFFE53935) : colorAcentoEj.withValues(alpha: 0.25), border: Border.all(color: Colors.white24, width: 2)),
-              child: Icon(enCurso ? Icons.mic : Icons.mic_none, color: Colors.white, size: 30),
-            ),
-          ),
+          child: _botonHablar(64),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -786,35 +899,9 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
               ]),
             ),
             const SizedBox(height: 4),
-            Text(
-              hablando
-                  ? (voz.parcial.isEmpty ? 'Escuchando…' : '«${voz.parcial}»')
-                  : interpretando
-                      ? 'Haiku está leyendo lo que se oyó…'
-                      : aviso.isNotEmpty
-                          ? aviso
-                          : 'Mantenga la barra para hablar (Ctrl + barra si está escribiendo).',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white54, fontSize: 12),
-            ),
+            _estadoRadio('Mantenga la barra para hablar (Ctrl + barra si está escribiendo).'),
             const SizedBox(height: 4),
-            TextField(
-              key: const Key('escribirVfr'),
-              controller: escrito,
-              focusNode: focoEscrito,
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-              decoration: const InputDecoration(
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                hintText: 'O escríbalo aquí y pulse Enter',
-                hintStyle: TextStyle(color: Colors.white30),
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (t) {
-                if (t.trim().isNotEmpty && puedeHablar) alOir(t.trim());
-              },
-            ),
+            _campoRadio(),
           ]),
         ),
       ]),
@@ -822,13 +909,13 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
   }
 
   Widget _impresora() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (impresas.isNotEmpty) const Text('Tiras impresas', style: TextStyle(color: Colors.white54, fontSize: 12.5)),
+        if (creados.isNotEmpty) const Text('Tiras impresas', style: TextStyle(color: Colors.white54, fontSize: 12.5)),
         const SizedBox(height: 4),
-        for (final p in impresas) _tira(p),
+        for (final p in creados) _tira(p),
       ]);
 
   /// Tira rosa de VFR, como las del panel del simulador.
-  Widget _tira(PlanVfr p) {
+  Widget _tira(PlanCreado p) {
     Widget t(String s, {double tam = 12}) =>
         Text(s, maxLines: 1, softWrap: false, overflow: TextOverflow.clip, style: TextStyle(color: const Color(0xFF111111), fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: tam, height: 1.3));
     return Container(
@@ -837,9 +924,9 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(color: const Color(0xFFF8BBD0), borderRadius: BorderRadius.circular(2)),
       child: Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [t(p.id, tam: 16), t('${p.tipo.codigo} L  V G')])),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [t(p.adep), t('${p.ades}  ${p.ruta}', tam: 11)])),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [t(p.ssr), t(p.rfl)]),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [t(p.id, tam: 16), t('${p.valor(CasillaVfr.type)} ${p.valor(CasillaVfr.wtc)}  ${p.valor(CasillaVfr.fr)} ${p.valor(CasillaVfr.ft)}')])),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [t(p.valor(CasillaVfr.adep)), t('${p.valor(CasillaVfr.ades)}  ${p.valor(CasillaVfr.ruta)}', tam: 11)])),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [t(p.ssr), t(p.valor(CasillaVfr.rfl))]),
       ]),
     );
   }
@@ -861,41 +948,46 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
         const Text('Planes de vuelo visuales', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         const Text(
-          'Un piloto llama y da su plan por la radio. Pulse F3 para abrir la Planning Window vacía (o abra uno de Non Active FPL y pulse CREATE), llene las casillas y pulse Enter. '
-          'Si todo está bien, el sistema le pone el SSR y sale la tira. Son $planesPorRonda planes.',
+          'Un piloto llama y da su plan por la radio. Pulse F3 para abrir la Planning Window vacía, llene las casillas y pulse Enter. '
+          'Si todo está bien, el sistema le pone el SSR, sale la tira, el plan queda a la izquierda y le dice cuánto tardó. Con los pilotos son $planesPorRonda planes, todos desde Las Américas.',
           style: TextStyle(color: Colors.white70, height: 1.4),
         ),
         const SizedBox(height: 16),
         const Text('Modo', style: TextStyle(color: Colors.white54, fontSize: 12)),
         const SizedBox(height: 6),
-        SegmentedButton<bool>(
+        SegmentedButton<ModoPlanes>(
           key: const Key('modoPlanesVfr'),
           segments: const [
-            ButtonSegment(value: false, label: Text('Solo crear las tiras')),
-            ButtonSegment(value: true, label: Text('Con información de tránsito')),
+            ButtonSegment(value: ModoPlanes.tiras, label: Text('Solo crear las tiras')),
+            ButtonSegment(value: ModoPlanes.transito, label: Text('Con información de tránsito')),
+            ButtonSegment(value: ModoPlanes.libre, label: Text('Libre')),
           ],
-          selected: {conTransito},
-          onSelectionChanged: (s) => setState(() => conTransito = s.first),
+          selected: {modo},
+          onSelectionChanged: (s) => setState(() => modo = s.first),
           showSelectedIcon: false,
         ),
         const SizedBox(height: 8),
         Text(
-          conTransito
-              ? 'En el mapa hay siempre dos aviones que vienen de frente. Contésteles con el QNH, que notifiquen 3 millas y por dónde prevén cruzar, y deles la información de tránsito antes de que se crucen: '
-                  '«HI1097, tránsito Bravo 407, 10 millas al este de la estación, manteniendo 1500 pies, sentido opuesto». Mientras tanto llaman otros con su plan.'
-              : 'Sin mapa: los pilotos llaman uno por uno. Al cerrar la ventana de un plan creado, llama el siguiente.',
+          switch (modo) {
+            ModoPlanes.tiras => 'Sin mapa: los pilotos llaman uno por uno. Al cerrar la ventana de un plan creado, llama el siguiente.',
+            ModoPlanes.transito =>
+              'En el mapa hay siempre dos aviones que vienen de frente. Contésteles con el QNH, que notifiquen 3 millas y por dónde prevén cruzar, y deles la información de tránsito antes de que se crucen: '
+                  '«HI1097, tránsito Bravo 407, 10 millas al este de la estación, manteniendo 1500 pies, sentido opuesto». Mientras tanto, desde Las Américas llaman otros con su plan.',
+            ModoPlanes.libre => 'Nadie llama: cree los planes que quiera, con los datos que quiera. Cuando estén todos los elementos, se imprime y le dice cuánto tardó.',
+          },
           style: const TextStyle(color: Colors.white70, height: 1.4),
         ),
         const SizedBox(height: 14),
         const Text('Cómo se llena', style: TextStyle(color: Colors.white54, fontSize: 12)),
-        _parrafo('FR, FT, WTC y TAS.', 'Siempre V, G, L y N0150.'),
+        _parrafo('FR, FT, WTC y TAS.', modo == ModoPlanes.libre ? 'En un vuelo visual ligero, V, G, L y N0150.' : 'Siempre V, G, L y N0150.'),
         _parrafo('RFL.', 'La altitud en tres cifras: 1500 pies es 015.'),
-        _parrafo('ADEP.', 'Las cuatro letras del aeropuerto (MDSD, MDJB, MDLR, MDPC) o el nombre del helipuerto de donde sale.'),
-        _parrafo('ADES.', 'Las cuatro letras del aeropuerto. Si va a un helipuerto, ZZZZ y su nombre en OTHER INFORMATION.'),
-        _parrafo('ROUTE.', 'El Higüero: CDO DHG. La Romana: CDO LRN. Punta Cana: CDO LRN PNA. Los helipuertos, igual que el aeropuerto que tienen al lado.'),
+        _parrafo('ADEP.', modo == ModoPlanes.libre ? 'Las cuatro letras del aeropuerto de salida: MDSD.' : 'Todos salen de Las Américas: MDSD.'),
+        _parrafo('ADES.', 'El Higüero, MDJB. Santiago, MDST. La Romana, MDLR. Punta Cana, MDPC.'),
+        _parrafo('ROUTE.', 'El Higüero: CDO DHG. Santiago: CDO SGO. La Romana: CDO LRN. Punta Cana: CDO LRN PNA.'),
         _parrafo('OTHER INFORMATION.', 'Nombre y apellido del capitán, P/ y las personas, F/ y las horas de combustible. «Más 4» son cinco personas: P/5.'),
         _parrafo('SSR.', 'No se llena: lo asigna el sistema.'),
-        if (conTransito) ...[const SizedBox(height: 14), selectorMotor()],
+        if (modo != ModoPlanes.libre) _parrafo('¿No oyó algo?', 'Mantenga la barra y diga «repita» y la parte: $_partesRepita. El piloto dice solo esa parte.'),
+        if (modo != ModoPlanes.libre) ...[const SizedBox(height: 14), selectorMotor()],
         const SizedBox(height: 18),
         SizedBox(
           width: double.infinity,
@@ -916,23 +1008,28 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
           const SizedBox(width: 8),
           SizedBox(width: 80, child: Text(id, style: const TextStyle(color: Colors.white, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
           Expanded(child: Text(texto, style: const TextStyle(color: Colors.white70))),
-          Text(nota, style: const TextStyle(color: Colors.white54, fontSize: 13)),
+          Expanded(child: Text(nota, textAlign: TextAlign.end, style: const TextStyle(color: Colors.white54, fontSize: 13))),
         ]),
       );
 
   Widget _resumen(EjercicioPlanesVfr e) {
+    final tiempos = {for (final x in creados) x.id: x.tiempo};
+    final media = creados.isEmpty ? '' : 'Tiempo medio por plan: ${tiempoDicho(Duration(milliseconds: creados.fold(0, (s, x) => s + x.tiempo.inMilliseconds) ~/ creados.length))}.';
     final bien = e.avances.values.where((a) => a.limpio).length;
     return cajaEj(hijos: [
-      Text('$bien de ${e.planes.length} planes bien al primer intento', key: const Key('resumenPlanesVfr'), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+      Text(e.libre ? 'Planes creados: ${creados.length}' : '$bien de ${e.planes.length} planes bien al primer intento', key: const Key('resumenPlanesVfr'), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+      if (media.isNotEmpty) Text(media, key: const Key('tiempoMedio'), style: const TextStyle(color: Colors.white70, height: 1.6)),
       const SizedBox(height: 12),
+      if (e.libre)
+        for (final p in creados.reversed) _fila(true, p.id, '${p.valor(CasillaVfr.adep)} – ${p.valor(CasillaVfr.ades)}', tiempoDicho(p.tiempo)),
       for (final p in e.planes)
         () {
           final a = e.avances[p.id]!;
           return _fila(
             a.limpio,
             p.id,
-            '${p.adep} – ${p.hacia.helipuerto ? 'ZZZZ (${p.hacia.nombre})' : p.ades}',
-            !a.creado ? 'sin crear' : [if (a.ayuda) 'leyó la llamada', if (a.faltas > 0) '${a.faltas} ${a.faltas == 1 ? 'fallo' : 'fallos'}'].join(', '),
+            '${p.adep} – ${p.ades}',
+            !a.creado ? 'sin crear' : [if (a.ayuda) 'leyó la llamada', if (a.faltas > 0) '${a.faltas} ${a.faltas == 1 ? 'fallo' : 'fallos'}', if (tiempos[p.id] != null) tiempoDicho(tiempos[p.id]!)].join(', '),
           );
         }(),
       if (e.conTransito) ...[
@@ -947,7 +1044,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
       ],
       const SizedBox(height: 16),
       Wrap(spacing: 10, runSpacing: 8, children: [
-        FilledButton.icon(onPressed: _empezar, icon: const Icon(Icons.replay), label: const Text('Otra ronda (planes nuevos)')),
+        FilledButton.icon(onPressed: _empezar, icon: const Icon(Icons.replay), label: Text(e.libre ? 'Empezar de nuevo' : 'Otra ronda (planes nuevos)')),
         OutlinedButton(onPressed: () => setState(() => ej = null), child: const Text('Cambiar de modo')),
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Volver al menú')),
       ]),

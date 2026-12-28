@@ -1276,7 +1276,7 @@ class _TorreScreenState extends State<TorreScreen> {
           imagen: 'assets/situaciones/planes_vfr.png',
           icono: Icons.edit_note,
           titulo: 'Planes de vuelo visuales',
-          texto: 'Un piloto VFR le da su plan por la radio: abra la Planning Window vacía con F3 y llénela. Solo las tiras, o además dando información de tránsito a dos aviones.',
+          texto: 'Un piloto VFR le da su plan por la radio: abra la Planning Window vacía con F3 y llénela. Solo las tiras, con información de tránsito, o libre: sus propios planes contra el reloj.',
           clave: const Key('ejercicio_planes_vfr'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PlanesVfrScreen(voz: voz, ops: ops))),
         ),
