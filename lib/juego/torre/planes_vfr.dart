@@ -10,7 +10,7 @@
 // Reglas de wellington para las casillas: ORIG FPL (ya viene), FR V, FT G, WTC
 // L, TAS N0150 siempre, RFL la altitud en tres cifras (1500 pies = 015), ADEP
 // y ADES las cuatro letras, ROUTE desde CDO, y en OTHER INFORMATION el capitán,
-// P/personas y F/horas. El SSR (12xx) lo pone el sistema cuando el plan está
+// P/personas (si no dice «más…», va solo: P/1) y F/horas. El SSR (12xx) lo pone el sistema cuando el plan está
 // completo.
 
 import 'dart:math';
@@ -37,7 +37,7 @@ const List<LugarVfr> destinosVfr = [
   LugarVfr('Punta Cana', 'MDPC', 1, 'CDO LRN PNA'),
 ];
 
-/// Pasajeros que caben además del capitán.
+/// Pasajeros que caben además del capitán (también puede ir él solo).
 const Map<String, int> _pasajeros = {'B407': 5, 'R66': 4, 'R44': 3, 'C172': 3, 'CH2T': 1, 'PA32': 5, 'SR22': 3, 'C182': 3, 'C208': 5};
 
 const List<String> _nombres = ['Juan', 'José', 'Rafael', 'Luis', 'Carlos', 'Miguel', 'Ramón', 'Francisco', 'Pedro', 'Manuel', 'Julio', 'Víctor', 'Ángel', 'Héctor', 'Domingo'];
@@ -79,19 +79,28 @@ class PlanVfr {
 
   bool get desdeOeste => desde.lado < 0;
 
-  String _frase(String quien) {
+  /// «más 3 personas»; vacío si el capitán va solo. Al hablar, el número va en
+  /// letras y «personas» detrás, para que no se pierda al final de la frase.
+  String mas({bool hablado = false}) {
+    if (pasajeros == 0) return '';
+    const letras = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco'];
+    return 'más ${hablado ? letras[pasajeros] : pasajeros} ${pasajeros == 1 ? 'persona' : 'personas'}';
+  }
+
+  String _frase(String quien, {bool hablado = false}) {
+    final con = pasajeros == 0 ? '' : ', ${mas(hablado: hablado)}';
     final hs = horas == 1 ? 'una hora' : '$horas horas';
     final v = 'somos un ${tipo.hablado}';
     final ruta = 'de ${desde.nombre} a ${hacia.nombre}';
     return switch (forma) {
-      0 => 'Torre, $quien, $v $ruta, $altitud pies, capitán $capitan, más $pasajeros, con $hs de combustible.',
-      1 => 'Torre Américas, $quien, $v $ruta, $altitud pies, capitán $capitan más $pasajeros, $hs en el combustible.',
-      _ => 'Torre, buenas, $quien, $v $ruta, manteniendo $altitud pies, al mando el capitán $capitan, más $pasajeros, autonomía $hs.',
+      0 => 'Torre, $quien, $v $ruta, $altitud pies, capitán $capitan$con, con $hs de combustible.',
+      1 => 'Torre Américas, $quien, $v $ruta, $altitud pies, capitán $capitan$con, $hs en el combustible.',
+      _ => 'Torre, buenas, $quien, $v $ruta, manteniendo $altitud pies, al mando el capitán $capitan$con, autonomía $hs.',
     };
   }
 
   /// La llamada del piloto (texto, hablado).
-  (String, String) get llamada => (_frase(nombre), _frase(habladoId));
+  (String, String) get llamada => (_frase(nombre), _frase(habladoId, hablado: true));
 
   /// Lo que va bien en cada casilla.
   String valor(CasillaVfr c) => switch (c) {
@@ -214,7 +223,10 @@ RevisionPartes<ParteVfr> revisarPlanVfr(PlanVfr p, Map<CasillaVfr, String> escri
       ParteVfr.rfl => 'es la altitud que dijo el piloto en tres cifras (1000 pies = 010)',
       ParteVfr.ruta => 'empieza en CDO y sigue con los designadores por donde pasa hasta el destino',
       ParteVfr.capitan => 'falta el nombre y el apellido del capitán, o no son los que dijo',
-      ParteVfr.personas => personas == p.pasajeros ? '«más ${p.pasajeros}» no cuenta al capitán' : 'van con P/ y el total de personas, con el capitán',
+      ParteVfr.personas when personas == null => 'van con P/ y el total de personas, con el capitán',
+      ParteVfr.personas when p.pasajeros == 0 => 'el piloto solo dio el nombre del capitán: va él solo',
+      ParteVfr.personas when personas == p.pasajeros => '«${p.mas()}» no cuenta al capitán',
+      ParteVfr.personas => 'el piloto dijo «${p.mas()}», además del capitán',
       ParteVfr.combustible => 'va con F/ y las horas de combustible',
     };
   }
@@ -328,23 +340,23 @@ Set<DatoVfr> datosPedidos(String frase) {
 /// Lo que contesta el piloto (texto, hablado): solo esa parte.
 (String, String) respuestaRepita(PlanVfr p, Set<DatoVfr> datos) {
   if (datos.contains(DatoVfr.todo)) return p.llamada;
-  String una(DatoVfr d, String quien) => switch (d) {
+  String una(DatoVfr d, String quien, bool hablado) => switch (d) {
         DatoVfr.distintivo => quien,
         DatoVfr.tipo => p.tipo.hablado,
         DatoVfr.salida => 'salimos de ${p.desde.nombre}',
         DatoVfr.destino => 'destino ${p.hacia.nombre}',
         DatoVfr.altitud => '${p.altitud} pies',
         DatoVfr.capitan => 'capitán ${p.capitan}',
-        DatoVfr.personas => 'el capitán más ${p.pasajeros}',
+        DatoVfr.personas => p.pasajeros == 0 ? 'solo el capitán' : 'el capitán ${p.mas(hablado: hablado)}',
         DatoVfr.combustible => '${p.horas == 1 ? 'una hora' : '${p.horas} horas'} de combustible',
         DatoVfr.todo => '',
       };
-  String frase(String quien) {
-    final t = [for (final d in DatoVfr.values) if (datos.contains(d)) una(d, quien)].join(', ');
+  String frase(String quien, {bool hablado = false}) {
+    final t = [for (final d in DatoVfr.values) if (datos.contains(d)) una(d, quien, hablado)].join(', ');
     return '${t[0].toUpperCase()}${t.substring(1)}.';
   }
 
-  return (frase(p.nombre), frase(p.habladoId));
+  return (frase(p.nombre), frase(p.habladoId, hablado: true));
 }
 
 // ---------------------------------------------------------------- Ronda
@@ -375,7 +387,7 @@ PlanVfr _plan((String, String, String) id, LugarVfr desde, LugarVfr hacia, Strin
     desde: desde,
     hacia: hacia,
     altitud: r.nextInt(3) == 0 ? 1500 : 800 + r.nextInt(8) * 100,
-    pasajeros: 1 + r.nextInt(_pasajeros[tipo.codigo]!),
+    pasajeros: r.nextInt(4) == 0 ? 0 : 1 + r.nextInt(_pasajeros[tipo.codigo]!),
     horas: 1 + r.nextInt(4),
     capitan: '${de(_nombres)} ${de(_apellidos)}',
     forma: r.nextInt(3),

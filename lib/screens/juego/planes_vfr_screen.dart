@@ -984,7 +984,7 @@ class _PlanesVfrScreenState extends State<PlanesVfrScreen> with VozEjercicio<Pla
         _parrafo('ADEP.', modo == ModoPlanes.libre ? 'Las cuatro letras del aeropuerto de salida: MDSD.' : 'Todos salen de Las Américas: MDSD.'),
         _parrafo('ADES.', 'El Higüero, MDJB. Santiago, MDST. La Romana, MDLR. Punta Cana, MDPC.'),
         _parrafo('ROUTE.', 'El Higüero: CDO DHG. Santiago: CDO SGO. La Romana: CDO LRN. Punta Cana: CDO LRN PNA.'),
-        _parrafo('OTHER INFORMATION.', 'Nombre y apellido del capitán, P/ y las personas, F/ y las horas de combustible. «Más 4» son cinco personas: P/5.'),
+        _parrafo('OTHER INFORMATION.', 'Nombre y apellido del capitán, P/ y las personas, F/ y las horas de combustible. «Más 4» son cinco personas: P/5. Si solo da el nombre del capitán, va él solo: P/1.'),
         _parrafo('SSR.', 'No se llena: lo asigna el sistema.'),
         if (modo != ModoPlanes.libre) _parrafo('¿No oyó algo?', 'Mantenga la barra y diga «repita» y la parte: $_partesRepita. El piloto dice solo esa parte.'),
         if (modo != ModoPlanes.libre) ...[const SizedBox(height: 14), selectorMotor()],
