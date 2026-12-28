@@ -1,6 +1,7 @@
 // Ejercicio de autorizaciones ATC: seis tránsitos (tres en español y tres en
 // inglés) piden su autorización como si la pista en uso fuera la 36. El
-// estudiante la dice con la barra espaciadora (o el botón) y se revisa parte
+// estudiante lee la tirilla de papel de cada uno y la dependencia con la que
+// sale (Control o Aproximación), dice la autorización con la barra espaciadora (o el botón) y se revisa parte
 // por parte; si algo no aparece, Haiku lee lo que oyó el micrófono por si fue
 // el reconocedor. Un cuadro movible muestra un ejemplo en español o inglés.
 
@@ -16,6 +17,7 @@ import '../../juego/torre/motor_torre.dart' show Transmision;
 import '../../juego/torre/operaciones.dart';
 import '../../services/voz_torre.dart';
 import '../../services/whisper/whisper.dart';
+import 'tirilla_papel.dart';
 
 const _fondo = Color(0xFF0E1A1F);
 const _tarjeta = Color(0xFF15242A);
@@ -46,6 +48,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
 
   // Cuadro de ejemplo.
   bool ejemploEnIngles = false;
+  bool ejemploConAproximacion = false;
   Offset? cuadro; // null = arriba a la derecha (o arriba en el celular)
   bool cuadroMinimo = false;
 
@@ -102,20 +105,35 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
 
   Future<void> _empezar() async {
     var evitar = <String>{};
+    var salidas = <String, String>{}; // última SID de cada indicativo
     SharedPreferences? p;
     try {
       p = await SharedPreferences.getInstance();
       evitar = (p.getStringList('autorizacionesUltimas') ?? const []).toSet();
+      salidas = {
+        for (final x in p.getStringList('autorizacionesSalidas') ?? const <String>[])
+          if (x.contains('=')) x.split('=').first: x.split('=').last,
+      };
     } catch (_) {}
-    final r = nuevaRonda(evitar: evitar);
+    final r = nuevaRonda(evitar: evitar, salidasAntes: salidas);
     try {
       // Se recuerdan las dos últimas rondas para no repetir tránsitos.
       await p?.setStringList('autorizacionesUltimas', [...r.map((a) => a.id), ...evitar.take(6)]);
+      // Y la salida de cada uno, para darle otra si vuelve.
+      for (final a in r) {
+        salidas.remove(a.id);
+        salidas[a.id] = a.sid;
+      }
+      final lista = [for (final e in salidas.entries) '${e.key}=${e.value}'];
+      await p?.setStringList('autorizacionesSalidas', lista.sublist(lista.length > 60 ? lista.length - 60 : 0));
     } catch (_) {}
+    if (!mounted) return;
     setState(() {
       ronda = r;
       actual = 0;
       primeras.clear();
+      // Si no cabe al lado, el ejemplo taparía la tirilla.
+      if (MediaQuery.sizeOf(context).width <= 1240) cuadroMinimo = true;
     });
     _llamar();
   }
@@ -253,7 +271,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
               padding: EdgeInsets.fromLTRB(16, 16, !cuadroMinimo && cuadro == null && c.maxWidth > 760 + ancho + 80 ? ancho + 40 : 16, 40),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
+                  constraints: const BoxConstraints(maxWidth: 860),
                   child: actual < 0 ? _inicio() : (actual >= ronda.length ? _resumen() : _ejercicio(transito!)),
                 ),
               ),
@@ -280,7 +298,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
       );
 
   Widget _cuadroEjemplo(Size area, Offset pos) {
-    final e = ejemploEnIngles ? ejemploIngles : ejemploEspanol;
+    final e = ejemplo(aproximacion: ejemploConAproximacion, ingles: ejemploEnIngles);
     return Material(
       key: const Key('cuadroEjemplo'),
       color: const Color(0xFF1C3138),
@@ -327,9 +345,20 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
               onSelectionChanged: (s) => setState(() => ejemploEnIngles = s.first),
               showSelectedIcon: false,
             ),
+            const SizedBox(height: 8),
+            SegmentedButton<bool>(
+              key: const Key('dependenciaEjemplo'),
+              segments: const [
+                ButtonSegment(value: false, label: Text('Control 124.3')),
+                ButtonSegment(value: true, label: Text('Aproximación 119.3')),
+              ],
+              selected: {ejemploConAproximacion},
+              onSelectionChanged: (s) => setState(() => ejemploConAproximacion = s.first),
+              showSelectedIcon: false,
+            ),
             const SizedBox(height: 10),
             Text(
-              '${e.indicativo} · ${e.destino} · ${sidEscrita(e.sid)} · ${e.nivelTirilla} · ${e.codigo} · ${e.frecuencia}',
+              '${e.id} · ${e.destino} · ${e.sid} · ${e.transicion} · ${e.tirilla!.nivel} · ${e.codigo}',
               style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
             const SizedBox(height: 6),
@@ -388,8 +417,10 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
         const Text(
           'Seis tránsitos que salen por la pista 36 le piden su autorización: tres hablan español y tres hablan inglés, '
           'y cada vez son otros. Dígale a cada uno su autorización en SU idioma, con el formato del ejemplo: '
-          'indicativo, autorizado a (destino en letras OACI), ruta plan de vuelo, ascienda vía la salida, '
-          'nivel de vuelo (con la 119.3, uno cinco mil pies), código y frecuencia de salida.',
+          'indicativo, autorizado a (destino en letras OACI), vía la salida y su transición, ruta plan de vuelo, '
+          'ascienda vía la salida a su nivel, código y frecuencia de salida.\n\n'
+          'Los datos están en la tirilla. Arriba de ella verá con quién sale: con Control Santo Domingo (124.3) '
+          'autorice al nivel de la tirilla; con Aproximación (119.3), a uno cinco mil pies.',
           style: TextStyle(color: Colors.white70, height: 1.4),
         ),
         const SizedBox(height: 8),
@@ -412,13 +443,10 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
     ]);
   }
 
-  Widget _dato(String titulo, String valor, {bool grande = false}) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.05), borderRadius: BorderRadius.circular(8)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(titulo, style: const TextStyle(color: Colors.white38, fontSize: 11)),
-          Text(valor, style: TextStyle(color: Colors.white, fontSize: grande ? 20 : 16, fontWeight: FontWeight.w700, fontFamily: 'monospace')),
-        ]),
+  Widget _etiqueta(String texto, Color color, {Key? clave}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.3), borderRadius: BorderRadius.circular(20)),
+        child: Text(texto, key: clave, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
       );
 
   Widget _ejercicio(Autorizacion a) {
@@ -426,8 +454,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
     final (llamada, _) = a.llamada();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Text('Autorización ${actual + 1} de ${ronda.length}', style: const TextStyle(color: Colors.white70, fontSize: 15)),
-        const Spacer(),
+        Expanded(child: Text('Autorización ${actual + 1} de ${ronda.length}', style: const TextStyle(color: Colors.white70, fontSize: 15))),
         for (var i = 0; i < ronda.length; i++)
           Container(
             width: 12,
@@ -441,23 +468,12 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
       ]),
       const SizedBox(height: 12),
       _caja(hijos: [
-        Row(children: [
-          Expanded(child: Text(a.id, key: const Key('indicativoTransito'), style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, fontFamily: 'monospace'))),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: (a.ingles ? const Color(0xFF7E57C2) : const Color(0xFF26A69A)).withValues(alpha: 0.3), borderRadius: BorderRadius.circular(20)),
-            child: Text(a.ingles ? 'Speaks English' : 'Habla español', style: const TextStyle(color: Colors.white, fontSize: 13)),
-          ),
-        ]),
-        const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          _dato('Tipo', a.tipo),
-          _dato('Destino', '${a.destino} · ${a.ciudad}'),
-          _dato('SID (pista 36)', a.sid),
-          _dato(a.enPies ? 'Altitud' : 'Nivel', a.nivelTirilla),
-          _dato('SSR', a.codigo),
-          _dato('Frec. salida', a.frecuencia),
+          _etiqueta('Sale con ${a.dependencia} · ${a.frecuencia}', a.enPies ? const Color(0xFFFFB300) : _acento, clave: const Key('dependencia')),
+          _etiqueta(a.ingles ? 'Speaks English' : 'Habla español', a.ingles ? const Color(0xFF7E57C2) : const Color(0xFF26A69A)),
         ]),
+        const SizedBox(height: 14),
+        TirillaPapel(a),
         const SizedBox(height: 12),
         Row(children: [
           const Icon(Icons.record_voice_over, color: Colors.white38, size: 18),
@@ -541,7 +557,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
       Text('Se oyó: «$oido»', style: const TextStyle(color: Colors.white54, fontSize: 13)),
       if (r.porHaiku) const Text('Haiku confirmó partes que el micrófono escribió mal.', style: TextStyle(color: Colors.white38, fontSize: 12)),
       const SizedBox(height: 10),
-      for (final p in Parte.values)
+      for (final p in Parte.values.where(r.partes.containsKey))
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -598,8 +614,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
               Icon(primeras[i]?.completa == true ? Icons.check_circle : Icons.cancel, color: primeras[i]?.completa == true ? _bien : _mal, size: 20),
               const SizedBox(width: 8),
               SizedBox(width: 110, child: Text(ronda[i].id, style: const TextStyle(color: Colors.white, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
-              Text(ronda[i].ingles ? 'inglés' : 'español', style: const TextStyle(color: Colors.white54)),
-              const Spacer(),
+              Expanded(child: Text('${ronda[i].sid} · ${ronda[i].ingles ? 'inglés' : 'español'}', style: const TextStyle(color: Colors.white54))),
               Text(primeras[i] == null ? 'sin decir' : '${primeras[i]!.buenas}/${primeras[i]!.total}', style: const TextStyle(color: Colors.white70)),
             ]),
           ),
