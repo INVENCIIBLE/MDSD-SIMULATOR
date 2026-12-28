@@ -2,6 +2,7 @@
 // piloto VFR llama y da su plan por la radio; el estudiante lo escribe en una
 // Planning Window vacía. Dos modos: solo crear las tiras, o además controlar
 // en el mapa dos aviones que vienen de frente y darles información de tránsito.
+// Y un modo libre (2026-12-28): nadie llama, se crean planes al gusto.
 //
 // Todos los que llaman con un plan salen de Las Américas hacia El Higüero,
 // Santiago, La Romana o Punta Cana (wellington, 2026-12-28).
@@ -14,7 +15,7 @@
 
 import 'dart:math';
 
-import 'fraseologia.dart' show distanciaPalabras;
+import 'fraseologia.dart' show distanciaPalabras, palabrasConCifras;
 import 'motor_torre.dart';
 import 'reautorizaciones.dart' show RevisionPartes;
 
@@ -221,11 +222,130 @@ RevisionPartes<ParteVfr> revisarPlanVfr(PlanVfr p, Map<CasillaVfr, String> escri
   return RevisionPartes(partes, {for (final x in partes.entries) if (!x.value) x.key: motivo(x.key)});
 }
 
+/// Revisa un plan del modo libre: no hay una llamada con que compararlo, solo
+/// que estén todos los elementos y con su forma. [usados]: los CALLSIGN que ya
+/// tienen plan.
+RevisionPartes<ParteVfr> revisarPlanLibre(Map<CasillaVfr, String> escrito, {Set<String> usados = const {}}) {
+  String e(CasillaVfr c) => _limpio(escrito[c] ?? '');
+  bool forma(CasillaVfr c, String patron) => RegExp('^(?:$patron)\$').hasMatch(e(c));
+  final id = e(CasillaVfr.callsign), otra = e(CasillaVfr.otra);
+  // El capitán: dos palabras que no sean las abreviaturas ni P/ y F/.
+  final nombres = otra
+      .replaceAll(RegExp(r'(?<![A-Z0-9])[PF]\s*/\s*\d+\s*[A-Z]*'), ' ')
+      .split(RegExp(r'[^A-Z]+'))
+      .where((x) => x.length > 1 && !const {'CAP', 'CAPT', 'CAPITAN', 'PIC', 'PILOTO', 'HELIPUERTO'}.contains(x));
+  final partes = <ParteVfr, bool>{
+    ParteVfr.callsign: forma(CasillaVfr.callsign, r'[A-Z0-9-]{2,8}') && !usados.contains(id),
+    ParteVfr.fr: forma(CasillaVfr.fr, '[VIYZ]'),
+    ParteVfr.ft: forma(CasillaVfr.ft, '[GSNMX]'),
+    ParteVfr.type: forma(CasillaVfr.type, r'[A-Z][A-Z0-9]{1,3}'),
+    ParteVfr.wtc: forma(CasillaVfr.wtc, '[LMHJ]'),
+    ParteVfr.adep: forma(CasillaVfr.adep, '[A-Z]{4}'),
+    ParteVfr.ades: forma(CasillaVfr.ades, '[A-Z]{4}'),
+    ParteVfr.tas: forma(CasillaVfr.tas, r'N\d{4}'),
+    ParteVfr.rfl: forma(CasillaVfr.rfl, r'\d{3}'),
+    ParteVfr.ruta: e(CasillaVfr.ruta).isNotEmpty,
+    ParteVfr.capitan: nombres.length >= 2,
+    ParteVfr.personas: (_dato(otra, 'P') ?? 0) > 0,
+    ParteVfr.combustible: (_dato(otra, 'F') ?? 0) > 0,
+  };
+  String motivo(ParteVfr k) {
+    if (k.casilla != CasillaVfr.otra && e(k.casilla).isEmpty) return 'está vacía';
+    return switch (k) {
+      ParteVfr.callsign => usados.contains(id) ? 'ya hay un plan creado con ese distintivo' : 'son letras y números, sin espacios',
+      ParteVfr.fr => 'V para visual (o I, Y, Z)',
+      ParteVfr.ft => 'G para aviación general (o S, N, M, X)',
+      ParteVfr.type => 'es el designador del tipo, de dos a cuatro letras y números: C172',
+      ParteVfr.wtc => 'es L, M, H o J',
+      ParteVfr.adep || ParteVfr.ades => 'son las cuatro letras del aeropuerto',
+      ParteVfr.tas => 'es N y cuatro cifras: N0150',
+      ParteVfr.rfl => 'es la altitud en tres cifras (1500 pies = 015)',
+      ParteVfr.ruta => 'está vacía',
+      ParteVfr.capitan => 'falta el nombre y el apellido del capitán',
+      ParteVfr.personas => 'falta P/ y el total de personas',
+      ParteVfr.combustible => 'falta F/ y las horas de combustible',
+    };
+  }
+
+  return RevisionPartes(partes, {for (final x in partes.entries) if (!x.value) x.key: motivo(x.key)});
+}
+
 /// Lo que se le manda a Haiku de OTHER INFORMATION (solo lo que falta).
 Map<String, String> partesParaHaiku(PlanVfr p, RevisionPartes<ParteVfr> r) => {
       for (final k in r.faltan)
         if (k == ParteVfr.capitan) k.name: 'nombre y apellido del capitán: ${p.capitan}',
     };
+
+// ---------------------------------------------------------------- Repita
+
+/// Lo que se le puede pedir al piloto que repita de su plan («repita destino»,
+/// wellington, 2026-12-28).
+enum DatoVfr {
+  distintivo('distintivo de llamada'),
+  tipo('tipo de aeronave'),
+  salida('aeropuerto de salida'),
+  destino('destino'),
+  altitud('altitud'),
+  capitan('nombre del capitán'),
+  personas('personas a bordo'),
+  combustible('combustible'),
+  todo('plan completo');
+
+  final String nombre;
+  const DatoVfr(this.nombre);
+}
+
+const Map<DatoVfr, Set<String>> _palabrasDato = {
+  DatoVfr.distintivo: {'distintivo', 'distintivos', 'indicativo', 'matricula', 'callsign'},
+  DatoVfr.tipo: {'tipo', 'modelo'},
+  DatoVfr.salida: {'salida', 'origen', 'procedencia'},
+  DatoVfr.destino: {'destino', 'destinos', 'adonde', 'hacia'},
+  DatoVfr.altitud: {'altitud', 'altitudes', 'actitud', 'altura', 'nivel', 'pies'},
+  DatoVfr.capitan: {'capitan', 'piloto', 'nombre', 'apellido'},
+  DatoVfr.personas: {'personas', 'persona', 'pasajeros', 'pasajero', 'abordo', 'bordo', 'almas'},
+  DatoVfr.combustible: {'combustible', 'combustibles', 'autonomia', 'gasolina', 'horas'},
+};
+
+/// ¿Le dijo «repita»? Con [otras], también «confirme», «diga», «cuál es»…
+bool pideRepetir(String frase, {bool otras = false}) {
+  final p = palabrasConCifras(frase);
+  return p.any((x) => x.startsWith('repit') || x.startsWith('repet')) || (otras && p.any(const {'confirme', 'confirmar', 'confirma', 'diga', 'digame', 'indique', 'verifique', 'cual', 'cuantas'}.contains));
+}
+
+/// Qué partes del plan pide [frase], en el orden en que las da el piloto.
+/// Vacío si pide algo que no se reconoce.
+Set<DatoVfr> datosPedidos(String frase) {
+  final p = palabrasConCifras(frase);
+  final r = {for (final x in _palabrasDato.entries) if (p.any(x.value.contains)) x.key};
+  if (r.isNotEmpty) return r;
+  // «Repita», «repita el plan», «repita todo»; y «repita la aeronave» a secas.
+  if (p.contains('aeronave') || p.contains('avion')) return {DatoVfr.tipo};
+  if (p.contains('llamada')) return {DatoVfr.distintivo};
+  final solo = p.isNotEmpty && RegExp('^rep[ie]t').hasMatch(p.last);
+  return solo || p.any(const {'plan', 'todo', 'completo'}.contains) ? {DatoVfr.todo} : {};
+}
+
+/// Lo que contesta el piloto (texto, hablado): solo esa parte.
+(String, String) respuestaRepita(PlanVfr p, Set<DatoVfr> datos) {
+  if (datos.contains(DatoVfr.todo)) return p.llamada;
+  String una(DatoVfr d, String quien) => switch (d) {
+        DatoVfr.distintivo => quien,
+        DatoVfr.tipo => p.tipo.hablado,
+        DatoVfr.salida => 'salimos de ${p.desde.nombre}',
+        DatoVfr.destino => 'destino ${p.hacia.nombre}',
+        DatoVfr.altitud => '${p.altitud} pies',
+        DatoVfr.capitan => 'capitán ${p.capitan}',
+        DatoVfr.personas => 'el capitán más ${p.pasajeros}',
+        DatoVfr.combustible => '${p.horas == 1 ? 'una hora' : '${p.horas} horas'} de combustible',
+        DatoVfr.todo => '',
+      };
+  String frase(String quien) {
+    final t = [for (final d in DatoVfr.values) if (datos.contains(d)) una(d, quien)].join(', ');
+    return '${t[0].toUpperCase()}${t.substring(1)}.';
+  }
+
+  return (frase(p.nombre), frase(p.habladoId));
+}
 
 // ---------------------------------------------------------------- Ronda
 
@@ -239,6 +359,9 @@ List<String> _codigos(int n, Random r) {
   }
   return c.toList();
 }
+
+/// Un SSR 12xx para el modo libre que no esté en [usados].
+String otroSsrVfr(Iterable<String> usados, Random r) => _codigos(usados.length + 1, r).firstWhere((x) => !usados.contains(x));
 
 PlanVfr _plan((String, String, String) id, LugarVfr desde, LugarVfr hacia, String ssr, Random r) {
   T de<T>(List<T> l) => l[r.nextInt(l.length)];
@@ -293,6 +416,25 @@ class AvancePlanVfr {
   bool get limpio => creado && faltas == 0 && !ayuda;
 }
 
+/// Un plan ya creado, tal como se escribió.
+class PlanCreado {
+  final Map<CasillaVfr, String> casillas;
+  final String ssr;
+  final Duration tiempo; // con la ventana abierta hasta completarlo
+  const PlanCreado(this.casillas, this.ssr, this.tiempo);
+  String get id => valor(CasillaVfr.callsign);
+  String valor(CasillaVfr c) => casillas[c] ?? '';
+}
+
+/// «45 segundos», «1 min 5 s».
+String tiempoDicho(Duration d) {
+  final s = d.inSeconds;
+  return s < 60 ? '$s ${s == 1 ? 'segundo' : 'segundos'}' : '${s ~/ 60} min ${s % 60} s';
+}
+
+/// Cómo se practica.
+enum ModoPlanes { tiras, transito, libre }
+
 /// Dos aviones se cruzaron: qué se le dijo a [avion] sobre [otro].
 class EncuentroVfr {
   final String avion, otro;
@@ -303,7 +445,9 @@ class EncuentroVfr {
 
 /// Una ronda del ejercicio, sin pantalla.
 class EjercicioPlanesVfr {
-  final bool conTransito;
+  final ModoPlanes modo;
+  bool get conTransito => modo == ModoPlanes.transito;
+  bool get libre => modo == ModoPlanes.libre;
   final List<PlanVfr> planes, transitos;
   final Map<String, AvancePlanVfr> avances;
 
@@ -316,13 +460,14 @@ class EjercicioPlanesVfr {
   /// Un piloto en tierra llama a la torre con su plan.
   void Function(PlanVfr p)? alLlamar;
 
-  EjercicioPlanesVfr._(this.conTransito, this.planes, this.transitos, this.motor) : avances = {for (final p in planes) p.id: AvancePlanVfr()};
+  EjercicioPlanesVfr._(this.modo, this.planes, this.transitos, this.motor) : avances = {for (final p in planes) p.id: AvancePlanVfr()};
 
-  factory EjercicioPlanesVfr({required bool conTransito, Random? azar}) {
+  factory EjercicioPlanesVfr({ModoPlanes modo = ModoPlanes.tiras, Random? azar}) {
     final r = azar ?? Random();
+    final conTransito = modo == ModoPlanes.transito;
     final e = EjercicioPlanesVfr._(
-      conTransito,
-      nuevaRondaPlanesVfr(azar: r),
+      modo,
+      modo == ModoPlanes.libre ? const [] : nuevaRondaPlanesVfr(azar: r),
       conTransito ? transitosDelMapa(azar: r) : const [],
       !conTransito
           ? null
@@ -346,7 +491,7 @@ class EjercicioPlanesVfr {
 
   PlanVfr? plan(String id) => planes.where((p) => p.id == id).firstOrNull;
   List<PlanVfr> get pendientes => [for (final p in planes) if (avances[p.id]!.llamo && !avances[p.id]!.creado) p];
-  bool get terminado => avances.values.every((a) => a.creado);
+  bool get terminado => !libre && avances.values.every((a) => a.creado);
 
   /// Llama el siguiente piloto con su plan, si queda alguno.
   void llamarSiguiente() {
@@ -366,6 +511,18 @@ class EjercicioPlanesVfr {
     final l = pendientes;
     if (l.isEmpty) return null;
     return l.reduce((a, b) => distanciaPalabras(c, b.id, 8) < distanciaPalabras(c, a.id, 8) ? b : a);
+  }
+
+  /// El piloto que espera su plan al que va «repita…», o null si la frase es
+  /// para un avión del mapa o no pide repetir nada.
+  PlanVfr? aQuienRepetir(String frase) {
+    if (pendientes.isEmpty || !pideRepetir(frase, otras: true)) return null;
+    final p = pendientes.last;
+    final m = motor;
+    if (m == null) return p;
+    final dichas = palabrasConCifras(frase).join(' ').replaceAll(RegExp(r'(?<=\d) (?=\d)'), '').split(' ');
+    if (dichas.contains(p.id.replaceAll(RegExp(r'\D'), ''))) return p;
+    return pideRepetir(frase) && vfrNombrado(frase, m.vfr.where((v) => !v.fuera)) == null ? p : null;
   }
 
   void crear(PlanVfr p) {

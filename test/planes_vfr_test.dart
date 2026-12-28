@@ -72,6 +72,60 @@ void main() {
     });
   });
 
+  test('«repita»: el piloto dice solo la parte que se le pide', () {
+    final p = plan(hacia: 'Santiago');
+    for (final (frase, dicho) in const [
+      ('Repita destino', 'Destino Santiago.'),
+      ('Hotel India 1097, repita altitud', '1500 pies.'),
+      ('repita el tipo de aeronave', 'Bravo 407.'),
+      ('repítame el distintivo de llamada', 'Hotel India 1097.'),
+      ('repita personas a bordo de la aeronave', 'El capitán más 4.'),
+      ('repita combustible', '2 horas de combustible.'),
+      ('repita el nombre del capitán', 'Capitán José Jiménez.'),
+      ('repita destino y altitud', 'Destino Santiago, 1500 pies.'),
+    ]) {
+      expect(pideRepetir(frase), isTrue, reason: frase);
+      expect(respuestaRepita(p, datosPedidos(frase)).$1, dicho, reason: frase);
+    }
+    expect(respuestaRepita(p, datosPedidos('repita distintivo')).$2, 'Hotel India uno cero nueve siete.');
+    expect(respuestaRepita(p, datosPedidos('Hotel India 1097, repita')), p.llamada);
+    expect(respuestaRepita(p, datosPedidos('repita el plan de vuelo')), p.llamada);
+    expect(datosPedidos('repita el testigo'), isEmpty);
+    expect(pideRepetir('confirme destino'), isFalse);
+    expect(pideRepetir('confirme destino', otras: true), isTrue);
+  });
+
+  test('«repita» con el mapa: va al del plan, salvo que se nombre a uno del mapa', () {
+    for (var s = 1; s < 30; s++) {
+      final e = EjercicioPlanesVfr(modo: ModoPlanes.transito, azar: Random(s));
+      expect(e.aQuienRepetir('repita destino'), isNull, reason: 'no ha llamado nadie');
+      e.llamarSiguiente();
+      final p = e.planes.first;
+      expect(e.aQuienRepetir('repita destino'), p);
+      expect(e.aQuienRepetir('${p.nombre}, repita destino'), p, reason: p.id);
+      expect(e.aQuienRepetir('${p.habladoId}, confirme altitud'), p, reason: p.id);
+      expect(e.aQuienRepetir('${e.transitos[0].nombre}, repita altitud'), isNull);
+      expect(e.aQuienRepetir('${e.transitos[0].nombre}, notifique 3 millas'), isNull);
+    }
+  });
+
+  test('modo libre: vale cualquier dato, pero tienen que estar todos', () {
+    const mio = {
+      CasillaVfr.callsign: 'HI22', CasillaVfr.fr: 'V', CasillaVfr.ft: 'G', CasillaVfr.type: 'BE20', CasillaVfr.wtc: 'L', CasillaVfr.adep: 'MDBH', //
+      CasillaVfr.ades: 'TJSJ', CasillaVfr.tas: 'N0210', CasillaVfr.rfl: '095', CasillaVfr.ruta: 'DCT', CasillaVfr.otra: 'CAP ANA PEÑA P/3 F/5',
+    };
+    expect(revisarPlanLibre(mio).completa, isTrue);
+    for (final c in CasillaVfr.values) {
+      final f = revisarPlanLibre({...mio, c: ''}).faltan;
+      expect(f.map((k) => k.casilla).toSet(), {c}, reason: c.name);
+    }
+    expect(revisarPlanLibre({...mio, CasillaVfr.otra: 'CAP ANA P/3 F/5'}).faltan, [ParteVfr.capitan]);
+    expect(revisarPlanLibre({...mio, CasillaVfr.otra: 'ANA PEÑA F/5'}).faltan, [ParteVfr.personas]);
+    expect(revisarPlanLibre({...mio, CasillaVfr.rfl: '95'}).faltan, [ParteVfr.rfl]);
+    expect(revisarPlanLibre(mio, usados: {'HI22'}).motivos[ParteVfr.callsign], contains('ya hay'));
+    expect([for (final x in const [1, 45, 65]) tiempoDicho(Duration(seconds: x))], ['1 segundo', '45 segundos', '1 min 5 s']);
+  });
+
   test('rondas: seis matrículas, todos de Las Américas a los cuatro destinos, SSR 12xx, y el plan bueno pasa', () {
     for (var s = 0; s < 200; s++) {
       final l = nuevaRondaPlanesVfr(azar: Random(s));
@@ -93,7 +147,7 @@ void main() {
 
   test('con tránsito: siempre dos de frente, y cuenta la información antes de cruzarse', () {
     for (var s = 1; s < 6; s++) {
-      final e = EjercicioPlanesVfr(conTransito: true, azar: Random(s));
+      final e = EjercicioPlanesVfr(modo: ModoPlanes.transito, azar: Random(s));
       final m = e.motor!;
       final llamaron = <String>[];
       e.alLlamar = (p) => llamaron.add(p.id);
@@ -122,11 +176,12 @@ void main() {
     }
   });
 
-  Future<void> abrir(WidgetTester t, Size tam, {Operaciones? ops, bool transito = false}) async {
+  Future<void> abrir(WidgetTester t, Size tam, {Operaciones? ops, bool transito = false, bool libre = false}) async {
     t.view.physicalSize = tam;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(MaterialApp(home: PlanesVfrScreen(voz: VozTorre(activa: false), ops: ops ?? Operaciones(servidor: ''), semilla: 4)));
+    if (libre) await t.tap(find.text('Libre'));
     if (transito) await t.tap(find.text('Con información de tránsito'));
     await t.pump();
     await t.ensureVisible(find.byKey(const Key('empezarPlanesVfr')));
@@ -212,6 +267,56 @@ void main() {
     await t.pump();
     expect(t.widget<TextField>(find.byKey(const ValueKey('casilla_rfl'))).controller!.text, '015');
   });
+
+  testWidgets('solo tiras: pedir que repita una parte, también mientras se llena el plan', (t) async {
+    await abrir(t, const Size(1280, 800));
+    final p = nuevaRondaPlanesVfr(azar: Random(4)).first;
+    final s = t.state(find.byType(PlanesVfrScreen)) as dynamic;
+    await t.sendKeyEvent(LogicalKeyboardKey.f3);
+    await t.pump();
+    await t.enterText(find.byKey(const ValueKey('casilla_rfl')), '01');
+    await t.enterText(find.byKey(const Key('escribirVfr')), 'repita altitud');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect((s.registro as List<Transmision>).last.texto, '${p.altitud} pies.');
+    expect(find.textContaining('repite: altitud'), findsOneWidget);
+    expect(t.widget<TextField>(find.byKey(const ValueKey('casilla_rfl'))).controller!.text, '01');
+    await t.enterText(find.byKey(const Key('escribirVfr')), 'repita el testigo');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(find.textContaining('Diga qué parte'), findsOneWidget);
+    expect((s.registro as List<Transmision>).length, 2);
+  });
+
+  for (final tam in [const Size(390, 844), const Size(1280, 800)]) {
+    testWidgets('modo libre: nadie llama, se imprime con todo puesto y dice el tiempo (${tam.width.toInt()} px)', (t) async {
+      await abrir(t, tam, libre: true);
+      final s = t.state(find.byType(PlanesVfrScreen)) as dynamic;
+      expect(find.byKey(const Key('llamadasVfr')), findsNothing);
+      for (final (i, p) in [plan(), plan(hacia: 'Santiago')].indexed) {
+        await t.sendKeyEvent(LogicalKeyboardKey.f3);
+        await t.pump();
+        if (i == 0) {
+          await llenar(t, p, cambios: {CasillaVfr.otra: 'cap jose jimenez f/2'});
+          expect(find.textContaining('falta P/', findRichText: true), findsOneWidget);
+          await llenar(t, p);
+        } else {
+          await llenar(t, p); // el mismo distintivo
+          expect(ssr(t), isEmpty);
+          await llenar(t, p, cambios: {CasillaVfr.callsign: 'HI22'});
+        }
+        expect(ssr(t), startsWith('12'));
+        expect(find.textContaining('Plan creado en '), findsOneWidget);
+        expect((s.creados as List<PlanCreado>).length, i + 1);
+      }
+      expect(s.registro, isEmpty);
+      await t.tap(find.byKey(const Key('terminarPlanesVfr')));
+      await t.pump();
+      expect(find.text('Planes creados: 2'), findsOneWidget);
+      expect(find.byKey(const Key('tiempoMedio')), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('Haiku lee el capitán cuando el simulador no lo reconoce', (t) async {
     Map<String, dynamic>? pedido;
