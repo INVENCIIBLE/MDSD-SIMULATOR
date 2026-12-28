@@ -39,6 +39,9 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
   /// reconocedor tradicional del navegador.
   bool get permiteWhisper => true;
 
+  /// ¿Se está escribiendo en una casilla? Entonces la barra es un espacio.
+  bool get escribiendo => focoEscrito.hasFocus;
+
   /// Lo que se oyó (o se escribió).
   Future<void> alOir(String texto);
 
@@ -98,7 +101,8 @@ mixin VozEjercicio<T extends StatefulWidget> on State<T> {
 
   bool _tecla(KeyEvent e) {
     if (e.logicalKey != LogicalKeyboardKey.space || !mounted) return false;
-    if (focoEscrito.hasFocus) return false;
+    // Con Ctrl la barra habla aunque se esté escribiendo.
+    if (escribiendo && !hablando && !HardwareKeyboard.instance.isControlPressed) return false;
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     if (!puedeHablar && !hablando) return false;
     if (e is KeyDownEvent) {

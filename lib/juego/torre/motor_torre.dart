@@ -351,7 +351,7 @@ class Avion {
 // Transmisiones y configuración
 // ---------------------------------------------------------------------------
 
-enum Sonido { ninguno, alerta, mareo, completado }
+enum Sonido { ninguno, alerta, mareo, completado, impresora }
 
 class Transmision {
   final String quien; // indicativo, 'TORRE' o 'SISTEMA'
@@ -559,6 +559,15 @@ class MotorTorre {
   /// Arranca encendida con la pista 36 en uso (en la 18 apagada).
   bool barraDelta = false;
 
+  /// Ejercicio de personal en pista: quiénes están dentro del área de
+  /// seguridad. Con alguien, nadie entra a la pista ni aterriza.
+  List<String> Function()? personalEnPista;
+  List<String> get _personal => personalEnPista?.call() ?? const [];
+
+  /// La torre manda a las llegadas a la posición que quiera, sin pedirla a
+  /// Operaciones: el piloto acepta cualquiera que esté libre.
+  bool gateLibre = false;
+
   /// Aproximaciones RNAV (GNSS) pistas 18 y 36: lo que se dibuja y por dónde
   /// entran las llegadas. Todo encendido por defecto.
   late final AproximacionRnav rnav = AproximacionRnav(cartaRnav18, grafo.nodos['T18']!);
@@ -615,6 +624,8 @@ class MotorTorre {
   /// Tránsitos VFR en el aire y tiras rosas del panel (ver vfr.dart).
   final List<TransitoVfr> vfr = [];
   final List<TiraVfr> tirasVfr = [];
+  /// La última orden fue información de tránsito: a quién y sobre quién.
+  (TransitoVfr, TransitoVfr)? ultimaInfoVfr;
   int _nTiraVfr = 0;
   late final Random _rndVfr;
   double _proximoVfr = 0;
@@ -861,6 +872,13 @@ class MotorTorre {
     if (!barraDelta) return false;
     _falta('ordenó a ${_ind(a)} entrar a la pista por delta con la barra de parada encendida');
     _colacion(a, 'Negativo, barra de parada encendida en delta', null, 'Negative, stop bar lit at delta');
+    return true;
+  }
+
+  /// Quiso meter a [a] en la pista con personal dentro.
+  bool _pistaConPersonal(Avion a) {
+    _falta('autorizó a ${_ind(a)} a entrar a la pista con ${_personal.join(' y ')} dentro');
+    _colacion(a, 'Negativo, hay vehículos en la pista', null, 'Negative, vehicles on the runway');
     return true;
   }
 
@@ -1119,6 +1137,32 @@ class MotorTorre {
     } else {
       _pedirRetroceso(a);
     }
+    return a;
+  }
+
+  /// Una salida que ya va rodando desde detrás de [puesto] al punto de espera
+  /// de la pista en uso, sin decir nada (ejercicio de personal en pista).
+  Avion? ponerRodando({required Aerolinea aerolinea, required String puesto}) {
+    final desde = 'C_$puesto', espera = enUso.esperaDefecto;
+    final ruta = grafo.ruta(desde, espera);
+    if (ruta == null || ruta.length < 2) return null;
+    final p0 = grafo.nodos[ruta[0]]!, p1 = grafo.nodos[ruta[1]]!;
+    final a = Avion(
+      id: _idNuevo(aerolinea),
+      aerolinea: aerolinea,
+      pesada: aerolinea.pesada,
+      esLlegada: false,
+      orden: _orden++,
+      fase: Fase.rodandoSalida,
+      pos: p0,
+      rumbo: atan2(p1.y - p0.y, p1.x - p0.x),
+      puesto: puesto,
+      pista: enUso,
+    )
+      ..ruta = ruta
+      ..nodoEspera = espera;
+    aviones.add(a);
+    _crearTira(aerolinea, a.id, puesto, false);
     return a;
   }
 
@@ -1457,6 +1501,10 @@ class MotorTorre {
           }
           if (!guiado && pistaOcupada(a)) {
             _frustrar(a, 'pista ocupada con ${_ind(a)} en final corto');
+            return;
+          }
+          if (_personal.isNotEmpty) {
+            _frustrar(a, '${_personal.join(' y ')} en la pista con ${_ind(a)} en final corto');
             return;
           }
         }
@@ -2559,6 +2607,8 @@ class MotorTorre {
     if ((o.calles.isNotEmpty || o.posicion != null) && (f == Fase.pistaLibre || f == Fase.listoRodar || f == Fase.librando)) {
       return Accion.rodar;
     }
+    // «Copa 242, vaya al gate 5», aunque ya vaya rodando a otro.
+    if (gateLibre && a.esLlegada && !enAire && o.posicion != null) return Accion.rodar;
     return Accion.ninguna;
   }
 
@@ -2624,12 +2674,12 @@ class MotorTorre {
   /// En la 36 (sin giro de 180) rodando en pista tras aterrizar.
   bool _libra36(Avion a) => a.fase == Fase.enPista && a.pista.giroEn == null && a.pista.sOrdenLibrar > 0 && a.giro <= 0;
 
-  String? _noLibra36(Avion a) => a.sPista >= a.pista.sOrdenLibrar
+  String? _noLibra36(Avion a) => gateLibre || a.sPista >= a.pista.sOrdenLibrar
       ? null
       : '${_ind(a)} aún no ha cruzado delta: espere para indicarle por dónde abandonar la pista.';
 
   String? _noGiroPista(Avion a) =>
-      a.sPista >= a.pista.sOrdenGiro ? null : '${_ind(a)} aún no ha cruzado delta: espere para ordenarle el giro de 180.';
+      gateLibre || a.sPista >= a.pista.sOrdenGiro ? null : '${_ind(a)} aún no ha cruzado delta: espere para ordenarle el giro de 180.';
 
   /// A quién va la orden. «Detrás del tránsito ruede a posición y mantenga»
   /// vale sin distintivo para el que acaba de notificar el tránsito a la vista.
@@ -2730,6 +2780,7 @@ class MotorTorre {
   bool ejecutar(String texto, {String? oido}) {
     if (terminado) return false;
     _negada = false;
+    ultimaInfoVfr = null;
     _qnhColacionado = false;
     _ultimaOrden = null;
     _ultimaAccion = null;
@@ -2851,11 +2902,21 @@ class MotorTorre {
             extraH += cH;
             extraEn += cEn;
           }
+        } else if (gateLibre && o.posicion != null) {
+          if (_otraPosicion(a, o)) {
+            a.autAterrizar = false;
+            return true;
+          }
+          (extra, extraH, extraEn) = _trasLibrar(a, o);
         }
         _colacion(a, '${_cap(_pistaTxt(p))} autorizado para aterrizar$extra', '${_cap(_pistaH(p))} autorizado para aterrizar$extraH', '${_cap(_pistaEn(p))} cleared to land$extraEn');
         break;
 
       case Accion.continuarAprox:
+        if (o.pista != null && o.pista != p.nombre) {
+          _colacion(a, 'Negativo, estamos en final ${_pistaTxt(p)}, confirme', 'Negativo, estamos en final ${_pistaH(p)}, confirme', 'Negative, we are on final ${_pistaEn(p)}, confirm');
+          return true;
+        }
         _colacion(a, 'Continúo aproximación ${_pistaTxt(p)}', 'Continúo aproximación ${_pistaH(p)}', 'Continue approach ${_pistaEn(p)}');
         break;
 
@@ -3000,6 +3061,7 @@ class MotorTorre {
           _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme', 'Negative, we are planned for ${_pistaEn(p)}, confirm');
           return true;
         }
+        if (_personal.isNotEmpty) return _pistaConPersonal(a);
         if (_entraPorDelta(a) && _barraEncendidaPara(a)) return true;
         a.mantener = false;
         final bt = _necesitaBacktrack(a);
@@ -3044,6 +3106,7 @@ class MotorTorre {
           _colacion(a, 'Negativo, vamos para la ${_pistaTxt(p)}, confirme', 'Negativo, vamos para la ${_pistaH(p)}, confirme', 'Negative, we are planned for ${_pistaEn(p)}, confirm');
           return true;
         }
+        if (_personal.isNotEmpty) return _pistaConPersonal(a);
         if (a.fase == Fase.alineado && pistaOcupada(a)) {
           _colacion(a, 'Negativo, pista ocupada', null, 'Negative, runway occupied');
           _falta('autorizó el despegue de ${_ind(a)} con la pista ocupada');
@@ -3236,6 +3299,7 @@ class MotorTorre {
   /// El controlador dijo una posición que no es la del avión.
   bool _otraPosicion(Avion a, Orden o) {
     if (o.posicion == null) return false;
+    if (gateLibre) return !_darPosicion(a, o.posicion!);
     if (a.puesto.isEmpty) {
       _negada = true;
       _alerta('${_ind(a)} aún no tiene posición asignada. Pídasela a Operaciones.');
@@ -3254,6 +3318,34 @@ class MotorTorre {
       _alerta('Esa no es la posición de ${_ind(a)}. Pídasela a Operaciones.');
     }
     return true;
+  }
+
+  /// [gateLibre]: le cambia la posición a la que dijo la torre. Si no existe
+  /// o no está libre, el piloto lo dice y devuelve false. «?5» = dijo solo el
+  /// número («gate 5»): vale la que lo tenga.
+  bool _darPosicion(Avion a, String dicha) {
+    final todas = [...mdsdPuestosTerminal, ...mdsdPuestosCarga];
+    final p = todas.where((x) => dicha.startsWith('?') ? x.substring(1) == dicha.substring(1) : x == dicha).firstOrNull;
+    if (p == null) {
+      _colacion(a, 'Negativo, esa posición no existe, confirme', null, 'Negative, that position does not exist, confirm');
+      return false;
+    }
+    if (p == a.puesto) return true;
+    if (_puestoOcupado(p, a) || _llegadaVaA(p, a)) {
+      _colacion(a, 'Negativo, la posición ${posicionEscrita(p)} está ocupada, confirme', 'Negativo, la posición ${posicionHablada(p)} está ocupada, confirme',
+          'Negative, position ${posicionEscrita(p)} is occupied, confirm');
+      return false;
+    }
+    _paraLlegada.remove(a.puesto);
+    a.puesto = p;
+    _paraLlegada.add(p);
+    tira(a.id)?.puesto = p;
+    return true;
+  }
+
+  /// Una llegada que ya libró la pista rueda sola a su posición.
+  void rodarSola(Avion a) {
+    if (a.esLlegada && a.fase == Fase.pistaLibre) _iniciarRodajeLlegada(a);
   }
 
   bool _mismaPosicion(String dicha, String asignada) {
