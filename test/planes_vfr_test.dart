@@ -12,9 +12,9 @@ import 'package:mdsd_simulator/juego/torre/planes_vfr.dart';
 import 'package:mdsd_simulator/screens/juego/planes_vfr_screen.dart';
 import 'package:mdsd_simulator/services/voz_torre.dart';
 
-LugarVfr lugar(String n) => n == 'Las Américas' ? lasAmericas : lugaresVfr.firstWhere((l) => l.nombre == n);
+LugarVfr lugar(String n) => n == 'Las Américas' ? lasAmericas : destinosVfr.firstWhere((l) => l.nombre == n);
 
-PlanVfr plan({String desde = 'El Higüero', String hacia = 'La Romana', int forma = 0, int altitud = 1500}) => PlanVfr(
+PlanVfr plan({String desde = 'Las Américas', String hacia = 'La Romana', int forma = 0, int altitud = 1500}) => PlanVfr(
       id: 'HI1097',
       nombre: 'Hotel India 1097',
       habladoId: 'Hotel India uno cero nueve siete',
@@ -36,67 +36,58 @@ void main() {
   group('casillas', () {
     test('las reglas de wellington', () {
       final p = plan();
-      expect([for (final c in CasillaVfr.values) p.valor(c)], ['HI1097', 'V', 'G', 'B407', 'L', 'MDJB', 'MDLR', 'N0150', '015', 'CDO LRN', 'CAP JOSE JIMENEZ P/5 F/2']);
-      expect(plan(hacia: 'El Higüero', desde: 'La Romana').ruta, 'CDO DHG');
+      expect([for (final c in CasillaVfr.values) p.valor(c)], ['HI1097', 'V', 'G', 'B407', 'L', 'MDSD', 'MDLR', 'N0150', '015', 'CDO LRN', 'CAP JOSE JIMENEZ P/5 F/2']);
+      expect(plan(hacia: 'El Higüero').ruta, 'CDO DHG');
       expect(plan(hacia: 'Punta Cana').ruta, 'CDO LRN PNA');
-      expect(plan(desde: 'Las Américas').adep, 'MDSD');
+      expect((plan(hacia: 'Santiago').ades, plan(hacia: 'Santiago').ruta), ('MDST', 'CDO SGO'));
       expect(plan(altitud: 800).rfl, '008');
-      final h = plan(desde: 'Helipuerto Santo Domingo', hacia: 'Casa de Campo');
-      expect((h.adep, h.ades), ('HELIPUERTO SANTO DOMINGO', 'ZZZZ'));
-      expect(h.otra, contains('HELIPUERTO CASA DE CAMPO'));
     });
 
     test('la llamada trae todo', () {
       for (var f = 0; f < 3; f++) {
-        final (t, h) = plan(desde: 'Helipuerto Santo Domingo', hacia: 'Cap Cana', forma: f).llamada;
-        expect(t, stringContainsInOrder(['Hotel India 1097', 'Bravo 407', 'del Helipuerto Santo Domingo al Helipuerto Cap Cana', '1500 pies', 'José Jiménez', 'más 4', '2 horas']));
+        final (t, h) = plan(hacia: 'Santiago', forma: f).llamada;
+        expect(t, stringContainsInOrder(['Hotel India 1097', 'Bravo 407', 'de Las Américas a Santiago', '1500 pies', 'José Jiménez', 'más 4', '2 horas']));
         expect(h, contains('uno cero nueve siete'));
       }
     });
 
     test('OTHER INFORMATION sin formato fijo', () {
-      final p = plan(hacia: 'Cap Cana');
-      for (final o in const ['CAP JOSE JIMENEZ P/5 F/2 HELIPUERTO CAP CANA', 'F/2 P/5 CAPCANA PIC: GIMENES JOSE', 'CAPT/JOSÉ JIMENEZ, P/ 05, F/2H, HELIP. CAP CANA']) {
+      final p = plan();
+      for (final o in const ['CAP JOSE JIMENEZ P/5 F/2', 'F/2 P/5 PIC: GIMENES JOSE', 'CAPT/JOSÉ JIMENEZ, P/ 05, F/2H']) {
         expect(faltan(p, {CasillaVfr.otra: o}), isEmpty, reason: o);
       }
-      expect(faltan(p, {CasillaVfr.otra: 'CAP JIMENEZ P/4 F/3 HELIPUERTO CASA DE CAMPO'}), [ParteVfr.capitan, ParteVfr.personas, ParteVfr.combustible, ParteVfr.helipuerto]);
-      expect(faltan(p, {CasillaVfr.otra: ''}).length, 4);
-      expect(revisarPlanVfr(p, {...bueno(p), CasillaVfr.otra: 'CAP JOSE JIMENEZ P/4 F/2 CAP CANA'}).motivos[ParteVfr.personas], contains('capitán'));
+      expect(faltan(p, {CasillaVfr.otra: 'CAP JIMENEZ P/4 F/3'}), [ParteVfr.capitan, ParteVfr.personas, ParteVfr.combustible]);
+      expect(faltan(p, {CasillaVfr.otra: ''}).length, 3);
+      expect(revisarPlanVfr(p, {...bueno(p), CasillaVfr.otra: 'CAP JOSE JIMENEZ P/4 F/2'}).motivos[ParteVfr.personas], contains('capitán'));
     });
 
     test('cada casilla mal se nota, y vacías todas faltan', () {
-      final p = plan(desde: 'Casa de Campo', hacia: 'El Higüero');
+      final p = plan(hacia: 'El Higüero');
       expect(faltan(p, {}), isEmpty);
-      expect(faltan(p, {CasillaVfr.adep: 'casa de campo'}), isEmpty);
       expect(faltan(p, {CasillaVfr.adep: 'ZZZZ'}), [ParteVfr.adep]);
-      expect(faltan(p, {CasillaVfr.adep: 'HELIPUERTO'}), [ParteVfr.adep]);
       expect(faltan(p, {CasillaVfr.ruta: 'DHG'}), [ParteVfr.ruta]);
       expect(faltan(p, {CasillaVfr.rfl: '1500', CasillaVfr.tas: 'N150', CasillaVfr.fr: 'I'}), [ParteVfr.fr, ParteVfr.tas, ParteVfr.rfl]);
       expect(revisarPlanVfr(p, {}).buenas, 0);
-      expect(faltan(plan(hacia: 'Casa de Campo'), {CasillaVfr.ades: 'CASA'}), [ParteVfr.ades]);
+      expect(faltan(plan(hacia: 'Santiago'), {CasillaVfr.ades: 'SGO'}), [ParteVfr.ades]);
     });
   });
 
-  test('rondas: seis matrículas, helicóptero a los helipuertos, SSR 12xx, y el plan bueno pasa', () {
+  test('rondas: seis matrículas, todos de Las Américas a los cuatro destinos, SSR 12xx, y el plan bueno pasa', () {
     for (var s = 0; s < 200; s++) {
-      for (final con in [false, true]) {
-        final l = nuevaRondaPlanesVfr(conTransito: con, azar: Random(s));
-        expect(l.map((p) => p.id).toSet(), indicativosPlanesVfr.map((x) => x.$1).toSet());
-        expect(l.map((p) => p.hacia.nombre).toSet().length, 6);
-        expect(l.map((p) => p.ssr).toSet().length, 6);
-        if (con) {
-          expect(l[0].desdeOeste, isNot(l[1].desdeOeste));
-          expect(l.take(2).every((p) => p.desde != lasAmericas), isTrue);
-        }
-        for (final p in [...l, ...planesDeEjemplo(azar: Random(s))]) {
-          expect(p.ssr, matches(r'^12[0-7]{2}$'));
-          expect(p.horas, inInclusiveRange(1, 4));
-          expect(p.altitud, inInclusiveRange(800, 1500));
-          expect(p.desde.lado, isNot(p.hacia.lado));
-          if (p.desde.helipuerto || p.hacia.helipuerto) expect(p.tipo.helicoptero, isTrue);
-          expect(revisarPlanVfr(p, bueno(p)).completa, isTrue, reason: p.otra);
-        }
+      final l = nuevaRondaPlanesVfr(azar: Random(s));
+      expect(l.map((p) => p.id).toSet(), indicativosPlanesVfr.map((x) => x.$1).toSet());
+      expect(l.map((p) => p.adep).toSet(), {'MDSD'});
+      expect(l.map((p) => p.ades).toSet(), {'MDJB', 'MDST', 'MDLR', 'MDPC'});
+      expect(l.map((p) => p.ssr).toSet().length, 6);
+      for (final p in l) {
+        expect(p.ssr, matches(r'^12[0-7]{2}$'));
+        expect(p.horas, inInclusiveRange(1, 4));
+        expect(p.altitud, inInclusiveRange(800, 1500));
+        expect(revisarPlanVfr(p, bueno(p)).completa, isTrue, reason: p.otra);
       }
+      final mapa = transitosDelMapa(azar: Random(s));
+      expect([for (final p in mapa) p.desdeOeste], [true, false, true, false]);
+      expect(mapa.every((p) => p.desde.lado == -p.hacia.lado && !l.any((x) => x.id == p.id)), isTrue);
     }
   });
 
@@ -114,20 +105,19 @@ void main() {
         expect(vivos[0].desdeOeste, isNot(vivos[1].desdeOeste));
         if (!dada && t > 90) {
           dada = true;
-          final a = m.transitoVfr(e.planes[0].id)!, b = m.transitoVfr(e.planes[1].id)!;
-          expect(e.avances[a.id]!.llamo && e.avances[b.id]!.llamo, isTrue);
+          final a = m.transitoVfr(e.transitos[0].id)!, b = m.transitoVfr(e.transitos[1].id)!;
           final frase = '${a.nombre}, tránsito ${b.tipo.hablado}, ${(b.pos.largo / nm).round()} millas al ${b.ladoEs} de la estación, manteniendo ${b.altitud.round()} pies, sentido opuesto';
           expect(m.ejecutar(frase), isTrue);
           expect(a.infoDada[b]!.completa, isTrue, reason: frase);
         }
         if (t == 200) {
-          expect(llamaron, [e.planes[2].id], reason: 'no llama otro hasta crear ese');
-          e.crear(e.planes[2]);
+          expect(llamaron, [e.planes[0].id], reason: 'no llama otro hasta crear ese');
+          e.crear(e.planes[0]);
         }
       }
       expect(llamaron.length, 2);
       final de = {for (final x in e.encuentros.take(2)) x.avion: x.bien};
-      expect(de, {e.planes[0].id: true, e.planes[1].id: false});
+      expect(de, {e.transitos[0].id: true, e.transitos[1].id: false});
       expect(e.encuentros.length, greaterThanOrEqualTo(4));
     }
   });
@@ -173,7 +163,10 @@ void main() {
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pump();
         expect(find.byKey(const Key('planningVfr')), findsNothing);
+        expect(find.text('Planes de vuelo creados (${i + 1})'), findsOneWidget);
+        expect(find.byKey(ValueKey('creado_${p.id}')), findsOneWidget);
       }
+      expect(find.textContaining('Non Active'), findsNothing);
       await t.tap(find.byKey(const Key('terminarPlanesVfr')));
       await t.pump();
       expect(find.text('5 de 6 planes bien al primer intento'), findsOneWidget);
@@ -181,12 +174,20 @@ void main() {
     });
   }
 
-  testWidgets('abrir un plan lleno y borrarlo con CREATE; lo que se deja a medias no se pierde al cerrar', (t) async {
+  testWidgets('abrir un plan ya creado y borrarlo con CREATE; lo que se deja a medias no se pierde al cerrar', (t) async {
     await abrir(t, const Size(1280, 800));
-    await t.tap(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('ejemplo_')).first);
+    expect(find.text('Planes de vuelo creados (0)'), findsOneWidget);
+    final p = nuevaRondaPlanesVfr(azar: Random(4)).first;
+    await t.sendKeyEvent(LogicalKeyboardKey.f3);
+    await t.pump();
+    await llenar(t, p, cambios: {CasillaVfr.otra: '${p.otra} hola'});
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump();
+    await t.tap(find.byKey(ValueKey('creado_${p.id}')));
     await t.pump();
     expect(t.widget<Text>(find.byKey(const ValueKey('texto_tas'))).data, 'N0150');
-    expect(ssr(t), startsWith('12'));
+    expect(t.widget<Text>(find.byKey(const ValueKey('texto_otra'))).data, endsWith('HOLA'), reason: 'tal como lo escribió');
+    expect(ssr(t), p.ssr);
     await t.tap(find.byKey(const Key('fplCreate')));
     await t.pump();
     for (final c in CasillaVfr.values) {

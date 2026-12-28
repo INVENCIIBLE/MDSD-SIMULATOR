@@ -143,9 +143,6 @@ class TransitoVfr {
   bool sinContacto = false;
   bool fuera = false;
 
-  /// Lo que dice al llamar a 10 millas (texto y hablado), si no es la llamada
-  /// de siempre: en «Planes de vuelo visuales» da su plan completo.
-  (String, String)? llamada;
   /// De dónde viene y adónde va, si no es entre El Higüero y La Romana.
   String? desdeLugar, haciaLugar;
   /// La información de tránsito que la torre le dio sobre cada uno de los otros.
@@ -661,11 +658,6 @@ extension _MotorVfr on MotorTorre {
           _faseVfr(v, FaseVfr.llamando);
           v.tLlamada = tiempo;
           final alt = v.altObjetivo;
-          final propia = v.llamada;
-          if (propia != null) {
-            _cola.add(Transmision(quien: v.id, texto: propia.$1, hablado: propia.$2, t: tiempo));
-            break;
-          }
           _vozVfr(
             v,
             'Torre Américas, ${v.nombre}, ${v.tipo.hablado}, en transición desde ${v.origen} hacia ${v.destino}, $alt pies.',
