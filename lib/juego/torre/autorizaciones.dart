@@ -1,17 +1,22 @@
 // Ejercicio de autorizaciones ATC (pedido de wellington, 2026-12-17).
 //
-// Como si la pista en uso fuera la 36: cada tránsito sale por una de las SID
-// 5L (IPSIX, OVUNA, SERTI, BACES, NUBIX, TIBEK). El estudiante dice seis
-// autorizaciones, tres en español y tres en inglés, cada una en el idioma de
-// la aerolínea, con este formato:
+// Como si la pista en uso fuera la 36. Cada tránsito trae su tirilla de papel,
+// como las reales de la torre, y cada ronda usa las seis SID 5L (IPSIX, OVUNA,
+// SERTI, BACES, NUBIX, TIBEK), una por tránsito. El estudiante dice seis
+// autorizaciones, tres en español y tres en inglés, con este formato (pedido
+// de wellington, 2026-12-28):
 //
-//   COPA 242 AUTORIZADO A MIKE PAPA TANGO OSCAR RUTA PLAN DE VUELO, ASCIENDA
-//   VÍA LA SALIDA IPSIX 5 LIMA A NIVEL DE VUELO TRES TRES CERO, CÓDIGO CUATRO
-//   CERO DOS UNO, FRECUENCIA DE SALIDA UNO DOS CUATRO DECIMAL TRES
+//   COPA 464 AUTORIZADO A MIKE PAPA TANGO OSCAR VÍA SERTI 5 LIMA TRANSICIÓN
+//   PALAS, RUTA PLAN DE VUELO, ASCIENDA VÍA LA SALIDA A NIVEL DE VUELO 380,
+//   CÓDIGO 4025, FRECUENCIA DE SALIDA 124 DECIMAL 3
 //
-//   JETBLUE ONE ONE NINER CLEARED TO KILO MIKE INDIA ALFA AS FILED, CLIMB VIA
-//   THE SID NUBIX FIVE LIMA TO FLIGHT LEVEL 320, SQUAWK 4031, DEPARTURE
-//   FREQUENCY ONE ONE NINER DECIMAL THREE
+//   COPA 464 CLEARED TO MIKE PAPA TANGO OSCAR VIA SERTI 5 LIMA, TRANSITION
+//   PALAS, FLIGHT PLAN ROUTE, CLIMB VIA THE SID TO FLIGHT LEVEL 380, SQUAWK
+//   4025, DEPARTURE FREQUENCY 124 DECIMAL 3
+//
+// Con Control Santo Domingo (124.3) se autoriza al nivel de la tirilla; con
+// Aproximación (119.3), a 15 000 pies. El turno libre no lleva tirilla aquí y
+// conserva el formato anterior (sin transición, «as filed»).
 //
 // La revisión es local (palabra por palabra, tolerante a los errores comunes
 // del reconocedor). Si algo no aparece y hay servidor, Haiku lee lo que se
@@ -20,7 +25,7 @@
 import 'dart:math';
 
 import 'fraseologia.dart';
-import 'motor_torre.dart' show destinosPorAerolinea, tipoPorAerolinea;
+import 'motor_torre.dart' show Tira, tipoPorAerolinea;
 import 'salidas_sid.dart';
 
 /// Ciudad de cada destino (para la llamada del piloto).
@@ -29,7 +34,7 @@ const Map<String, String> ciudadDestino = {
   'MGGT': 'Guatemala', 'MROC': 'San José', 'MKJP': 'Kingston', 'TNCC': 'Curazao', 'TNCA': 'Aruba', 'TNCM': 'San Martín',
   'TJSJ': 'San Juan', 'KJFK': 'New York', 'KEWR': 'Newark', 'KBOS': 'Boston', 'KPHL': 'Philadelphia', 'KMIA': 'Miami',
   'KFLL': 'Fort Lauderdale', 'KMCO': 'Orlando', 'KATL': 'Atlanta', 'KCLT': 'Charlotte', 'KIAD': 'Washington',
-  'KSDF': 'Louisville', 'KMEM': 'Memphis', 'LEMD': 'Madrid',
+  'KSDF': 'Louisville', 'KMEM': 'Memphis', 'LEMD': 'Madrid', 'MMSM': 'Santa Lucía',
 };
 
 /// Aerolíneas del ejercicio por idioma (de la lista del simulador).
@@ -71,6 +76,32 @@ String _sidHablada(String sid, bool ingles) {
   return '${m[1]} ${cifrasDichas(m[2]!, ingles)} ${alfabetoOaci[m[3]] ?? m[3]}';
 }
 
+/// Punto como se pronuncia (MALVN -> Malvin).
+String _puntoHablado(String p) => p == 'MALVN' ? 'Malvin' : '${p[0]}${p.substring(1).toLowerCase()}';
+
+/// Lo que va impreso en la tirilla de papel, además de lo que ya trae la
+/// [Autorizacion].
+class TirillaSalida {
+  final String fijo; // punto de transición (PALAS)
+  final String ruta; // SERTI5L SERTI DCT PALAS UM597…
+  final String nivel; // el solicitado (380), aunque Aproximación autorice a 15 000 pies
+  final String hora; // ETD
+  final String velocidad;
+  final String matricula;
+  final String fecha; // AAMMDD
+  final String reglas; // S: regular, N: no regular
+  const TirillaSalida({
+    required this.fijo,
+    required this.ruta,
+    required this.nivel,
+    required this.hora,
+    required this.velocidad,
+    required this.matricula,
+    required this.fecha,
+    this.reglas = 'S',
+  });
+}
+
 /// Un tránsito que pide su autorización.
 class Autorizacion {
   final String aerolinea; // código OACI (CMP)
@@ -84,6 +115,9 @@ class Autorizacion {
   /// Idioma en que se da (null: el de la aerolínea). En el turno libre manda
   /// el idioma del ejercicio (mixto, solo inglés o solo español).
   final bool? idiomaIngles;
+  /// La tirilla de papel del ejercicio (null en el turno libre). Con ella se
+  /// pide la transición y el formato nuevo.
+  final TirillaSalida? tirilla;
   const Autorizacion({
     required this.aerolinea,
     required this.numero,
@@ -94,13 +128,21 @@ class Autorizacion {
     required this.codigo,
     required this.frecuencia,
     this.idiomaIngles,
+    this.tirilla,
   });
+
+  /// Punto de transición, si la autorización la lleva.
+  String? get transicion => tirilla?.fijo;
+
+  /// Dependencia que recibe al tránsito después de la salida.
+  String get dependencia => frecuencia == '119.3' ? 'Aproximación' : 'Control Santo Domingo';
 
   /// Con la pista 18 no hay SID: «ascienda a nivel de vuelo…».
   bool get conSid => sid.isNotEmpty;
 
-  /// La misma autorización con otro nivel (o en otro idioma).
-  Autorizacion copiaCon({String? nivel, bool? idiomaIngles}) => Autorizacion(
+  /// La misma autorización con otro nivel (o en otro idioma o
+  /// con otra dependencia).
+  Autorizacion copiaCon({String? nivel, String? frecuencia, bool? idiomaIngles}) => Autorizacion(
       aerolinea: aerolinea,
       numero: numero,
       tipo: tipo,
@@ -108,8 +150,9 @@ class Autorizacion {
       sid: sid,
       nivel: nivel ?? this.nivel,
       codigo: codigo,
-      frecuencia: frecuencia,
-      idiomaIngles: idiomaIngles ?? this.idiomaIngles);
+      frecuencia: frecuencia ?? this.frecuencia,
+      idiomaIngles: idiomaIngles ?? this.idiomaIngles,
+      tirilla: tirilla);
 
   String get id => '$aerolinea$numero';
 
@@ -138,6 +181,15 @@ class Autorizacion {
   String frase({bool? enIngles}) {
     final en = enIngles ?? ingles;
     final sidTxt = sidEscrita(sid);
+    if (transicion != null) {
+      return en
+          ? '$nombreAerolinea ${cifrasDichas(numero, true)}, cleared to ${letrasOaci(destino)} via $sidTxt, transition $transicion, '
+              'flight plan route, climb via the SID to ${_nivelDicho(true)}, squawk ${cifrasDichas(codigo, true)}, '
+              'departure frequency ${cifrasDichas(frecuencia, true)}.'
+          : '$nombreAerolinea $numero, autorizado a ${letrasOaci(destino)} vía $sidTxt transición $transicion, '
+              'ruta plan de vuelo, ascienda vía la salida a ${_nivelDicho(false)}, código ${cifrasDichas(codigo, false)}, '
+              'frecuencia de salida ${cifrasDichas(frecuencia, false)}.';
+    }
     if (en) {
       return '$nombreAerolinea ${cifrasDichas(numero, true)}, cleared to ${letrasOaci(destino)} as filed, '
           'climb ${conSid ? 'via the SID $sidTxt ' : ''}to ${_nivelDicho(true)}, squawk ${cifrasDichas(codigo, true)}, '
@@ -160,6 +212,17 @@ class Autorizacion {
 
   /// Colación del piloto cuando la autorización salió completa (texto, hablado).
   (String, String) colacion() {
+    if (transicion != null) {
+      String armar(String dest, String salida, String punto, String nivel, String cod, String frec, String ind) => ingles
+          ? 'Cleared to $dest via $salida, transition $punto, flight plan route, climb via the SID to $nivel, squawk $cod, departure frequency $frec, $ind.'
+          : 'Autorizado a $dest vía $salida transición $punto, ruta plan de vuelo, ascendemos vía la salida a $nivel, código $cod, frecuencia de salida $frec, $ind.';
+      final nivelTxt = enPies ? (ingles ? '15000 feet' : '15000 pies') : (ingles ? 'flight level $nivel' : 'nivel de vuelo $nivel');
+      return (
+        armar(destino, sidEscrita(sid), transicion!, nivelTxt, codigo, frecuencia, indicativo),
+        armar(letrasOaci(destino), _sidHablada(sid, ingles), _puntoHablado(transicion!), _nivelDicho(ingles), cifrasDichas(codigo, ingles),
+            cifrasDichas(frecuencia, ingles), '$nombreAerolinea ${cifrasDichas(numero, ingles)}'),
+      );
+    }
     if (ingles) {
       final t = 'Cleared to $destino as filed, climb ${conSid ? 'via the SID ${sidEscrita(sid)} ' : ''}to ${enPies ? '15000 feet' : 'flight level $nivel'}, '
           'squawk $codigo, departure frequency $frecuencia, $indicativo.';
@@ -178,19 +241,25 @@ class Autorizacion {
   Map<String, String> esperadoJson() => {
         'indicativo': indicativo,
         'destino': '$destino (${letrasOaci(destino)})',
-        'ruta': ingles ? 'as filed' : 'ruta plan de vuelo',
+        'ruta': ingles ? (transicion == null ? 'as filed' : 'flight plan route') : 'ruta plan de vuelo',
         if (conSid) 'sid': sidEscrita(sid),
+        if (transicion != null) 'transicion': '${ingles ? 'transition' : 'transición'} $transicion (${_puntoHablado(transicion!)})',
+        if (transicion != null) 'ascenso': ingles ? 'climb via the SID' : 'ascienda vía la salida',
         'nivel': enPies ? (ingles ? '15000 feet (one five thousand feet)' : '15000 pies (uno cinco mil pies)') : 'nivel de vuelo $nivel',
         'codigo': codigo,
         'frecuencia': frecuencia,
       };
 }
 
-/// Ejemplos fijos del cuadro de ayuda (los de wellington).
-const ejemploEspanol = Autorizacion(
-    aerolinea: 'CMP', numero: '242', tipo: 'B738', destino: 'MPTO', sid: 'IPSIX5L', nivel: '330', codigo: '4021', frecuencia: '124.3');
-const ejemploIngles = Autorizacion(
-    aerolinea: 'JBU', numero: '119', tipo: 'A320', destino: 'KMIA', sid: 'NUBIX5L', nivel: '150', codigo: '4031', frecuencia: '119.3');
+/// Ejemplo del cuadro de ayuda: la tirilla y la autorización de wellington.
+const ejemploControl = Autorizacion(
+    aerolinea: 'CMP', numero: '464', tipo: 'B738', destino: 'MPTO', sid: 'SERTI5L', nivel: '380', codigo: '4025', frecuencia: '124.3',
+    tirilla: TirillaSalida(
+        fijo: 'PALAS', ruta: 'SERTI5L SERTI DCT PALAS UM597 AGUJA MEVID1', nivel: '380', hora: '2257', velocidad: '439', matricula: 'HP1724', fecha: '261225'));
+
+/// El ejemplo con la dependencia y el idioma elegidos.
+Autorizacion ejemplo({required bool aproximacion, required bool ingles}) =>
+    ejemploControl.copiaCon(nivel: aproximacion ? '150' : null, frecuencia: aproximacion ? '119.3' : null, idiomaIngles: ingles);
 
 /// Código de transpondedor al azar: cuatro cifras octales, nunca 00xx ni de
 /// emergencia (7500, 7600, 7700).
@@ -202,58 +271,127 @@ String codigoAlAzar(Random r) {
   }
 }
 
-String _nivelPara(String destino, Random r) {
-  const corto = {'TJSJ', 'TNCM', 'TNCC', 'TNCA', 'MKJP'};
-  const largo = {'LEMD', 'SPJC', 'SEQM', 'MMMX'};
-  final opciones = corto.contains(destino)
-      ? ['210', '230', '250', '270']
-      : largo.contains(destino)
-          ? ['350', '360', '370', '380', '390']
-          : ['300', '310', '320', '330', '340', '350', '360', '370'];
-  return opciones[r.nextInt(opciones.length)];
+/// Una ruta de salida: destino, SID de la 36, punto de transición y lo que
+/// sigue en la tirilla.
+class RutaSalida {
+  final String destino, sid, fijo, resto;
+  final List<String> niveles;
+  const RutaSalida(this.destino, this.sid, this.fijo, this.resto, this.niveles);
+
+  String get texto => '$sid ${sidPorNombre(sid)!.fin} DCT $fijo $resto';
 }
 
-Autorizacion _transito(String aerolinea, Random r, Set<String> usados) {
-  final al = aerolineaPorCodigo(aerolinea)!;
+/// Rutas del ejercicio. Las de KEWR, MMSM, SKBO, SKRG y MPTO son las de las
+/// tirillas reales del 2026-12-25 (las que decían BRURY llevan aquí la SID de
+/// la 36 hacia el mismo punto); las demás, las que ya usaba el simulador.
+const List<RutaSalida> rutasSalida = [
+  RutaSalida('KEWR', 'IPSIX5L', 'MALVN', 'Y396 RUMFO Y374 WEDE', ['340', '360', '380']),
+  RutaSalida('KMIA', 'IPSIX5L', 'MALVN', 'DCT BOOZY DCT MADIZ', ['320', '340', '360']),
+  RutaSalida('KMCO', 'IPSIX5L', 'MALVN', 'DCT RUMFO Y4', ['320', '340', '360']),
+  RutaSalida('MMSM', 'OVUNA5L', 'ETBOD', 'UL577 AVALU/N0470F360 UL577', ['320', '340']),
+  RutaSalida('MMMX', 'OVUNA5L', 'ETBOD', 'UL577 AVALU/N0470F360 UL577', ['320', '340']),
+  RutaSalida('SKBO', 'SERTI5L', 'BEROX', 'DCT AMBAS DCT', ['320', '340', '360']),
+  RutaSalida('SKRG', 'SERTI5L', 'BEROX', 'DCT AMBAS DCT VUP DCT', ['340', '360', '380']),
+  RutaSalida('MPTO', 'SERTI5L', 'PALAS', 'UM597 AGUJA MEVID1', ['340', '360', '380']),
+  RutaSalida('KATL', 'BACES5L', 'LERED', 'DCT', ['320', '340', '360']),
+  RutaSalida('KCLT', 'BACES5L', 'LERED', 'DCT', ['320', '340', '360']),
+  RutaSalida('KIAD', 'BACES5L', 'LERED', 'DCT', ['340', '360', '380']),
+  RutaSalida('KJFK', 'NUBIX5L', 'CHUMA', 'DCT 2000N06728W DCT', ['340', '360', '380']),
+  RutaSalida('KBOS', 'NUBIX5L', 'CHUMA', 'DCT 2000N06728W DCT', ['340', '360', '380']),
+  RutaSalida('LEMD', 'NUBIX5L', 'CHUMA', 'DCT OPAUL DCT KAVAX', ['370', '390']),
+  RutaSalida('TJSJ', 'TIBEK5L', 'POKAK', 'DCT', ['210', '230', '250']),
+  RutaSalida('TNCM', 'TIBEK5L', 'POKAK', 'DCT', ['210', '230', '250']),
+];
+
+/// Vuelos de las tirillas reales: número, matrícula (vacía si no se veía) y
+/// letra S/N, por aerolínea.
+const Map<String, List<(String, String, String)>> vuelosReales = {
+  'IBE': [('0263', 'ECMNK', 'S')],
+  'DWI': [('2362', 'HI1078', 'S'), ('4162', 'HI1118', 'S'), ('1738', 'HI1133', 'S')],
+  'SHH': [('801', 'HI1074', 'N')],
+  'JBU': [('5', 'N517JB', 'S')],
+  'AVA': [('251', 'N755AV', 'S')],
+  'AEA': [('089', '', 'S')],
+  'CMP': [('464', 'HP1724', 'S')],
+};
+
+/// Un vuelo de la aerolínea: uno de las tirillas reales si no salió hace poco;
+/// si no, uno inventado.
+(String, String, String) _vuelo(Aerolinea al, Random r, Set<String> evitar) {
+  final reales = [for (final v in vuelosReales[al.codigo] ?? const <(String, String, String)>[]) if (!evitar.contains('${al.codigo}${v.$1}')) v];
+  if (reales.isNotEmpty) return reales[r.nextInt(reales.length)];
   while (true) {
-    final numero = al.carga ? '${1000 + r.nextInt(9000)}' : '${r.nextInt(3) == 0 ? 1000 + r.nextInt(9000) : 100 + r.nextInt(900)}';
-    if (usados.contains('$aerolinea$numero')) continue;
-    final destinos = destinosPorAerolinea[aerolinea] ?? const ['KMIA'];
-    final destino = destinos[r.nextInt(destinos.length)];
-    final frecuencia = frecuenciasSalida[r.nextInt(frecuenciasSalida.length)];
-    return Autorizacion(
-      aerolinea: aerolinea,
-      numero: numero,
-      tipo: tipoPorAerolinea[aerolinea] ?? 'A320',
-      destino: destino,
-      sid: sidPara(destino),
-      nivel: frecuencia == '119.3' ? '150' : _nivelPara(destino, r),
-      codigo: codigoAlAzar(r),
-      frecuencia: frecuencia,
-    );
+    final numero = al.carga || r.nextInt(3) == 0 ? '${1000 + r.nextInt(9000)}' : '${100 + r.nextInt(900)}';
+    if (!evitar.contains('${al.codigo}$numero')) return (numero, '', 'S');
   }
 }
 
-/// Seis tránsitos distintos: tres que hablan español y tres que hablan
-/// inglés, en orden mezclado. [evitar]: indicativos de rondas anteriores que
-/// no deben repetirse.
-List<Autorizacion> nuevaRonda({Random? azar, Set<String> evitar = const {}}) {
+/// Seis tránsitos distintos, en orden mezclado: tres que hablan español y tres
+/// que hablan inglés, tres con Control y tres con Aproximación, y cada uno por
+/// una SID distinta. [evitar]: indicativos de rondas anteriores que no deben
+/// repetirse. [salidasAntes]: última SID de cada indicativo; si vuelve a
+/// salir, le toca otra.
+List<Autorizacion> nuevaRonda({Random? azar, Set<String> evitar = const {}, Map<String, String> salidasAntes = const {}}) {
   final r = azar ?? Random();
-  final usados = {...evitar};
-  final codigos = <String>{};
   List<String> tres(List<String> lista) => ([...lista]..shuffle(r)).take(3).toList();
-  final lista = <Autorizacion>[];
-  for (final al in [...tres(aerolineasEspanol), ...tres(aerolineasIngles)]) {
-    var a = _transito(al, r, usados);
-    while (codigos.contains(a.codigo)) {
-      a = _transito(al, r, usados);
-    }
-    usados.add(a.id);
-    codigos.add(a.codigo);
-    lista.add(a);
+  final vuelos = [
+    for (final c in [...tres(aerolineasEspanol), ...tres(aerolineasIngles)]) (c, _vuelo(aerolineaPorCodigo(c)!, r, evitar)),
+  ]..shuffle(r);
+  final sids = {for (final x in rutasSalida) x.sid}.toList();
+  do {
+    sids.shuffle(r);
+  } while ([for (var i = 0; i < vuelos.length; i++) salidasAntes['${vuelos[i].$1}${vuelos[i].$2.$1}'] == sids[i]].contains(true));
+  final frecuencias = [for (var i = 0; i < vuelos.length; i++) frecuenciasSalida[i % 2]]..shuffle(r);
+  final codigos = <String>{};
+  while (codigos.length < vuelos.length) {
+    codigos.add(codigoAlAzar(r));
   }
-  lista.shuffle(r);
-  return lista;
+  return [
+    for (var i = 0; i < vuelos.length; i++) _transito(vuelos[i].$1, vuelos[i].$2, sids[i], frecuencias[i], codigos.elementAt(i), r),
+  ];
+}
+
+Autorizacion _transito(String aerolinea, (String, String, String) vuelo, String sid, String frecuencia, String codigo, Random r) {
+  final (numero, matricula, reglas) = vuelo;
+  final rutas = [for (final x in rutasSalida) if (x.sid == sid) x];
+  final ruta = rutas[r.nextInt(rutas.length)];
+  final nivel = ruta.niveles[r.nextInt(ruta.niveles.length)];
+  final tipo = tipoPorAerolinea[aerolinea] ?? 'A320';
+  String dos(int n) => '$n'.padLeft(2, '0');
+  final hora = '${dos(r.nextInt(24))}${dos(r.nextInt(60))}';
+  // Velocidad y matrícula, como en las tirillas del turno libre.
+  final d = datosTirilla(
+      Tira(
+          id: '$aerolinea$numero',
+          esLlegada: false,
+          tipo: tipo,
+          pesada: aerolineaPorCodigo(aerolinea)!.pesada,
+          origen: 'MDSD',
+          destino: ruta.destino,
+          puesto: '',
+          impresa: true,
+          hora: hora),
+      pista: '36');
+  return Autorizacion(
+    aerolinea: aerolinea,
+    numero: numero,
+    tipo: tipo,
+    destino: ruta.destino,
+    sid: sid,
+    nivel: frecuencia == '119.3' ? '150' : nivel,
+    codigo: codigo,
+    frecuencia: frecuencia,
+    tirilla: TirillaSalida(
+      fijo: ruta.fijo,
+      ruta: ruta.texto,
+      nivel: nivel,
+      hora: hora,
+      velocidad: d.velocidad,
+      matricula: matricula.isEmpty ? d.matricula : matricula,
+      fecha: d.fecha,
+      reglas: reglas,
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -261,14 +399,16 @@ List<Autorizacion> nuevaRonda({Random? azar, Set<String> evitar = const {}}) {
 // ---------------------------------------------------------------------------
 
 /// Partes de una autorización que se revisan, en orden.
-enum Parte { idioma, indicativo, limite, ruta, sid, nivel, codigo, frecuencia }
+enum Parte { idioma, indicativo, limite, sid, transicion, ruta, ascenso, nivel, codigo, frecuencia }
 
 String nombreParte(Parte p) => switch (p) {
       Parte.idioma => 'Idioma de la aerolínea',
       Parte.indicativo => 'Indicativo',
       Parte.limite => 'Autorizado a (destino en letras OACI)',
-      Parte.ruta => 'Ruta plan de vuelo / as filed',
-      Parte.sid => 'Ascienda vía la salida (SID)',
+      Parte.sid => 'Vía la salida (SID)',
+      Parte.transicion => 'Transición',
+      Parte.ruta => 'Ruta plan de vuelo / flight plan route',
+      Parte.ascenso => 'Ascienda vía la salida / climb via the SID',
       Parte.nivel => 'Nivel de vuelo / altitud',
       Parte.codigo => 'Código / squawk',
       Parte.frecuencia => 'Frecuencia de salida',
@@ -291,7 +431,7 @@ class Revision {
     final m = {...motivos};
     var cambio = false;
     for (final parte in Parte.values) {
-      if (parte == Parte.idioma || p[parte] == true) continue;
+      if (parte == Parte.idioma || p[parte] != false) continue; // solo lo que faltaba
       if (haiku[parte.name] == true) {
         p[parte] = true;
         m.remove(parte);
@@ -312,7 +452,7 @@ class TokVoz {
 const Map<String, String> _letrasHabladas = {
   'alfa': 'a', 'alpha': 'a', 'bravo': 'b', 'charlie': 'c', 'charly': 'c', 'chali': 'c', 'delta': 'd', 'echo': 'e', 'eco': 'e',
   'foxtrot': 'f', 'golf': 'g', 'hotel': 'h', 'india': 'i', 'juliet': 'j', 'juliett': 'j', 'julieta': 'j', 'kilo': 'k',
-  'quilo': 'k', 'lima': 'l', 'mike': 'm', 'maik': 'm', 'maic': 'm', 'november': 'n', 'noviembre': 'n', 'oscar': 'o',
+  'quilo': 'k', 'lima': 'l', 'mike': 'm', 'my': 'm', 'maik': 'm', 'maic': 'm', 'november': 'n', 'noviembre': 'n', 'oscar': 'o',
   'papa': 'p', 'quebec': 'q', 'romeo': 'r', 'sierra': 's', 'tango': 't', 'uniform': 'u', 'uniforme': 'u', 'victor': 'v',
   'whiskey': 'w', 'whisky': 'w', 'wiski': 'w', 'xray': 'x', 'yankee': 'y', 'yanki': 'y', 'zulu': 'z',
 };
@@ -354,7 +494,7 @@ List<TokVoz> tokensVoz(String texto) {
   return out;
 }
 
-const Set<String> _saltarEnCifras = {'decimal', 'punto', 'point', 'coma', 'dot', 'con'};
+const Set<String> _saltarEnCifras = {'decimal', 'punto', 'point', 'coma', 'dot', 'con', 'er'}; // «er»: «119er», de niner
 
 /// Posición donde empiezan las cifras [digitos] seguidas (desde [desde]
 /// hasta [hasta]); -1 si no están. Con [decimal] se saltan «decimal»/«punto».
@@ -443,7 +583,9 @@ Revision revisarAutorizacion(Autorizacion a, String oido) {
       break;
     }
   }
-  final posNumero = posAerolinea < 0 ? -1 : buscarCifras(t, a.numero, desde: posAerolinea, hasta: posAerolinea + 3);
+  // El cero de adelante (IBE0263) se puede decir o no.
+  final sinCeros = a.numero.replaceFirst(RegExp('^0+'), '');
+  final posNumero = posAerolinea < 0 ? -1 : buscarCifras(t, sinCeros, desde: posAerolinea, hasta: posAerolinea + 3);
   marcar(Parte.indicativo, posAerolinea >= 0 && posNumero >= 0,
       posAerolinea < 0 ? 'No se oyó «${a.nombreAerolinea}».' : 'No se oyó el número de vuelo ${a.numero}.');
 
@@ -457,16 +599,19 @@ Revision revisarAutorizacion(Autorizacion a, String oido) {
 
   // Ruta.
   final bool ruta;
-  if (en) {
+  if (en && a.transicion != null) {
+    ruta = buscarFrase(t, const ['flight', 'plan']) >= 0;
+  } else if (en) {
     ruta = buscarPalabra(t, const ['filed', 'file', 'filled', 'fild', 'failed', 'field', 'fired', 'filet', 'fail']) >= 0;
   } else {
     ruta = buscarFrase(t, const ['plan', 'de', 'vuelo']) >= 0 || buscarFrase(t, const ['plan', 'vuelo']) >= 0;
   }
-  marcar(Parte.ruta, ruta, en ? 'Falta «as filed».' : 'Falta «ruta plan de vuelo».');
+  marcar(Parte.ruta, ruta, en ? (a.transicion == null ? 'Falta «as filed».' : 'Falta «flight plan route».') : 'Falta «ruta plan de vuelo».');
 
   // SID: nombre del punto, 5 y Lima, con «ascienda vía la salida» / «climb via the SID».
   // Con la pista 18 no hay SID y no se revisa.
   if (a.conSid) _revisarSid(a, t, en, marcar);
+  if (a.transicion != null) _revisarTransicionAscenso(a, t, en, marcar);
 
   _revisarNivelCodigoFrecuencia(a, t, en, marcar);
   return Revision(partes, motivos);
@@ -496,13 +641,38 @@ void _revisarSid(Autorizacion a, List<TokVoz> t, bool en, void Function(Parte, b
       serie = pl >= 0 && pl <= p5 + 2;
     }
   }
-  final asciende = buscarPalabra(t, en ? const ['climb', 'clime', 'climbing'] : const ['ascienda', 'asciende', 'ascender', 'suba'], tope: 2) >= 0;
+  // Con transición, «ascienda vía la salida» se revisa aparte.
+  final asciende = a.transicion != null || buscarPalabra(t, en ? const ['climb', 'clime', 'climbing'] : const ['ascienda', 'asciende', 'ascender', 'suba'], tope: 2) >= 0;
   marcar(Parte.sid, posSid >= 0 && serie && asciende,
       posSid < 0
           ? 'La salida es la ${sidEscrita(a.sid)}.'
           : !serie
               ? 'Diga la salida completa: ${sidEscrita(a.sid)}.'
               : (en ? 'Falta «climb via the SID».' : 'Falta «ascienda vía la salida».'));
+}
+
+void _revisarTransicionAscenso(Autorizacion a, List<TokVoz> t, bool en, void Function(Parte, bool, String) marcar) {
+  // «transición PALAS»: el punto justo después de la palabra.
+  final punto = a.transicion!.toLowerCase();
+  final pos = buscarPalabra(t, const ['transicion', 'transition'], tope: 2);
+  var dicho = false;
+  if (pos >= 0) {
+    var junto = '';
+    for (var k = pos + 1; k <= pos + 3 && k < t.length; k++) {
+      junto += t[k].w;
+      if (distanciaPalabras(junto, punto, 2) <= 2) dicho = true;
+    }
+    final letras = buscarLetras(t, punto, desde: pos + 1); // deletreado
+    dicho = dicho || letras == pos + 1;
+  }
+  marcar(Parte.transicion, dicho,
+      pos < 0 ? (en ? 'Falta «transition ${a.transicion}».' : 'Falta «transición ${a.transicion}».') : 'La transición es ${a.transicion}.');
+
+  // «ascienda vía la salida» / «climb via the SID» (el reconocedor escribe
+  // «client» por «climb» y «hacienda» por «ascienda»).
+  final sube = buscarPalabra(t, en ? const ['climb', 'clime', 'climbing', 'client'] : const ['ascienda', 'asciende', 'ascender'], tope: en ? 1 : 2);
+  final via = sube >= 0 && t.skip(sube + 1).take(3).any((x) => const {'via', 'salida', 'sid', 'by', 'bia'}.contains(x.w));
+  marcar(Parte.ascenso, via, en ? 'Falta «climb via the SID».' : 'Falta «ascienda vía la salida».');
 }
 
 void _revisarNivelCodigoFrecuencia(Autorizacion a, List<TokVoz> t, bool en, void Function(Parte, bool, String) marcar) {
