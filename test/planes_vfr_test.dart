@@ -14,7 +14,7 @@ import 'package:mdsd_simulator/services/voz_torre.dart';
 
 LugarVfr lugar(String n) => n == 'Las Américas' ? lasAmericas : destinosVfr.firstWhere((l) => l.nombre == n);
 
-PlanVfr plan({String desde = 'Las Américas', String hacia = 'La Romana', int forma = 0, int altitud = 1500}) => PlanVfr(
+PlanVfr plan({String desde = 'Las Américas', String hacia = 'La Romana', int forma = 0, int altitud = 1500, int pasajeros = 4}) => PlanVfr(
       id: 'HI1097',
       nombre: 'Hotel India 1097',
       habladoId: 'Hotel India uno cero nueve siete',
@@ -22,7 +22,7 @@ PlanVfr plan({String desde = 'Las Américas', String hacia = 'La Romana', int fo
       desde: lugar(desde),
       hacia: lugar(hacia),
       altitud: altitud,
-      pasajeros: 4,
+      pasajeros: pasajeros,
       horas: 2,
       capitan: 'José Jiménez',
       forma: forma,
@@ -49,6 +49,24 @@ void main() {
         expect(t, stringContainsInOrder(['Hotel India 1097', 'Bravo 407', 'de Las Américas a Santiago', '1500 pies', 'José Jiménez', 'más 4', '2 horas']));
         expect(h, contains('uno cero nueve siete'));
       }
+    });
+
+    test('si solo nombra al capitán, va solo: P/1', () {
+      for (var f = 0; f < 3; f++) {
+        final p = plan(pasajeros: 0, forma: f);
+        expect(p.llamada.$1, isNot(contains('más')));
+        expect(p.llamada.$1, contains('capitán José Jiménez, '));
+        expect(plan(pasajeros: 3, forma: f).llamada.$2, contains('capitán José Jiménez, más tres personas, '));
+        expect(plan(pasajeros: 1, forma: f).llamada.$2, contains('más una persona, '));
+      }
+      final p = plan(pasajeros: 0);
+      expect(p.otra, 'CAP JOSE JIMENEZ P/1 F/2');
+      expect(faltan(p, {}), isEmpty);
+      expect(faltan(p, {CasillaVfr.otra: 'CAP JOSE JIMENEZ P/2 F/2'}), [ParteVfr.personas]);
+      expect(respuestaRepita(p, {DatoVfr.personas}).$1, 'Solo el capitán.');
+      expect(revisarPlanVfr(plan(), {CasillaVfr.otra: 'CAP JOSE JIMENEZ P/1 F/2'}).motivos[ParteVfr.personas], contains('más 4 personas'));
+      final rondas = [for (var s = 0; s < 50; s++) ...nuevaRondaPlanesVfr(azar: Random(s))];
+      expect(rondas.where((p) => p.pasajeros == 0).length, inInclusiveRange(40, 110));
     });
 
     test('OTHER INFORMATION sin formato fijo', () {
@@ -79,7 +97,7 @@ void main() {
       ('Hotel India 1097, repita altitud', '1500 pies.'),
       ('repita el tipo de aeronave', 'Bravo 407.'),
       ('repítame el distintivo de llamada', 'Hotel India 1097.'),
-      ('repita personas a bordo de la aeronave', 'El capitán más 4.'),
+      ('repita personas a bordo de la aeronave', 'El capitán más 4 personas.'),
       ('repita combustible', '2 horas de combustible.'),
       ('repita el nombre del capitán', 'Capitán José Jiménez.'),
       ('repita destino y altitud', 'Destino Santiago, 1500 pies.'),
