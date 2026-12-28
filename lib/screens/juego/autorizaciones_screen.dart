@@ -6,6 +6,7 @@
 // el reconocedor. Un cuadro movible muestra un ejemplo en español o inglés.
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -51,6 +52,8 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
   bool ejemploConAproximacion = false;
   Offset? cuadro; // null = arriba a la derecha (o arriba en el celular)
   bool cuadroMinimo = false;
+
+  Dependencia dependencia = Dependencia.aleatoria;
 
   final TextEditingController _escrito = TextEditingController();
   final FocusNode _focoEscrito = FocusNode();
@@ -115,7 +118,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
           if (x.contains('=')) x.split('=').first: x.split('=').last,
       };
     } catch (_) {}
-    final r = nuevaRonda(evitar: evitar, salidasAntes: salidas);
+    final r = nuevaRonda(evitar: evitar, salidasAntes: salidas, dependencia: dependencia);
     try {
       // Se recuerdan las dos últimas rondas para no repetir tránsitos.
       await p?.setStringList('autorizacionesUltimas', [...r.map((a) => a.id), ...evitar.take(6)]);
@@ -137,6 +140,21 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
     });
     _llamar();
   }
+
+  /// Cambia con quién se practica. A media ronda, los tránsitos que faltan
+  /// por autorizar pasan a la dependencia elegida.
+  void _elegirDependencia(Dependencia d) => setState(() {
+        dependencia = d;
+        final azar = Random();
+        for (var i = max(0, revision == null ? actual : actual + 1); i < ronda.length; i++) {
+          ronda[i] = ronda[i].conDependencia(
+              aproximacion: switch (d) {
+            Dependencia.aleatoria => azar.nextBool(),
+            Dependencia.aproximacion => true,
+            Dependencia.control => false,
+          });
+        }
+      });
 
   void _llamar() {
     final a = transito;
@@ -408,6 +426,26 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
     ]);
   }
 
+  Widget _selectorDependencia() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Practicar con', style: TextStyle(color: Colors.white54, fontSize: 12)),
+        const SizedBox(height: 6),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<Dependencia>(
+            key: const Key('dependenciaPractica'),
+            segments: const [
+              ButtonSegment(value: Dependencia.aleatoria, label: Text('Aleatoria')),
+              ButtonSegment(value: Dependencia.aproximacion, label: Text('Aproximación')),
+              ButtonSegment(value: Dependencia.control, label: Text('Control (ACC)')),
+            ],
+            selected: {dependencia},
+            onSelectionChanged: hablando || revisando || voz.transcribiendo ? null : (s) => _elegirDependencia(s.first),
+            showSelectedIcon: false,
+          ),
+        ),
+      ]);
+
   Widget _inicio() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 4),
@@ -417,15 +455,19 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
         const Text(
           'Seis tránsitos que salen por la pista 36 le piden su autorización: tres hablan español y tres hablan inglés, '
           'y cada vez son otros. Dígale a cada uno su autorización en SU idioma, con el formato del ejemplo: '
-          'indicativo, autorizado a (destino en letras OACI), vía la salida y su transición, ruta plan de vuelo, '
+          'indicativo, autorizado a (destino en letras OACI o por su nombre: Miami, Tocumen), vía la salida y su transición, ruta plan de vuelo, '
           'ascienda vía la salida a su nivel, código y frecuencia de salida.\n\n'
           'Los datos están en la tirilla. Arriba de ella verá con quién sale: con Control Santo Domingo (124.3) '
-          'autorice al nivel de la tirilla; con Aproximación (119.3), a uno cinco mil pies.',
+          'autorice al nivel de la tirilla; con Aproximación (119.3), a uno cinco mil pies.\n\n'
+          'Dos casos especiales: si la tirilla pide menos de 15000 pies, dé ese nivel; y si sale por LERED con Control, '
+          'nunca más de nivel de vuelo 260.',
           style: TextStyle(color: Colors.white70, height: 1.4),
         ),
         const SizedBox(height: 8),
         const Text('Mantenga la barra espaciadora (o el botón del micrófono) mientras habla y suéltela al terminar.',
             style: TextStyle(color: Colors.white54, fontSize: 13, height: 1.3)),
+        const SizedBox(height: 16),
+        _selectorDependencia(),
         const SizedBox(height: 16),
         _selectorMotor(),
         const SizedBox(height: 18),
@@ -467,9 +509,11 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
           ),
       ]),
       const SizedBox(height: 12),
+      _selectorDependencia(),
+      const SizedBox(height: 12),
       _caja(hijos: [
         Wrap(spacing: 8, runSpacing: 8, children: [
-          _etiqueta('Sale con ${a.dependencia} · ${a.frecuencia}', a.enPies ? const Color(0xFFFFB300) : _acento, clave: const Key('dependencia')),
+          _etiqueta('Trabajando con ${a.dependencia} · ${a.frecuencia}', a.frecuencia == '119.3' ? const Color(0xFFFFB300) : _acento, clave: const Key('dependencia')),
           _etiqueta(a.ingles ? 'Speaks English' : 'Habla español', a.ingles ? const Color(0xFF7E57C2) : const Color(0xFF26A69A)),
         ]),
         const SizedBox(height: 14),
@@ -571,6 +615,10 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
             ),
           ]),
         ),
+      if (a.casoEspecial != null) ...[
+        const SizedBox(height: 10),
+        Text('Caso especial. ${a.casoEspecial}', key: const Key('casoEspecial'), style: const TextStyle(color: Color(0xFFFFD54F), height: 1.3)),
+      ],
       if (!r.completa) ...[
         const SizedBox(height: 12),
         const Text('Correcta:', style: TextStyle(color: Colors.white54, fontSize: 12)),

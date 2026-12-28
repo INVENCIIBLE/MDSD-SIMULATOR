@@ -21,7 +21,7 @@ void main() {
       expect(r.map((a) => a.id).toSet().length, 6);
       expect(r.map((a) => a.aerolinea).toSet().length, 6);
       expect(r.map((a) => a.sid).toSet().length, 6, reason: 'una SID distinta por tirilla');
-      expect(r.where((a) => a.enPies).length, 3);
+      expect(r.where((a) => a.frecuencia == '119.3').length, 3);
       for (final a in r) {
         expect(destinosSid[a.sid]!.contains(a.transicion) || a.transicion == 'PALAS', isTrue, reason: '${a.sid} ${a.transicion}');
         expect(a.tirilla!.ruta, startsWith('${a.sid} '));
@@ -87,6 +87,91 @@ void main() {
     }
   });
 
+  test('el destino vale también por su nombre, y uno no pasa por otro', () {
+    expect(nombresDestino.keys.toSet(), ciudadDestino.keys.toSet());
+    for (final en in [false, true]) {
+      final base = ejemplo(aproximacion: false, ingles: en);
+      Autorizacion hacia(String d) => Autorizacion(
+          aerolinea: base.aerolinea, numero: base.numero, tipo: base.tipo, destino: d, sid: base.sid, nivel: base.nivel,
+          codigo: base.codigo, frecuencia: base.frecuencia, idiomaIngles: en, tirilla: base.tirilla);
+      for (final e in nombresDestino.entries) {
+        for (final n in [ciudadDestino[e.key]!, ...e.value]) {
+          final dicho = base.frase().replaceAll('Mike Papa Tango Oscar', n);
+          for (final d in nombresDestino.keys) {
+            final r = revisarAutorizacion(hacia(d), dicho);
+            expect(r.faltan, d == e.key ? isEmpty : [Parte.limite], reason: '$n para $d: $dicho ${r.motivos}');
+          }
+        }
+      }
+      expect(revisarAutorizacion(base, base.frase().replaceAll('Mike Papa Tango Oscar', 'Tocumen, Panamá,')).faltan, isEmpty);
+      // La «Lima» de la SID no es el destino Lima.
+      expect(revisarAutorizacion(hacia('SPJC'), base.frase()).faltan, [Parte.limite]);
+    }
+    // Turno libre, sin transición.
+    const libre = Autorizacion(aerolinea: 'JBU', numero: '119', tipo: 'A320', destino: 'KEWR', sid: 'NUBIX5L', nivel: '350', codigo: '4031', frecuencia: '124.3');
+    expect(revisarAtcTurno(libre, libre.frase().replaceAll(letrasOaci('KEWR'), 'Newark')).mal, isEmpty);
+  });
+
+  test('menos de 15000 pies: se da el nivel de la tirilla, y LERED con Control no pasa del 260', () {
+    String n(String pide, String fijo, bool ap) => nivelAutorizadoPara(solicitado: pide, fijo: fijo, aproximacion: ap);
+    expect([n('130', 'POKAK', true), n('130', 'POKAK', false), n('150', 'POKAK', true), n('210', 'POKAK', true)], ['130', '130', '150', '150']);
+    expect([n('340', 'LERED', false), n('260', 'LERED', false), n('240', 'LERED', false), n('340', 'LERED', true), n('340', 'MALVN', false)], ['260', '260', '240', '150', '340']);
+
+    var bajos = 0, lered = 0;
+    for (var s = 0; s < 300; s++) {
+      for (final a in nuevaRonda(azar: Random(s))) {
+        if (a.casoEspecial == null) continue;
+        a.nivelBajo ? bajos++ : lered++;
+        expect(revisarAutorizacion(a, a.frase()).faltan, isEmpty, reason: a.frase());
+        if (a.nivelBajo) {
+          expect(revisarAutorizacion(a, a.copiaCon(nivel: '150').frase()).motivos, {Parte.nivel: a.casoEspecial});
+          final miles = cifrasDichas(a.nivel.substring(0, 2), a.ingles);
+          final pies = a.frase().replaceAll(RegExp(r'(nivel de vuelo|flight level) \w+ \w+ \w+'), a.ingles ? '$miles thousand feet' : '$miles mil pies');
+          expect(revisarAutorizacion(a, pies).faltan, isEmpty, reason: pies);
+        } else {
+          expect(a.nivel, '260');
+          expect(revisarAutorizacion(a, a.copiaCon(nivel: a.tirilla!.nivel).frase()).motivos, {Parte.nivel: a.casoEspecial});
+        }
+      }
+    }
+    expect(bajos, greaterThan(20));
+    expect(lered, greaterThan(60));
+  });
+
+  test('se puede practicar solo una dependencia', () {
+    for (var s = 0; s < 30; s++) {
+      expect(nuevaRonda(azar: Random(s), dependencia: Dependencia.aproximacion).every((a) => a.frecuencia == '119.3'), isTrue);
+      expect(nuevaRonda(azar: Random(s), dependencia: Dependencia.control).every((a) => a.frecuencia == '124.3' && !a.enPies), isTrue);
+    }
+  });
+
+  testWidgets('la dependencia se elige antes y a media ronda', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1280, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: AutorizacionesScreen(voz: VozTorre(activa: false), ops: Operaciones(servidor: ''))));
+    await tester.pumpAndSettle();
+    final state = tester.state(find.byType(AutorizacionesScreen)) as dynamic;
+    expect(state.dependencia, Dependencia.aleatoria);
+    await tester.tap(find.text('Control (ACC)'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('empezarAutorizaciones')));
+    await tester.tap(find.byKey(const Key('empezarAutorizaciones')));
+    await tester.pumpAndSettle();
+    List<Autorizacion> ronda() => (state.ronda as List).cast<Autorizacion>();
+    expect(ronda().every((a) => a.frecuencia == '124.3'), isTrue);
+    expect(find.textContaining('Trabajando con Control Santo Domingo (ACC)'), findsOneWidget);
+    // Con la primera ya dicha, el cambio solo toca las que faltan.
+    await tester.enterText(find.byKey(const Key('escribirAutorizacion')), ronda().first.frase());
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('dependenciaPractica')));
+    await tester.tap(find.descendant(of: find.byKey(const Key('dependenciaPractica')), matching: find.text('Aproximación')));
+    await tester.pumpAndSettle();
+    expect(ronda().map((a) => a.frecuencia).toList(), ['124.3', '119.3', '119.3', '119.3', '119.3', '119.3']);
+  });
+
   test('transición, ascenso y ruta se revisan aparte', () {
     final f = ejemploControl.frase();
     expect(revisarAutorizacion(ejemploControl, f.replaceAll(' transición PALAS', '')).faltan, [Parte.transicion]);
@@ -145,7 +230,7 @@ void main() {
   test('con la 119.3 siempre 15000 pies, dicho uno cinco mil pies / one five thousand feet', () {
     for (var s = 0; s < 40; s++) {
       for (final a in nuevaRonda(azar: Random(s))) {
-        expect(a.enPies, a.frecuencia == '119.3', reason: a.id);
+        expect(a.enPies, a.frecuencia == '119.3' && !a.nivelBajo, reason: a.id);
         if (a.enPies) {
           expect(a.frase(), contains(a.ingles ? 'to one five thousand feet' : 'a uno cinco mil pies'));
           expect(a.frase(), isNot(contains(a.ingles ? 'flight level' : 'nivel de vuelo')));

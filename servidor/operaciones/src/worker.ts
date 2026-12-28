@@ -113,7 +113,7 @@ const REVISOR = `Revisas, en un simulador para controladores de torre del Aeropu
 
 Recibes lo <esperado> y decides, parte por parte, si el estudiante la dijo bien. Las partes:
 - indicativo: la aerolínea y el número de vuelo.
-- limite: «autorizado a» / «cleared to» y el destino en letras OACI (deletreadas o como palabra).
+- limite: «autorizado a» / «cleared to» y el destino, en letras OACI (deletreadas o como palabra) o por el nombre de su ciudad, país o aeropuerto (MPTO: «Tocumen» o «Panamá»; KEWR: «Newark»; KMIA: «Miami»).
 - sid: «vía» / «via» y el nombre completo de la salida (punto, número y letra, como SERTI 5 Lima).
 - transicion: «transición» / «transition» y el punto (como PALAS).
 - ruta: «ruta plan de vuelo» / «flight plan route».
