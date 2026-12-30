@@ -35,6 +35,7 @@ import 'cambio_pista_screen.dart';
 import 'reautorizaciones_screen.dart';
 import 'ejercicios_salidas_screen.dart';
 import 'errores_fpl_screen.dart';
+import 'frecuencias_screen.dart';
 import 'personal_pista_screen.dart';
 import 'planes_vfr_screen.dart';
 import 'examen_ingles_screen.dart';
@@ -1287,6 +1288,14 @@ class _TorreScreenState extends State<TorreScreen> {
           texto: 'Juliet Tango, Vigilancia, tractores y Mantenimiento piden entrar. Marque la pista ocupada, lleve sus apuntes y sáquelos antes de que use la pista un avión.',
           clave: const Key('ejercicio_personal_pista'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PersonalPistaScreen(voz: voz, ops: ops))),
+        ),
+        (
+          imagen: 'assets/situaciones/frecuencias.png',
+          icono: Icons.settings_input_antenna,
+          titulo: 'Frecuencias',
+          texto: 'Torre, aproximación, superficie y autorizaciones de los aeropuertos del país, y el ACC norte y sur. Estudie la tabla y contéstelas de memoria: eligiendo o escribiéndolas.',
+          clave: const Key('ejercicio_frecuencias'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FrecuenciasScreen())),
         ),
       ];
 
