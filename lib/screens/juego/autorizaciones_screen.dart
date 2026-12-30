@@ -54,6 +54,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
   bool cuadroMinimo = false;
 
   Dependencia dependencia = Dependencia.aleatoria;
+  bool noEstandar = false; // salidas sin SID, directo al punto
 
   final TextEditingController _escrito = TextEditingController();
   final FocusNode _focoEscrito = FocusNode();
@@ -108,7 +109,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
 
   Future<void> _empezar() async {
     var evitar = <String>{};
-    var salidas = <String, String>{}; // última SID de cada indicativo
+    var salidas = <String, String>{}; // última salida de cada indicativo
     SharedPreferences? p;
     try {
       p = await SharedPreferences.getInstance();
@@ -118,14 +119,14 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
           if (x.contains('=')) x.split('=').first: x.split('=').last,
       };
     } catch (_) {}
-    final r = nuevaRonda(evitar: evitar, salidasAntes: salidas, dependencia: dependencia);
+    final r = nuevaRonda(evitar: evitar, salidasAntes: salidas, dependencia: dependencia, noEstandar: noEstandar);
     try {
       // Se recuerdan las dos últimas rondas para no repetir tránsitos.
       await p?.setStringList('autorizacionesUltimas', [...r.map((a) => a.id), ...evitar.take(6)]);
       // Y la salida de cada uno, para darle otra si vuelve.
       for (final a in r) {
         salidas.remove(a.id);
-        salidas[a.id] = a.sid;
+        salidas[a.id] = a.salida;
       }
       final lista = [for (final e in salidas.entries) '${e.key}=${e.value}'];
       await p?.setStringList('autorizacionesSalidas', lista.sublist(lista.length > 60 ? lista.length - 60 : 0));
@@ -316,7 +317,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
       );
 
   Widget _cuadroEjemplo(Size area, Offset pos) {
-    final e = ejemplo(aproximacion: ejemploConAproximacion, ingles: ejemploEnIngles);
+    final e = ejemplo(aproximacion: ejemploConAproximacion, ingles: ejemploEnIngles, noEstandar: transito?.noEstandar ?? noEstandar);
     return Material(
       key: const Key('cuadroEjemplo'),
       color: const Color(0xFF1C3138),
@@ -376,7 +377,7 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              '${e.id} · ${e.destino} · ${e.sid} · ${e.transicion} · ${e.tirilla!.nivel} · ${e.codigo}',
+              '${e.id} · ${e.destino} · ${e.noEstandar ? 'directo ${e.salida}' : '${e.sid} · ${e.transicion}'} · ${e.tirilla!.nivel} · ${e.codigo}',
               style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
             const SizedBox(height: 6),
@@ -426,6 +427,25 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
     ]);
   }
 
+  Widget _selectorSalida() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Tipo de salida', style: TextStyle(color: Colors.white54, fontSize: 12)),
+        const SizedBox(height: 6),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<bool>(
+            key: const Key('tipoSalida'),
+            segments: const [
+              ButtonSegment(value: false, label: Text('Estandarizadas (SID)')),
+              ButtonSegment(value: true, label: Text('No estandarizadas')),
+            ],
+            selected: {noEstandar},
+            onSelectionChanged: (s) => setState(() => noEstandar = s.first),
+            showSelectedIcon: false,
+          ),
+        ),
+      ]);
+
   Widget _selectorDependencia() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Practicar con', style: TextStyle(color: Colors.white54, fontSize: 12)),
         const SizedBox(height: 6),
@@ -452,16 +472,19 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
       _caja(hijos: [
         const Text('Autorizaciones ATC', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
-        const Text(
+        _selectorSalida(),
+        const SizedBox(height: 14),
+        Text(
           'Seis tránsitos que salen por la pista 36 le piden su autorización: tres hablan español y tres hablan inglés, '
           'y cada vez son otros. Dígale a cada uno su autorización en SU idioma, con el formato del ejemplo: '
-          'indicativo, autorizado a (destino en letras OACI o por su nombre: Miami, Tocumen), vía la salida y su transición, ruta plan de vuelo, '
-          'ascienda vía la salida a su nivel, código y frecuencia de salida.\n\n'
+          'indicativo, autorizado a (destino en letras OACI o por su nombre: Miami, Tocumen), '
+          '${noEstandar ? 'vía directo al punto de salida, ruta plan de vuelo, ascienda a su nivel, después de la salida '
+              'mantenga rumbo de pista, ascienda 3000 pies hasta 10 millas DME, código y frecuencia de salida.' : 'vía la salida y su transición, ruta plan de vuelo, ascienda vía la salida a su nivel, código y frecuencia de salida.'}\n\n'
           'Los datos están en la tirilla. Arriba de ella verá con quién sale: con Control Santo Domingo (124.3) '
           'autorice al nivel de la tirilla; con Aproximación (119.3), a uno cinco mil pies.\n\n'
           'Dos casos especiales: si la tirilla pide menos de 15000 pies, dé ese nivel; y si sale por LERED con Control, '
           'nunca más de nivel de vuelo 260.',
-          style: TextStyle(color: Colors.white70, height: 1.4),
+          style: const TextStyle(color: Colors.white70, height: 1.4),
         ),
         const SizedBox(height: 8),
         const Text('Mantenga la barra espaciadora (o el botón del micrófono) mientras habla y suéltela al terminar.',
@@ -662,10 +685,12 @@ class _AutorizacionesScreenState extends State<AutorizacionesScreen> {
               Icon(primeras[i]?.completa == true ? Icons.check_circle : Icons.cancel, color: primeras[i]?.completa == true ? _bien : _mal, size: 20),
               const SizedBox(width: 8),
               SizedBox(width: 110, child: Text(ronda[i].id, style: const TextStyle(color: Colors.white, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
-              Expanded(child: Text('${ronda[i].sid} · ${ronda[i].ingles ? 'inglés' : 'español'}', style: const TextStyle(color: Colors.white54))),
+              Expanded(child: Text('${ronda[i].noEstandar ? 'directo ${ronda[i].salida}' : ronda[i].sid} · ${ronda[i].ingles ? 'inglés' : 'español'}', style: const TextStyle(color: Colors.white54))),
               Text(primeras[i] == null ? 'sin decir' : '${primeras[i]!.buenas}/${primeras[i]!.total}', style: const TextStyle(color: Colors.white70)),
             ]),
           ),
+        const SizedBox(height: 16),
+        _selectorSalida(),
         const SizedBox(height: 16),
         Wrap(spacing: 10, children: [
           FilledButton.icon(onPressed: _empezar, icon: const Icon(Icons.replay), label: const Text('Otra ronda (tránsitos nuevos)')),

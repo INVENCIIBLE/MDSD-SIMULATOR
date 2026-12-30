@@ -1220,7 +1220,7 @@ class _TorreScreenState extends State<TorreScreen> {
           imagen: 'assets/situaciones/autorizaciones.png',
           icono: Icons.assignment_turned_in_outlined,
           titulo: 'Autorizaciones ATC',
-          texto: 'Pista 36: seis tirillas de salida, cada una por una SID distinta, tres en español y tres en inglés. Lea la tirilla y autorice, con Control o con Aproximación.',
+          texto: 'Seis tirillas de salida, con SID o no estandarizadas, tres en español y tres en inglés. Lea la tirilla y autorice, con Control o con Aproximación.',
           clave: const Key('situacion_autorizaciones'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AutorizacionesScreen(voz: voz, ops: ops))),
         ),

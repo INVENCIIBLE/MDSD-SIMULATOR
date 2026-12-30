@@ -172,6 +172,70 @@ void main() {
     expect(ronda().map((a) => a.frecuencia).toList(), ['124.3', '119.3', '119.3', '119.3', '119.3', '119.3']);
   });
 
+  test('no estandarizadas: las frases de wellington para el DWI3260', () {
+    String f(bool ap, bool en) => ejemplo(aproximacion: ap, ingles: en, noEstandar: true).frase();
+    expect(f(true, false), 'Dominican 3260, autorizado a Sierra Alfa Echo Zulu vía directo POKAK, ruta plan de vuelo, ascienda a uno cinco mil pies. '
+        'Después de la salida, mantenga rumbo de pista, ascienda 3000 pies hasta 10 millas DME, código cuatro cero seis uno, frecuencia de salida uno uno nueve decimal tres.');
+    expect(f(false, true), 'Dominican three two six zero, cleared to Sierra Alfa Echo Zulu via direct POKAK, flight plan route, climb to flight level three six zero. '
+        'After departure, maintain runway heading, climb 3000 feet until 10 DME, squawk four zero six one, departure frequency one two four decimal three.');
+    // Como los escribió el reconocedor al dictarlos.
+    for (final (ap, en, dicho) in [
+      (true, false, 'Dominican 3260, autorizado a Sierra Alfa Eco Zulu, vía direct POCAC, ruta plan de vuelo, ascienda a 15000 pies después de la salida Mantenga rumbo de pista, ascienda 3000 pies hasta 10 millas fuera Código 4061, frecuencia de salida 119 decimal 3'),
+      (false, false, 'Dominican 3260, autorizado a Buenos Aires, vía directo a pocac, ruta plan de vuelo, ascienda a nivel de vuelo 360 después de la salida Mantenga rumbo de pista, ascienda tres mil pies hasta diez DME Código 4061, frecuencia de salida 124 decimal 3'),
+      (false, true, 'Dominican 3260, clear to Sierra Alpha Echo Zulu, via direct POCAT, flight plan route, climb to flight level 360 As per departure, maintain runway heading, climb 3,000 feet until 10 DM, squawk 4061, departing frequency 124.3'),
+      (true, true, 'Dominican 3260, clear to Sierra Alpha Echo Zulu, via direct to POCAT, flight plan route, climb to 15,000 feet after departure, maintain runway heading, climb three thousand feet until one zero D M E, squawk 4061, departing frequency 119.3'),
+    ]) {
+      final r = revisarAutorizacion(ejemplo(aproximacion: ap, ingles: en, noEstandar: true), dicho);
+      expect(r.faltan, isEmpty, reason: '$dicho ${r.motivos}');
+    }
+  });
+
+  test('no estandarizadas: seis puntos distintos, sin SID, y cada parte se revisa aparte', () {
+    for (var s = 0; s < 400; s++) {
+      final ronda = nuevaRonda(azar: Random(s), noEstandar: true);
+      expect(ronda.map((a) => a.salida).toSet().length, 6);
+      for (final a in ronda) {
+        expect(a.noEstandar, isTrue);
+        expect(a.tirilla!.ruta, isNot(matches(r'\d[LJ]\b')));
+        final f = a.frase();
+        expect(revisarAutorizacion(a, f).faltan, isEmpty, reason: '$f ${revisarAutorizacion(a, f).motivos}');
+        void sin(Pattern quitar, String poner, Parte p) {
+          final dicho = f.replaceAll(quitar, poner);
+          expect(dicho, isNot(f));
+          expect(revisarAutorizacion(a, dicho).faltan, [p], reason: dicho);
+        }
+        sin(RegExp('directo?'), '', Parte.directo);
+        sin(a.salida, a.salida == 'BEROX' ? 'POKAK' : 'BEROX', Parte.directo);
+        sin(a.ingles ? 'After departure, ' : 'Después de la salida, ', '', Parte.rumbo);
+        sin(a.ingles ? 'maintain runway heading' : 'mantenga rumbo de pista', '', Parte.rumbo);
+        sin(RegExp(' 3000 (?=pies|feet)'), ' 4000 ', Parte.restriccion);
+        sin(a.ingles ? 'until 10 DME' : 'hasta 10 millas DME', '', Parte.restriccion);
+        sin(' 10 ', ' 15 ', Parte.restriccion);
+      }
+    }
+  });
+
+  testWidgets('apartado de no estandarizadas: ejemplo, ronda y resultado (375 px)', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: AutorizacionesScreen(voz: VozTorre(activa: false), ops: Operaciones(servidor: ''))));
+    await tester.pumpAndSettle();
+    tester.widget<SegmentedButton<bool>>(find.byKey(const Key('tipoSalida'))).onSelectionChanged!({true});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('VÍA DIRECTO POKAK'), findsOneWidget);
+    tester.widget<FilledButton>(find.byKey(const Key('empezarAutorizaciones'))).onPressed!();
+    await tester.pumpAndSettle();
+    final a = (tester.state(find.byType(AutorizacionesScreen)) as dynamic).transito as Autorizacion;
+    expect(a.noEstandar, isTrue);
+    await tester.enterText(find.byKey(const Key('escribirAutorizacion')), a.frase());
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('resultadoAutorizacion'))).data, 'Autorización completa');
+    expect(tester.takeException(), isNull);
+  });
+
   test('transición, ascenso y ruta se revisan aparte', () {
     final f = ejemploControl.frase();
     expect(revisarAutorizacion(ejemploControl, f.replaceAll(' transición PALAS', '')).faltan, [Parte.transicion]);

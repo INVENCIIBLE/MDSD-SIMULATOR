@@ -17,7 +17,20 @@
 // Con Control Santo Domingo (124.3) se autoriza al nivel de la tirilla; con
 // Aproximación (119.3), a 15 000 pies. Dos casos especiales (2026-12-28): si
 // la tirilla pide menos de 15 000 pies se da ese nivel, y por LERED Control
-// no autoriza por encima del 260. El turno libre no lleva tirilla aquí y
+// no autoriza por encima del 260.
+//
+// Apartado de salidas no estandarizadas (2026-12-29): la tirilla no trae SID
+// (CDO UT20 POKAK DCT…) y se autoriza directo al punto de salida:
+//
+//   DOMINICAN 3260 AUTORIZADO A SIERRA ALFA ECO ZULU VÍA DIRECTO POKAK, RUTA
+//   PLAN DE VUELO, ASCIENDA A NIVEL DE VUELO 360. DESPUÉS DE LA SALIDA MANTENGA
+//   RUMBO DE PISTA, ASCIENDA 3000 PIES HASTA 10 MILLAS DME. CÓDIGO 4061,
+//   FRECUENCIA DE SALIDA 124 DECIMAL 3
+//
+//   DOMINICAN 3260 CLEARED TO SIERRA ALFA ECHO ZULU VIA DIRECT POKAK, FLIGHT
+//   PLAN ROUTE, CLIMB TO FLIGHT LEVEL 360. AFTER DEPARTURE MAINTAIN RUNWAY
+//   HEADING, CLIMB 3000 FEET UNTIL 10 DME. SQUAWK 4061, DEPARTURE FREQUENCY
+//   124 DECIMAL 3 El turno libre no lleva tirilla aquí y
 // conserva el formato anterior (sin transición, «as filed»).
 //
 // La revisión es local (palabra por palabra, tolerante a los errores comunes
@@ -36,7 +49,7 @@ const Map<String, String> ciudadDestino = {
   'MGGT': 'Guatemala', 'MROC': 'San José', 'MKJP': 'Kingston', 'TNCC': 'Curazao', 'TNCA': 'Aruba', 'TNCM': 'San Martín',
   'TJSJ': 'San Juan', 'KJFK': 'New York', 'KEWR': 'Newark', 'KBOS': 'Boston', 'KPHL': 'Philadelphia', 'KMIA': 'Miami',
   'KFLL': 'Fort Lauderdale', 'KMCO': 'Orlando', 'KATL': 'Atlanta', 'KCLT': 'Charlotte', 'KIAD': 'Washington',
-  'KSDF': 'Louisville', 'KMEM': 'Memphis', 'LEMD': 'Madrid', 'MMSM': 'Santa Lucía',
+  'KSDF': 'Louisville', 'KMEM': 'Memphis', 'LEMD': 'Madrid', 'MMSM': 'Santa Lucía', 'SAEZ': 'Buenos Aires',
 };
 
 /// Nombres con que también se puede decir cada destino, en vez de deletrearlo
@@ -70,6 +83,7 @@ const Map<String, List<String>> nombresDestino = {
   'KSDF': ['louisville', 'luisville'],
   'KMEM': ['memphis', 'menfis'],
   'LEMD': ['madrid', 'barajas'],
+  'SAEZ': ['buenos aires', 'ezeiza', 'argentina'],
 };
 
 /// Aerolíneas del ejercicio por idioma (de la lista del simulador).
@@ -177,7 +191,13 @@ class Autorizacion {
   });
 
   /// Punto de transición, si la autorización la lleva.
-  String? get transicion => tirilla?.fijo;
+  String? get transicion => conSid ? tirilla?.fijo : null;
+
+  /// Salida no estandarizada: tirilla sin SID, directo al punto de salida.
+  bool get noEstandar => tirilla != null && !conSid;
+
+  /// Por dónde sale: la SID, o el punto si va directo.
+  String get salida => noEstandar ? tirilla!.fijo : sid;
 
   /// Dependencia que recibe al tránsito después de la salida.
   String get dependencia => frecuencia == '119.3' ? 'Aproximación' : 'Control Santo Domingo (ACC)';
@@ -195,7 +215,7 @@ class Autorizacion {
     final pide = tirilla?.nivel;
     if (pide == null) return null;
     if (nivelBajo && frecuencia == '119.3') return 'La tirilla pide $pide, menos de 15000 pies: se autoriza a ese nivel, no a 15000.';
-    if (transicion == 'LERED' && frecuencia != '119.3' && nivel != pide) {
+    if (tirilla!.fijo == 'LERED' && frecuencia != '119.3' && nivel != pide) {
       return 'Por LERED, Control autoriza como máximo a nivel de vuelo 260, aunque la tirilla pida $pide.';
     }
     return null;
@@ -245,6 +265,15 @@ class Autorizacion {
   String frase({bool? enIngles}) {
     final en = enIngles ?? ingles;
     final sidTxt = sidEscrita(sid);
+    if (noEstandar) {
+      return en
+          ? '$nombreAerolinea ${cifrasDichas(numero, true)}, cleared to ${letrasOaci(destino)} via direct ${tirilla!.fijo}, flight plan route, '
+              'climb to ${_nivelDicho(true)}. After departure, maintain runway heading, climb 3000 feet until 10 DME, '
+              'squawk ${cifrasDichas(codigo, true)}, departure frequency ${cifrasDichas(frecuencia, true)}.'
+          : '$nombreAerolinea $numero, autorizado a ${letrasOaci(destino)} vía directo ${tirilla!.fijo}, ruta plan de vuelo, '
+              'ascienda a ${_nivelDicho(false)}. Después de la salida, mantenga rumbo de pista, ascienda 3000 pies hasta 10 millas DME, '
+              'código ${cifrasDichas(codigo, false)}, frecuencia de salida ${cifrasDichas(frecuencia, false)}.';
+    }
     if (transicion != null) {
       return en
           ? '$nombreAerolinea ${cifrasDichas(numero, true)}, cleared to ${letrasOaci(destino)} via $sidTxt, transition $transicion, '
@@ -276,6 +305,18 @@ class Autorizacion {
 
   /// Colación del piloto cuando la autorización salió completa (texto, hablado).
   (String, String) colacion() {
+    if (noEstandar) {
+      String armar(String dest, String punto, String nivel, String pies, String millas, String cod, String frec, String ind) => ingles
+          ? 'Cleared to $dest via direct $punto, flight plan route, climb to $nivel. After departure, runway heading, climb $pies until $millas, squawk $cod, departure frequency $frec, $ind.'
+          : 'Autorizado a $dest vía directo $punto, ruta plan de vuelo, ascendemos a $nivel. Después de la salida, rumbo de pista, ascendemos $pies hasta $millas, código $cod, frecuencia de salida $frec, $ind.';
+      final nivelTxt = enPies ? (ingles ? '15000 feet' : '15000 pies') : (ingles ? 'flight level $nivel' : 'nivel de vuelo $nivel');
+      return (
+        armar(destino, tirilla!.fijo, nivelTxt, ingles ? '3000 feet' : '3000 pies', ingles ? '10 DME' : '10 millas DME', codigo, frecuencia, indicativo),
+        armar(letrasOaci(destino), _puntoHablado(tirilla!.fijo), _nivelDicho(ingles), ingles ? 'three thousand feet' : 'tres mil pies',
+            ingles ? 'ten D M E' : 'diez millas D M E', cifrasDichas(codigo, ingles), cifrasDichas(frecuencia, ingles),
+            '$nombreAerolinea ${cifrasDichas(numero, ingles)}'),
+      );
+    }
     if (transicion != null) {
       String armar(String dest, String salida, String punto, String nivel, String cod, String frec, String ind) => ingles
           ? 'Cleared to $dest via $salida, transition $punto, flight plan route, climb via the SID to $nivel, squawk $cod, departure frequency $frec, $ind.'
@@ -305,9 +346,12 @@ class Autorizacion {
   Map<String, String> esperadoJson() => {
         'indicativo': indicativo,
         'destino': '$destino (${letrasOaci(destino)}) o $ciudad',
-        'ruta': ingles ? (transicion == null ? 'as filed' : 'flight plan route') : 'ruta plan de vuelo',
+        'ruta': ingles ? (tirilla == null ? 'as filed' : 'flight plan route') : 'ruta plan de vuelo',
         if (conSid) 'sid': sidEscrita(sid),
         if (transicion != null) 'transicion': '${ingles ? 'transition' : 'transición'} $transicion (${_puntoHablado(transicion!)})',
+        if (noEstandar) 'directo': '${ingles ? 'via direct' : 'vía directo'} ${tirilla!.fijo} (${_puntoHablado(tirilla!.fijo)})',
+        if (noEstandar) 'rumbo': ingles ? 'after departure, maintain runway heading' : 'después de la salida, mantenga rumbo de pista',
+        if (noEstandar) 'restriccion': ingles ? 'climb 3000 feet until 10 DME' : 'ascienda 3000 pies hasta 10 millas (DME)',
         if (transicion != null) 'ascenso': ingles ? 'climb via the SID' : 'ascienda vía la salida',
         'nivel': enPies ? (ingles ? '15000 feet (one five thousand feet)' : '15000 pies (uno cinco mil pies)') : 'nivel de vuelo $nivel${nivelBajo ? ' o ${int.parse(nivel)}00 ${ingles ? 'feet' : 'pies'}' : ''}',
         'codigo': codigo,
@@ -321,9 +365,15 @@ const ejemploControl = Autorizacion(
     tirilla: TirillaSalida(
         fijo: 'PALAS', ruta: 'SERTI5L SERTI DCT PALAS UM597 AGUJA MEVID1', nivel: '380', hora: '2257', velocidad: '439', matricula: 'HP1724', fecha: '261225'));
 
-/// El ejemplo con la dependencia y el idioma elegidos.
-Autorizacion ejemplo({required bool aproximacion, required bool ingles}) =>
-    ejemploControl.conDependencia(aproximacion: aproximacion).copiaCon(idiomaIngles: ingles);
+/// Ejemplo de salida no estandarizada: la tirilla real del DWI3260.
+const ejemploDirecto = Autorizacion(
+    aerolinea: 'DWI', numero: '3260', tipo: 'B38M', destino: 'SAEZ', sid: '', nivel: '360', codigo: '4061', frecuencia: '124.3',
+    tirilla: TirillaSalida(
+        fijo: 'POKAK', ruta: 'CDO UT20 POKAK DCT OLAXA DCT PAGAK/N0454F380', nivel: '360', hora: '2333', velocidad: '462', matricula: 'HI1027', fecha: '261225'));
+
+/// El ejemplo con la dependencia, el idioma y el tipo de salida elegidos.
+Autorizacion ejemplo({required bool aproximacion, required bool ingles, bool noEstandar = false}) =>
+    (noEstandar ? ejemploDirecto : ejemploControl).conDependencia(aproximacion: aproximacion).copiaCon(idiomaIngles: ingles);
 
 /// Código de transpondedor al azar: cuatro cifras octales, nunca 00xx ni de
 /// emergencia (7500, 7600, 7700).
@@ -340,9 +390,14 @@ String codigoAlAzar(Random r) {
 class RutaSalida {
   final String destino, sid, fijo, resto;
   final List<String> niveles;
-  const RutaSalida(this.destino, this.sid, this.fijo, this.resto, this.niveles);
+  /// Lo que va antes del punto en las rutas sin SID (CDO UT20).
+  final String antes;
+  const RutaSalida(this.destino, this.sid, this.fijo, this.resto, this.niveles) : antes = '';
+  const RutaSalida.directa(this.destino, this.antes, this.fijo, this.resto, this.niveles) : sid = '';
 
-  String get texto => '$sid ${sidPorNombre(sid)!.fin} DCT $fijo $resto';
+  /// Por dónde sale: la SID, o el punto si va directo.
+  String get salida => sid.isEmpty ? fijo : sid;
+  String get texto => sid.isEmpty ? '$antes $fijo $resto' : '$sid ${sidPorNombre(sid)!.fin} DCT $fijo $resto';
 }
 
 /// Rutas del ejercicio. Las de KEWR, MMSM, SKBO, SKRG y MPTO son las de las
@@ -367,11 +422,29 @@ const List<RutaSalida> rutasSalida = [
   RutaSalida('TNCM', 'TIBEK5L', 'POKAK', 'DCT', ['130', '210', '230', '250']),
 ];
 
+/// Rutas de salidas no estandarizadas (sin SID en la tirilla). Las de SAEZ,
+/// KEWR y MMSM son las de las tirillas reales; las demás, las del simulador
+/// sin la SID. Hay siete puntos: cada ronda usa seis distintos.
+const List<RutaSalida> rutasDirectas = [
+  RutaSalida.directa('SAEZ', 'CDO UT20', 'POKAK', 'DCT OLAXA DCT PAGAK/N0454F380', ['340', '360']),
+  RutaSalida.directa('TJSJ', 'CDO UT20', 'POKAK', 'DCT', ['110', '130', '210', '230']),
+  RutaSalida.directa('KEWR', 'BRURY DCT SGO DCT', 'MALVN', 'Y396 RUMFO Y374 WEDE', ['340', '360', '380']),
+  RutaSalida.directa('KMIA', 'BRURY DCT SGO DCT', 'MALVN', 'DCT BOOZY DCT MADIZ', ['320', '340', '360']),
+  RutaSalida.directa('MMSM', 'BRURY DCT', 'ETBOD', 'UL577 AVALU/N0470F360 UL577', ['320', '340']),
+  RutaSalida.directa('SKBO', 'DCT', 'BEROX', 'DCT AMBAS DCT', ['320', '340', '360']),
+  RutaSalida.directa('SKRG', 'DCT', 'BEROX', 'DCT AMBAS DCT VUP DCT', ['340', '360', '380']),
+  RutaSalida.directa('MPTO', 'DCT', 'PALAS', 'UM597 AGUJA MEVID1', ['340', '360', '380']),
+  RutaSalida.directa('KATL', 'DCT', 'LERED', 'DCT', ['240', '320', '340', '360']),
+  RutaSalida.directa('KIAD', 'DCT', 'LERED', 'DCT', ['260', '340', '360', '380']),
+  RutaSalida.directa('KJFK', 'DCT', 'CHUMA', 'DCT 2000N06728W DCT', ['340', '360', '380']),
+  RutaSalida.directa('LEMD', 'DCT', 'CHUMA', 'DCT OPAUL DCT KAVAX', ['370', '390']),
+];
+
 /// Vuelos de las tirillas reales: número, matrícula (vacía si no se veía) y
 /// letra S/N, por aerolínea.
 const Map<String, List<(String, String, String)>> vuelosReales = {
   'IBE': [('0263', 'ECMNK', 'S')],
-  'DWI': [('2362', 'HI1078', 'S'), ('4162', 'HI1118', 'S'), ('1738', 'HI1133', 'S')],
+  'DWI': [('2362', 'HI1078', 'S'), ('4162', 'HI1118', 'S'), ('1738', 'HI1133', 'S'), ('3260', 'HI1027', 'S')],
   'SHH': [('801', 'HI1074', 'N')],
   'JBU': [('5', 'N517JB', 'S')],
   'AVA': [('251', 'N755AV', 'S')],
@@ -392,19 +465,21 @@ const Map<String, List<(String, String, String)>> vuelosReales = {
 
 /// Seis tránsitos distintos, en orden mezclado: tres que hablan español y tres
 /// que hablan inglés, tres con Control y tres con Aproximación (o todos con la
-/// [dependencia] elegida), y cada uno por una SID distinta. [evitar]: indicativos de rondas anteriores que no deben
+/// [dependencia] elegida), y cada uno por una SID distinta
+/// (o, con [noEstandar], directo a un punto distinto). [evitar]: indicativos de rondas anteriores que no deben
 /// repetirse. [salidasAntes]: última SID de cada indicativo; si vuelve a
 /// salir, le toca otra.
-List<Autorizacion> nuevaRonda({Random? azar, Set<String> evitar = const {}, Map<String, String> salidasAntes = const {}, Dependencia dependencia = Dependencia.aleatoria}) {
+List<Autorizacion> nuevaRonda({Random? azar, Set<String> evitar = const {}, Map<String, String> salidasAntes = const {}, Dependencia dependencia = Dependencia.aleatoria, bool noEstandar = false}) {
   final r = azar ?? Random();
   List<String> tres(List<String> lista) => ([...lista]..shuffle(r)).take(3).toList();
   final vuelos = [
     for (final c in [...tres(aerolineasEspanol), ...tres(aerolineasIngles)]) (c, _vuelo(aerolineaPorCodigo(c)!, r, evitar)),
   ]..shuffle(r);
-  final sids = {for (final x in rutasSalida) x.sid}.toList();
+  final rutas = noEstandar ? rutasDirectas : rutasSalida;
+  final salidas = {for (final x in rutas) x.salida}.toList();
   do {
-    sids.shuffle(r);
-  } while ([for (var i = 0; i < vuelos.length; i++) salidasAntes['${vuelos[i].$1}${vuelos[i].$2.$1}'] == sids[i]].contains(true));
+    salidas.shuffle(r);
+  } while ([for (var i = 0; i < vuelos.length; i++) salidasAntes['${vuelos[i].$1}${vuelos[i].$2.$1}'] == salidas[i]].contains(true));
   final frecuencias = switch (dependencia) {
     Dependencia.aleatoria => [for (var i = 0; i < vuelos.length; i++) frecuenciasSalida[i % 2]]..shuffle(r),
     Dependencia.aproximacion => List.filled(vuelos.length, '119.3'),
@@ -415,13 +490,12 @@ List<Autorizacion> nuevaRonda({Random? azar, Set<String> evitar = const {}, Map<
     codigos.add(codigoAlAzar(r));
   }
   return [
-    for (var i = 0; i < vuelos.length; i++) _transito(vuelos[i].$1, vuelos[i].$2, sids[i], frecuencias[i], codigos.elementAt(i), r),
+    for (var i = 0; i < vuelos.length; i++) _transito(vuelos[i].$1, vuelos[i].$2, [for (final x in rutas) if (x.salida == salidas[i]) x], frecuencias[i], codigos.elementAt(i), r),
   ];
 }
 
-Autorizacion _transito(String aerolinea, (String, String, String) vuelo, String sid, String frecuencia, String codigo, Random r) {
+Autorizacion _transito(String aerolinea, (String, String, String) vuelo, List<RutaSalida> rutas, String frecuencia, String codigo, Random r) {
   final (numero, matricula, reglas) = vuelo;
-  final rutas = [for (final x in rutasSalida) if (x.sid == sid) x];
   final ruta = rutas[r.nextInt(rutas.length)];
   final nivel = ruta.niveles[r.nextInt(ruta.niveles.length)];
   final tipo = tipoPorAerolinea[aerolinea] ?? 'A320';
@@ -445,7 +519,7 @@ Autorizacion _transito(String aerolinea, (String, String, String) vuelo, String 
     numero: numero,
     tipo: tipo,
     destino: ruta.destino,
-    sid: sid,
+    sid: ruta.sid,
     nivel: nivelAutorizadoPara(solicitado: nivel, fijo: ruta.fijo, aproximacion: frecuencia == '119.3'),
     codigo: codigo,
     frecuencia: frecuencia,
@@ -467,7 +541,7 @@ Autorizacion _transito(String aerolinea, (String, String, String) vuelo, String 
 // ---------------------------------------------------------------------------
 
 /// Partes de una autorización que se revisan, en orden.
-enum Parte { idioma, indicativo, limite, sid, transicion, ruta, ascenso, nivel, codigo, frecuencia }
+enum Parte { idioma, indicativo, limite, sid, transicion, directo, ruta, ascenso, nivel, rumbo, restriccion, codigo, frecuencia }
 
 String nombreParte(Parte p) => switch (p) {
       Parte.idioma => 'Idioma de la aerolínea',
@@ -475,6 +549,9 @@ String nombreParte(Parte p) => switch (p) {
       Parte.limite => 'Autorizado a (destino)',
       Parte.sid => 'Vía la salida (SID)',
       Parte.transicion => 'Transición',
+      Parte.directo => 'Vía directo al punto / via direct',
+      Parte.rumbo => 'Después de la salida, rumbo de pista / runway heading',
+      Parte.restriccion => '3000 pies hasta 10 millas / 3000 feet until 10 DME',
       Parte.ruta => 'Ruta plan de vuelo / flight plan route',
       Parte.ascenso => 'Ascienda vía la salida / climb via the SID',
       Parte.nivel => 'Nivel de vuelo / altitud',
@@ -688,19 +765,20 @@ Revision revisarAutorizacion(Autorizacion a, String oido) {
 
   // Ruta.
   final bool ruta;
-  if (en && a.transicion != null) {
+  if (en && a.tirilla != null) {
     ruta = buscarFrase(t, const ['flight', 'plan']) >= 0;
   } else if (en) {
     ruta = buscarPalabra(t, const ['filed', 'file', 'filled', 'fild', 'failed', 'field', 'fired', 'filet', 'fail']) >= 0;
   } else {
     ruta = buscarFrase(t, const ['plan', 'de', 'vuelo']) >= 0 || buscarFrase(t, const ['plan', 'vuelo']) >= 0;
   }
-  marcar(Parte.ruta, ruta, en ? (a.transicion == null ? 'Falta «as filed».' : 'Falta «flight plan route».') : 'Falta «ruta plan de vuelo».');
+  marcar(Parte.ruta, ruta, en ? (a.tirilla == null ? 'Falta «as filed».' : 'Falta «flight plan route».') : 'Falta «ruta plan de vuelo».');
 
   // SID: nombre del punto, 5 y Lima, con «ascienda vía la salida» / «climb via the SID».
   // Con la pista 18 no hay SID y no se revisa.
   if (a.conSid) _revisarSid(a, t, en, marcar);
   if (a.transicion != null) _revisarTransicionAscenso(a, t, en, marcar);
+  if (a.noEstandar) _revisarNoEstandar(a, t, en, marcar);
 
   _revisarNivelCodigoFrecuencia(a, t, en, marcar);
   return Revision(partes, motivos);
@@ -738,6 +816,50 @@ void _revisarSid(Autorizacion a, List<TokVoz> t, bool en, void Function(Parte, b
           : !serie
               ? 'Diga la salida completa: ${sidEscrita(a.sid)}.'
               : (en ? 'Falta «climb via the SID».' : 'Falta «ascienda vía la salida».'));
+}
+
+/// Lo propio de una salida no estandarizada: directo al punto, rumbo de pista
+/// y 3000 pies hasta 10 millas.
+void _revisarNoEstandar(Autorizacion a, List<TokVoz> t, bool en, void Function(Parte, bool, String) marcar) {
+  final fijo = a.tirilla!.fijo;
+  final pos = buscarPalabra(t, const ['directo', 'directa', 'direct'], tope: 1);
+  var dicho = false;
+  if (pos >= 0) {
+    dicho = buscarLetras(t, fijo, desde: pos + 1) == pos + 1; // deletreado
+    // «directo POKAK» o «directo a POKAK».
+    for (var i = pos + 1; i <= pos + 2 && !dicho; i++) {
+      var junto = '';
+      for (var k = i; k < i + 3 && k < t.length; k++) {
+        junto += t[k].w;
+        if (distanciaPalabras(junto, fijo.toLowerCase(), 2) <= 2) dicho = true;
+      }
+    }
+  }
+  marcar(Parte.directo, dicho, pos < 0 ? (en ? 'Falta «via direct $fijo».' : 'Falta «vía directo $fijo».') : 'Va directo a $fijo.');
+
+  // «después de la salida, mantenga rumbo de pista» / «after departure,
+  // maintain runway heading». La salida se busca cerca: también está en la
+  // frecuencia.
+  var rumbo = false, trasSalida = false;
+  for (var i = 0; i < t.length && !(rumbo && trasSalida); i++) {
+    final es = distanciaPalabras(t[i].w, 'rumbo', 1) <= 1 && t.skip(i + 1).take(3).any((x) => x.w == 'pista');
+    final ingles = t[i].w == 'runway' && t.skip(i + 1).take(2).any((x) => distanciaPalabras(x.w, 'heading', 2) <= 2);
+    if (!(en ? ingles : es)) continue;
+    rumbo = true;
+    trasSalida = t.sublist(max(0, i - 6), i).any((x) => (en ? const ['departure', 'departing'] : const ['salida', 'despegue']).contains(x.w));
+  }
+  marcar(Parte.rumbo, rumbo && trasSalida,
+      rumbo ? (en ? 'Falta «after departure».' : 'Falta «después de la salida».') : (en ? 'Falta «maintain runway heading».' : 'Falta «mantenga rumbo de pista».'));
+
+  // «ascienda 3000 pies hasta 10 millas» / «climb 3000 feet until 10 DME».
+  const unidades = {'dme', 'dm', 'dmi', 'd', 'de', 'millas', 'milla', 'miles', 'mile', 'nautical', 'nauticas'};
+  var restriccion = false;
+  for (var p = buscarMiles(t, 3000); p >= 0 && !restriccion; p = buscarMiles(t, 3000, desde: p + 1)) {
+    for (var q = buscarCifras(t, '10', desde: p + 2, hasta: p + 9); q >= 0 && !restriccion; q = buscarCifras(t, '10', desde: q + 1, hasta: p + 9)) {
+      restriccion = q + 2 < t.length && unidades.contains(t[q + 2].w);
+    }
+  }
+  marcar(Parte.restriccion, restriccion, en ? 'Falta «climb 3000 feet until 10 DME».' : 'Falta «ascienda 3000 pies hasta 10 millas».');
 }
 
 void _revisarTransicionAscenso(Autorizacion a, List<TokVoz> t, bool en, void Function(Parte, bool, String) marcar) {
