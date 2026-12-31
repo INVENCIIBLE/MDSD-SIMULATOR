@@ -35,6 +35,7 @@ import 'cambio_pista_screen.dart';
 import 'reautorizaciones_screen.dart';
 import 'ejercicios_salidas_screen.dart';
 import 'errores_fpl_screen.dart';
+import 'fraseologia_twr_screen.dart';
 import 'frecuencias_screen.dart';
 import 'personal_pista_screen.dart';
 import 'planes_vfr_screen.dart';
@@ -1296,6 +1297,14 @@ class _TorreScreenState extends State<TorreScreen> {
           texto: 'Torre, aproximación, superficie y autorizaciones de los aeropuertos del país, y el ACC norte y sur. Estudie la tabla y contéstelas de memoria: eligiendo o escribiéndolas.',
           clave: const Key('ejercicio_frecuencias'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FrecuenciasScreen())),
+        ),
+        (
+          imagen: 'assets/situaciones/fraseologia_twr.png',
+          icono: Icons.record_voice_over,
+          titulo: 'Fraseología de torre',
+          texto: 'Lea la situación y diga la frase del Doc 4444: del encendido a la ida al aire. También oiga colaciones y corrija las que estén mal.',
+          clave: const Key('ejercicio_fraseologia_twr'),
+          alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FraseologiaTwrScreen(voz: voz, ops: ops))),
         ),
       ];
 
