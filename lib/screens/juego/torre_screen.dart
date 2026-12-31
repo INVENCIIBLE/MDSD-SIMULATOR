@@ -1302,7 +1302,7 @@ class _TorreScreenState extends State<TorreScreen> {
           imagen: 'assets/situaciones/fraseologia_twr.png',
           icono: Icons.record_voice_over,
           titulo: 'Fraseología de torre',
-          texto: 'Lea la situación y diga la frase del Doc 4444: del encendido a la ida al aire. También oiga colaciones y corrija las que estén mal.',
+          texto: 'Lea la situación y diga la frase del Doc 4444, o elíjala entre cuatro: del encendido a la ida al aire. También oiga colaciones y corrija las que estén mal.',
           clave: const Key('ejercicio_fraseologia_twr'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FraseologiaTwrScreen(voz: voz, ops: ops))),
         ),

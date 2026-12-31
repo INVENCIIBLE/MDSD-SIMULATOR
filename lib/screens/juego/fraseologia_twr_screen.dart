@@ -1,6 +1,6 @@
 // Ejercicio «Fraseología de torre» (ver lib/juego/torre/fraseologia_twr.dart).
-// Sale una situación y se dice o se escribe la frase. La que se falla vuelve
-// al final; la nota cuenta solo el primer intento.
+// Sale una situación y se dice (o se escribe) la frase, o se elige entre
+// cuatro. La que se falla vuelve al final; la nota cuenta solo el primer intento.
 
 import 'dart:math';
 
@@ -29,7 +29,7 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
   @override
   Operaciones get ops => widget.ops;
   @override
-  bool get puedeHablar => cola.isNotEmpty && !terminada && revision == null;
+  bool get puedeHablar => !elegir && cola.isNotEmpty && !terminada && revision == null;
   @override
   bool get escucharEnIngles => false;
   @override
@@ -47,9 +47,14 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
   int actual = 0;
   String oido = '';
   RevisionTwr? revision;
+
+  bool elegir = false;
+  List<String> opciones = []; // las de la pregunta actual
+  String? elegida;
   final List<PreguntaTwr> falladas = [];
 
   PreguntaTwr get q => cola[actual];
+  bool get contestada => revision != null || elegida != null;
   bool get terminada => cola.isNotEmpty && actual >= cola.length;
 
   @override
@@ -77,6 +82,8 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
   void _presentar() {
     setState(() {
       revision = null;
+      elegida = null;
+      opciones = terminada ? [] : q.opciones(azar);
       oido = '';
       aviso = '';
       escrito.clear();
@@ -95,10 +102,18 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
     setState(() {
       oido = texto;
       revision = revisarTwr(q, texto);
-      if (revision!.completa) return;
-      if (actual < total) falladas.add(q);
-      cola.add(q);
+      if (!revision!.completa) _fallar();
     });
+  }
+
+  void _elegir(String o) => setState(() {
+        elegida = o;
+        if (o != q.modelo) _fallar();
+      });
+
+  void _fallar() {
+    if (actual < total) falladas.add(q);
+    cola.add(q);
   }
 
   @override
@@ -134,7 +149,7 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
       );
 
   Widget _estudio() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Lea la situación y diga la frase, siempre con el distintivo. La que falle vuelve al final.', style: TextStyle(color: Colors.white70, height: 1.4)),
+        const Text('Lea la situación y diga la frase, siempre con el distintivo, o elíjala entre cuatro. La que falle vuelve al final.', style: TextStyle(color: Colors.white70, height: 1.4)),
         const SizedBox(height: 14),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final f in [null, ...FaseTwr.values])
@@ -146,6 +161,17 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
               onSelected: (_) => setState(() => fase = f),
             ),
         ]),
+        const SizedBox(height: 14),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<bool>(
+            key: const Key('twrModo'),
+            segments: const [ButtonSegment(value: false, label: Text('Hablar o escribir')), ButtonSegment(value: true, label: Text('Elegir'))],
+            selected: {elegir},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => setState(() => elegir = s.first),
+          ),
+        ),
         const SizedBox(height: 14),
         FilledButton.icon(
           key: const Key('twrEmpezar'),
@@ -185,6 +211,7 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
 
   Widget _pregunta() {
     final r = revision;
+    final bien = r?.completa ?? elegida == q.modelo;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       cajaEj(hijos: [
         Text('${q.fase.nombre} · hable con ${q.indicativo}', style: const TextStyle(color: Colors.white54, fontSize: 13)),
@@ -193,15 +220,19 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
         if (q.instruccion.isNotEmpty) _dicho('Usted dijo', q.instruccion, const Key('twrInstruccion')),
         if (q.piloto.isNotEmpty) _dicho(q.instruccion.isEmpty ? 'Por la radio' : 'El piloto contestó', q.piloto, const Key('twrPiloto')),
       ]),
-      if (r == null)
-        microfonoEj('Mantenga la barra espaciadora (o el botón) mientras habla.', claveEscrito: const Key('twrEscribir'))
-      else ...[
+      if (elegir)
+        for (final (i, o) in opciones.indexed) _opcion(i, o),
+      if (!contestada && !elegir)
+        microfonoEj('Mantenga la barra espaciadora (o el botón) mientras habla.', claveEscrito: const Key('twrEscribir')),
+      if (contestada) ...[
         cajaEj(key: const Key('twrRevision'), hijos: [
-          Text(r.completa ? 'Correcto' : 'Incorrecto', style: TextStyle(color: r.completa ? colorBienEj : colorMalEj, fontSize: 18, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
-          Text('Se oyó: «$oido»', style: const TextStyle(color: Colors.white70, height: 1.35)),
-          const SizedBox(height: 8),
-          listaPartes(r.partes),
+          Text(bien ? 'Correcto' : 'Incorrecto', style: TextStyle(color: bien ? colorBienEj : colorMalEj, fontSize: 18, fontWeight: FontWeight.w800)),
+          if (r != null) ...[
+            const SizedBox(height: 6),
+            Text('Se oyó: «$oido»', style: const TextStyle(color: Colors.white70, height: 1.35)),
+            const SizedBox(height: 8),
+            listaPartes(r.partes),
+          ],
           const SizedBox(height: 12),
           const Text('Frase correcta', style: TextStyle(color: Colors.white54, fontSize: 12)),
           Text(q.modelo, key: const Key('twrModelo'), style: const TextStyle(color: colorAcentoEj, fontSize: 17, fontWeight: FontWeight.w600, height: 1.35)),
@@ -216,9 +247,29 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
           label: Text(actual + 1 == cola.length ? 'Ver el resultado' : 'Siguiente'),
         ),
       ],
-      if (actual >= total && actual + 1 < cola.length + (r == null ? 1 : 0))
+      if (actual >= total && actual + 1 < cola.length + (contestada ? 0 : 1))
         TextButton(key: const Key('twrSaltar'), onPressed: () => setState(() => actual = cola.length), child: const Text('Dejar el repaso y ver el resultado')),
     ]);
+  }
+
+  Widget _opcion(int i, String o) {
+    final color = !contestada ? null : (o == q.modelo ? colorBienEj : (o == elegida ? colorMalEj : null));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: OutlinedButton(
+        key: Key('twrOpcion_$i'),
+        onPressed: contestada ? null : () => _elegir(o),
+        style: OutlinedButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          foregroundColor: Colors.white,
+          disabledForegroundColor: color ?? Colors.white38,
+          side: BorderSide(color: color ?? (contestada ? Colors.white12 : Colors.white30)),
+        ),
+        child: Text(o, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.35)),
+      ),
+    );
   }
 
   Widget _nota() {

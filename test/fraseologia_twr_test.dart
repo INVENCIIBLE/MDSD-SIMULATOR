@@ -27,6 +27,22 @@ void main() {
     }
   });
 
+  test('elegir: cuatro distintas y una sola correcta', () {
+    for (var s = 0; s < 30; s++) {
+      for (final q in bancoTwr(Random(s))) {
+        final o = q.opciones(Random(s));
+        expect(o.toSet().length, 4, reason: '${q.id}: $o');
+        expect(o, contains(q.modelo));
+        for (final m in q.malas) {
+          expect(m, startsWith(q.indicativo));
+          // Lo que se falla al elegir tampoco vale al decirlo. «Correcto» y
+          // después otra instrucción lo revisa solo la lista.
+          if (q.fase != FaseTwr.colacion) expect(vale(q, m), isFalse, reason: '${q.id}: $m');
+        }
+      }
+    }
+  });
+
   test('la frase de una situación no vale en otra', () {
     // Pares que sí se parecen: la misma orden, o una dentro de otra.
     const parecidas = {'despegue', 'aterrizaje', 'mantenga_posicion', 'fuera_pista', 'corta', 'larga', 'viento'};
@@ -159,6 +175,34 @@ void main() {
         await toca('twrSiguiente');
       }
       expect(t.widget<Text>(find.byKey(const Key('twrNota'))).data, '6 de 7 · 86 %');
+
+      // Lo mismo eligiendo entre cuatro.
+      await toca('twrVolver');
+      await t.tap(find.text('Elegir'));
+      await t.pumpAndSettle();
+      await toca('twrEmpezar');
+      expect(find.byKey(const Key('twrEscribir')), findsNothing);
+      for (var i = 0; i < 8; i++) {
+        final buena = q().modelo;
+        await t.ensureVisible(find.widgetWithText(OutlinedButton, i == 0 ? q().malas.first : buena));
+        await t.tap(find.widgetWithText(OutlinedButton, i == 0 ? q().malas.first : buena));
+        await t.pumpAndSettle();
+        expect(find.text(i == 0 ? 'Incorrecto' : 'Correcto'), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await toca('twrSiguiente');
+      }
+      expect(t.widget<Text>(find.byKey(const Key('twrNota'))).data, '6 de 7 · 86 %');
+      await toca('twrVolver');
+      await t.tap(find.text('Hablar o escribir'));
+      await t.pumpAndSettle();
+      await toca('twrEmpezar');
+      await dice('hola');
+      await toca('twrSiguiente');
+      for (var i = 0; i < 6; i++) {
+        await dice(q().modelo);
+        await toca('twrSiguiente');
+      }
+      await toca('twrSaltar');
 
       // Se puede dejar el repaso sin acertarla.
       await toca('twrSoloFalladas');
