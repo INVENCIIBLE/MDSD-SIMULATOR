@@ -1,4 +1,5 @@
-// Ejercicio «Fraseología de torre» (ver lib/juego/torre/fraseologia_twr.dart).
+// Ejercicios «Fraseología de torre» (lib/juego/torre/fraseologia_twr.dart) y
+// «Radiotelefonía» (lib/juego/torre/radiotelefonia.dart).
 // Sale una situación y se dice (o se escribe) la frase, o se elige entre
 // cuatro. La que se falla vuelve al final; la nota cuenta solo el primer intento.
 
@@ -14,10 +15,11 @@ import 'voz_ejercicio.dart';
 class FraseologiaTwrScreen extends StatefulWidget {
   final VozTorre voz;
   final Operaciones ops;
+  final EjercicioFrases ejercicio;
 
   /// Semilla para las pruebas (null = al azar).
   final int? semilla;
-  const FraseologiaTwrScreen({super.key, required this.voz, required this.ops, this.semilla});
+  const FraseologiaTwrScreen({super.key, required this.voz, required this.ops, this.ejercicio = ejercicioFraseologia, this.semilla});
 
   @override
   State<FraseologiaTwrScreen> createState() => _FraseologiaTwrScreenState();
@@ -39,16 +41,18 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
   bool get permiteWhisper => false;
 
   late final Random azar = Random(widget.semilla);
-  late final List<PreguntaTwr> estudio = bancoTwr(Random(1));
+  late final List<PreguntaTwr> estudio = ej.banco(Random(1));
 
-  FaseTwr? fase; // null = mezcla
+  EjercicioFrases get ej => widget.ejercicio;
+
+  TemaFrases? fase; // null = mezcla
   List<PreguntaTwr> cola = []; // vacía = pantalla de estudio
   int total = 0;
   int actual = 0;
   String oido = '';
   RevisionTwr? revision;
 
-  bool elegir = false;
+  late bool elegir = ej.elegirPrimero;
   List<String> opciones = []; // las de la pregunta actual
   String? elegida;
   final List<PreguntaTwr> falladas = [];
@@ -71,7 +75,7 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
 
   void _empezar([List<PreguntaTwr>? preguntas]) {
     setState(() {
-      cola = preguntas ?? armarTwr(fase: fase, azar: azar);
+      cola = preguntas ?? ej.armar(fase, azar, !elegir);
       total = cola.length;
       actual = 0;
       falladas.clear();
@@ -88,7 +92,7 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
       aviso = '';
       escrito.clear();
     });
-    if (!terminada && q.piloto.isNotEmpty) oirDe(q.indicativo, q.piloto, habladoTwr(q.piloto));
+    if (!terminada && q.piloto.isNotEmpty) oirDe(q.indicativo.isEmpty ? 'Piloto' : q.indicativo, q.piloto, habladoTwr(q.piloto));
   }
 
   void _siguiente() {
@@ -122,7 +126,7 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
         appBar: AppBar(
           backgroundColor: colorFondoEj,
           foregroundColor: Colors.white,
-          title: const Text('Fraseología de torre'),
+          title: Text(ej.titulo),
           actions: [
             if (cola.isNotEmpty && !terminada)
               Center(
@@ -149,10 +153,10 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
       );
 
   Widget _estudio() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Lea la situación y diga la frase, siempre con el distintivo, o elíjala entre cuatro. La que falle vuelve al final.', style: TextStyle(color: Colors.white70, height: 1.4)),
+        Text(ej.intro, style: const TextStyle(color: Colors.white70, height: 1.4)),
         const SizedBox(height: 14),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final f in [null, ...FaseTwr.values])
+          for (final f in [null, ...ej.temas])
             ChoiceChip(
               key: Key('twrFase_${f?.name ?? 'mezcla'}'),
               label: Text(f?.nombre ?? 'Mezcla'),
@@ -178,23 +182,27 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
           onPressed: _empezar,
           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
           icon: const Icon(Icons.play_arrow),
-          label: Text('Practicar ${fase == null ? 12 : estudio.where((x) => x.fase == fase).length} situaciones', style: const TextStyle(fontSize: 16)),
+          label: Text('Practicar ${fase == null ? 12 : estudio.where((x) => x.fase == fase && (elegir || x.hablada)).length} situaciones', style: const TextStyle(fontSize: 16)),
         ),
         const SizedBox(height: 18),
-        for (final f in FaseTwr.values)
+        for (final f in ej.temas)
           if (fase == null || fase == f)
             cajaEj(hijos: [
               Text(f.nombre, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+              if (ej.apuntes[f] case final apunte?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(apunte, style: const TextStyle(color: Colors.white, height: 1.5)),
+                ),
               for (final x in estudio.where((x) => x.fase == f)) _frase(x),
             ]),
-        const Text('Frases del Doc 4444 (PANS-ATM) de la OACI, enmienda 2 del 19/11/09. Hay ediciones más nuevas: confirme con la norma vigente.',
-            key: Key('twrFuente'), style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.35)),
+        Text(ej.fuente, key: const Key('twrFuente'), style: const TextStyle(color: Colors.white54, fontSize: 12, height: 1.35)),
       ]);
 
   Widget _frase(PreguntaTwr x) => Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(x.instruccion.isEmpty ? x.situacion : 'Torre: «${x.instruccion}» Piloto: «${x.piloto}»', style: const TextStyle(color: Colors.white60, fontSize: 13, height: 1.35)),
+          Text(x.instruccion.isEmpty || x.piloto.isEmpty ? x.situacion : 'Torre: «${x.instruccion}» Piloto: «${x.piloto}»', style: const TextStyle(color: Colors.white60, fontSize: 13, height: 1.35)),
           const SizedBox(height: 2),
           Text(x.modelo, style: const TextStyle(color: colorAcentoEj, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35)),
           Text(x.seccion, style: const TextStyle(color: Colors.white38, fontSize: 12)),
@@ -214,7 +222,7 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
     final bien = r?.completa ?? elegida == q.modelo;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       cajaEj(hijos: [
-        Text('${q.fase.nombre} · hable con ${q.indicativo}', style: const TextStyle(color: Colors.white54, fontSize: 13)),
+        Text(q.indicativo.isEmpty ? q.fase.nombre : '${q.fase.nombre} · hable con ${q.indicativo}', style: const TextStyle(color: Colors.white54, fontSize: 13)),
         const SizedBox(height: 6),
         Text(q.situacion, key: const Key('twrSituacion'), style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w600, height: 1.35)),
         if (q.instruccion.isNotEmpty) _dicho('Usted dijo', q.instruccion, const Key('twrInstruccion')),
@@ -234,10 +242,10 @@ class _FraseologiaTwrScreenState extends State<FraseologiaTwrScreen> with VozEje
             listaPartes(r.partes),
           ],
           const SizedBox(height: 12),
-          const Text('Frase correcta', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          Text(q.hablada ? 'Frase correcta' : 'Respuesta correcta', style: const TextStyle(color: Colors.white54, fontSize: 12)),
           Text(q.modelo, key: const Key('twrModelo'), style: const TextStyle(color: colorAcentoEj, fontSize: 17, fontWeight: FontWeight.w600, height: 1.35)),
           const SizedBox(height: 4),
-          Text([if (q.nota.isNotEmpty) q.nota, 'Doc 4444, ${q.seccion}.'].join(' '), style: const TextStyle(color: Colors.white60, fontSize: 13, height: 1.35)),
+          Text([if (q.nota.isNotEmpty) q.nota, '${ej.documento}, ${q.seccion}.'].join(' '), style: const TextStyle(color: Colors.white60, fontSize: 13, height: 1.35)),
         ]),
         FilledButton.icon(
           key: const Key('twrSiguiente'),

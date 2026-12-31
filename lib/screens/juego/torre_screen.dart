@@ -21,6 +21,7 @@ import '../../juego/torre/mdsd_datos.dart';
 import '../../juego/torre/medidor.dart';
 import '../../juego/torre/motor_torre.dart';
 import '../../juego/torre/operaciones.dart';
+import '../../juego/torre/radiotelefonia.dart';
 import '../../juego/torre/personal_pista.dart';
 import '../../juego/torre/pizarra.dart';
 import '../../juego/torre/plan_vuelo.dart';
@@ -1305,6 +1306,15 @@ class _TorreScreenState extends State<TorreScreen> {
           texto: 'Lea la situación y diga la frase del Doc 4444, o elíjala entre cuatro: del encendido a la ida al aire. También oiga colaciones y corrija las que estén mal.',
           clave: const Key('ejercicio_fraseologia_twr'),
           alEntrenar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FraseologiaTwrScreen(voz: voz, ops: ops))),
+        ),
+        (
+          imagen: 'assets/situaciones/radiotelefonia.png',
+          icono: Icons.podcasts,
+          titulo: 'Radiotelefonía',
+          texto: 'Cómo se habla por la radio según el RAD 10: quién llama a quién, distintivos, qué significa cada palabra, números, prueba de radio y socorro.',
+          clave: const Key('ejercicio_radiotelefonia'),
+          alEntrenar: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => FraseologiaTwrScreen(voz: voz, ops: ops, ejercicio: ejercicioRadiotelefonia))),
         ),
       ];
 

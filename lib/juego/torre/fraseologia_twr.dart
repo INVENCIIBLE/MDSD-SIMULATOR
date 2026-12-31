@@ -9,13 +9,20 @@ import 'dart:math';
 
 import 'fraseologia.dart';
 
-enum FaseTwr {
+/// Grupo de preguntas: las fases de este ejercicio o los temas de
+/// «Radiotelefonía», que usa la misma pantalla.
+abstract interface class TemaFrases implements Enum {
+  String get nombre;
+}
+
+enum FaseTwr implements TemaFrases {
   tierra('Encendido y rodaje'),
   salida('Despegue'),
   llegada('Circuito y aterrizaje'),
   avisos('Avisos'),
   colacion('Colaciones');
 
+  @override
   final String nombre;
   const FaseTwr(this.nombre);
 }
@@ -29,13 +36,14 @@ class ParteTwr {
 
 class PreguntaTwr {
   final String id;
-  final FaseTwr fase;
+  final TemaFrases fase;
 
-  /// Párrafo del Doc 4444.
+  /// Párrafo del documento.
   final String seccion;
   final String situacion;
 
-  /// A quién se le habla, como se escribe («Copa 242»).
+  /// A quién se le habla, como se escribe («Copa 242»). Vacío si la
+  /// respuesta no lleva distintivo de aeronave.
   final String indicativo;
 
   /// Lo que dijo el piloto (vacío = no ha dicho nada).
@@ -43,7 +51,11 @@ class PreguntaTwr {
 
   /// En las colaciones, lo que la torre le había dicho.
   final String instruccion;
+  /// Vacío = es de reglamento: solo se contesta eligiendo.
   final List<ParteTwr> partes;
+
+  /// Palabras que aquí son falta, además de las órdenes que no tocan.
+  final List<String> noDecir;
 
   /// El documento fija el orden (autorización condicional).
   final bool enOrden;
@@ -63,14 +75,55 @@ class PreguntaTwr {
     required this.modelo,
     this.piloto = '',
     this.instruccion = '',
+    this.noDecir = const [],
     this.enOrden = false,
     this.nota = '',
     this.malas = const [],
   });
 
+  bool get hablada => partes.isNotEmpty;
+
   /// Las cuatro para elegir, mezcladas; la correcta es [modelo].
   List<String> opciones(Random azar) => [modelo, ...malas]..shuffle(azar);
 }
+
+/// Lo que cambia de un ejercicio a otro en la pantalla de frases.
+class EjercicioFrases {
+  final String titulo, intro, documento, fuente;
+  final List<TemaFrases> temas;
+
+  /// Tablas para estudiar, por tema.
+  final Map<TemaFrases, String> apuntes;
+  final bool elegirPrimero;
+  final List<PreguntaTwr> Function(Random azar) banco;
+
+  /// Una ronda: el tema entero, o doce mezcladas si es null.
+  final List<PreguntaTwr> Function(TemaFrases? tema, Random azar, bool soloHabladas) armar;
+
+  const EjercicioFrases({
+    required this.titulo,
+    required this.intro,
+    required this.documento,
+    required this.fuente,
+    required this.temas,
+    required this.banco,
+    required this.armar,
+    this.apuntes = const {},
+    this.elegirPrimero = false,
+  });
+}
+
+const ejercicioFraseologia = EjercicioFrases(
+  titulo: 'Fraseología de torre',
+  intro: 'Lea la situación y diga la frase, siempre con el distintivo, o elíjala entre cuatro. La que falle vuelve al final.',
+  documento: 'Doc 4444',
+  fuente: 'Frases del Doc 4444 (PANS-ATM) de la OACI, enmienda 2 del 19/11/09. Hay ediciones más nuevas: confirme con la norma vigente.',
+  temas: FaseTwr.values,
+  banco: bancoTwr,
+  armar: _armar,
+);
+
+List<PreguntaTwr> _armar(TemaFrases? tema, Random azar, bool soloHabladas) => armarTwr(fase: tema, azar: azar);
 
 class RevisionTwr {
   /// Nombre, si está bien y el motivo si no.
@@ -115,10 +168,14 @@ List<String> _palabras(String texto) {
   return r;
 }
 
+/// Se parecen, pero no significan lo mismo.
+const _distintas = {'repita', 'repito'};
+
 /// Una letra de diferencia en palabras largas es cosa del micrófono; las
 /// cifras tienen que ser iguales.
 bool _igual(String oida, String esperada) {
   if (_cifras(oida) || _cifras(esperada)) return oida.replaceAll('~', '') == esperada.replaceAll('~', '');
+  if (_distintas.contains(oida) && _distintas.contains(esperada)) return oida == esperada;
   return oida == esperada || (esperada.length >= 5 && distanciaPalabras(oida, esperada, 1) <= 1);
 }
 
@@ -167,7 +224,7 @@ RevisionTwr revisarTwr(PreguntaTwr q, String texto) {
   final oido = _palabras(texto);
   final modelo = _palabras(q.modelo);
   final r = <(String, bool, String?)>[
-    ('Distintivo: ${q.indicativo}', _indicativoBien(oido, q.indicativo), 'falta o es otro'),
+    if (q.indicativo.isNotEmpty) ('Distintivo: ${q.indicativo}', _indicativoBien(oido, q.indicativo), 'falta o es otro'),
   ];
   var desde = 0;
   for (final p in q.partes) {
@@ -180,7 +237,7 @@ RevisionTwr revisarTwr(PreguntaTwr q, String texto) {
     final enOtroLado = q.enOrden && p.formas.any((f) => _buscar(oido, f) >= 0);
     r.add((p.nombre, fin >= 0, enOtroLado ? 'va en otro orden' : 'no se oyó'));
   }
-  for (final c in _criticas) {
+  for (final c in [..._criticas, ...q.noDecir]) {
     if (_buscar(oido, c) >= 0 && _buscar(modelo, c) < 0) r.add(('Dijo «$c»', false, 'no toca aquí'));
   }
   return RevisionTwr(r);
@@ -438,7 +495,7 @@ List<PreguntaTwr> bancoTwr(Random r) {
 }
 
 /// Todas las de una fase, o doce mezcladas (tres colaciones) si es null.
-List<PreguntaTwr> armarTwr({FaseTwr? fase, Random? azar}) {
+List<PreguntaTwr> armarTwr({TemaFrases? fase, Random? azar}) {
   final r = azar ?? Random();
   // Cada pregunta con su propio avión, pista y viento.
   final base = bancoTwr(r);
